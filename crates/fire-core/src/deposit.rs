@@ -2,8 +2,8 @@ use chrono::{Months, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::money::{check_amount, check_horizon, check_rate, round_money};
-use crate::{CalculationError, Money};
+use crate::money::{check_amount, check_horizon, check_rate};
+use crate::{CalculationError, InterestDayCount, Money};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +22,8 @@ pub struct DepositTerms {
     pub maturity: NaiveDate,
     #[serde(default)]
     pub payment: InterestPayment,
+    #[serde(default)]
+    pub day_count: InterestDayCount,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,8 +60,9 @@ pub fn value_deposit(
                 .min(terms.maturity),
         };
         let end = through.min(credit_date);
-        let days = Decimal::from((end - from).num_days());
-        let interest = round_money(balance * terms.annual_percent * days / Decimal::from(36_500));
+        let interest = terms
+            .day_count
+            .interest(balance, terms.annual_percent, from, end);
         check_amount(interest_earned + interest, "накопленные проценты по вкладу")?;
         check_amount(balance + interest, "сумма вклада с процентами")?;
 

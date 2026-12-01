@@ -11,5 +11,7 @@ CREATE TABLE portfolio_ledger_links (
     UNIQUE (profile_id, operation_id, cash_account_id),
     FOREIGN KEY (profile_id, portfolio_id) REFERENCES private_portfolios(profile_id, id) ON DELETE CASCADE,
     FOREIGN KEY (profile_id, operation_id, cash_account_id)
-        REFERENCES ledger_entries(profile_id, operation_id, account_id) ON DELETE CASCADE
+        REFERENCES ledger_entries(profile_id, operation_id, account_id)
 );
+
+CREATE INDEX portfolio_ledger_operation ON portfolio_ledger_links (profile_id, operation_id);

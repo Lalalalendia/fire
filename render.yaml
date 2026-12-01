@@ -1,0 +1,16 @@
+# FIRE v0.1 guest preview. Persistent PostgreSQL is configured separately.
+services:
+  - type: web
+    name: fire-preview
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: FIRE_LISTEN
+        value: "0.0.0.0:8080"

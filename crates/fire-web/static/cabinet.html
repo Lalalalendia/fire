@@ -5,18 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Личный кабинет — FIRE</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/cabinet.js"></script>
 </head>
-<body>
-  <header class="topbar"><div class="topbar-inner">
-    <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a href="/tools">Расчёты</a> <a aria-current="page" href="/cabinet">Кабинет</a></nav>
-  </div></header>
-  <main class="page">
-    <div class="title"><h1>Личный кабинет</h1></div>
+<body class="cabinet-layout">
+  <!-- fire-navigation -->
+  <main class="page cabinet-page">
+    <div class="title"><h1>Операции и календарь</h1></div>
     <p id="cabinet-status" role="status" aria-live="polite"></p>
-    <form method="post" id="access" class="panel parameters compact" hidden>
+    <form method="post" id="access" class="panel parameters compact auth-card" hidden>
       <h2>Доступ к кабинету</h2>
       <fieldset class="stack">
         <label>Действие<select name="mode"><option value="login">Войти</option><option value="register">Регистрация</option><option value="recover">Восстановить доступ</option></select></label>

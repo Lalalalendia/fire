@@ -4,11 +4,19 @@ mod bond;
 mod cashflow;
 mod comparison;
 mod credit_chain;
+mod dated_loan;
+mod dated_loan_state;
+mod day_count;
 mod deposit;
 mod loan;
+mod loan_balance;
+mod loan_calendar;
+mod loan_payoff;
+mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
+mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
@@ -17,9 +25,21 @@ pub use credit_chain::{
     CardBill, CardMinimum, ChainBalance, CreditChain, CreditChainInput, Installment,
     calculate_credit_chain,
 };
+pub use dated_loan::{
+    DatedLoanPayment, DatedLoanPrepayment, DatedLoanSchedule, DatedLoanTerms,
+    ScheduledLoanPrepayment, dated_loan_schedule,
+};
+pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
-pub use money::{CalculationError, Currency, Money};
+pub use loan_balance::LoanPayoffPayment;
+pub use loan_calendar::{
+    AccrualCutoff, BusinessDayConvention, LoanPaymentCalendar, MonthlyAnchor, PaymentDayChange,
+};
+pub use loan_payoff::{LoanDatedPayment, LoanPayoff, LoanPayoffTerms, calculate_loan_payoff};
+pub use loan_rates::LoanRateChange;
+pub use money::{CalculationError, Currency, Money, allocate_money};
+pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 
 pub use margin::{
     Charge, Collateral, DebtAt, MarginDay, MarginInput, MarginResult, MarginTariff, Tier,

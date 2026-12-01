@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, types::Json as DbJson};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, auth};
+use super::super::{ApiError, Cabinet, auth};
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct LedgerMatch {
@@ -49,6 +49,30 @@ pub(super) struct LinkRequest {
 pub(super) struct UnlinkRequest {
     revision: i64,
     link_id: Uuid,
+}
+
+/// Called while the portfolio is locked, so no concurrent link can be lost.
+pub(super) async fn protect_trades(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    input: &PortfolioInput,
+) -> Result<(), ApiError> {
+    let linked: Vec<(i32, DbJson<Trade>)> = sqlx::query_as(
+        "SELECT trade_index,trade FROM portfolio_ledger_links WHERE profile_id=$1 AND portfolio_id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(conn)
+    .await?;
+    if linked.into_iter().any(|(index, trade)| {
+        input.trades.get(index as usize) != Some(&trade.0) || trade.date > input.as_of
+    }) {
+        return Err(ApiError::Bad(
+            "Сначала снимите связь с журналом у изменённых строк портфеля.".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn saved_portfolio(
@@ -198,7 +222,7 @@ pub(super) async fn link(
          JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
          JOIN ledger_accounts a ON a.profile_id=e.profile_id AND a.id=e.account_id
          WHERE e.profile_id=$1 AND e.operation_id=$2 AND e.account_id=$3 AND a.kind='cash'
-           AND o.happened_on=$4 AND e.currency=$5 AND e.amount=$6",
+           AND o.happened_on=$4 AND e.currency=$5 AND e.amount=$6 FOR KEY SHARE OF o",
     ).bind(owner).bind(request.operation_id).bind(request.cash_account_id).bind(trade.date)
     .bind(serde_json::json!(cash.currency).as_str()).bind(cash.amount).fetch_optional(&mut *tx).await?
     .ok_or(ApiError::NotFound)?;

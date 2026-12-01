@@ -5,16 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Сравните график кредита, досрочное погашение и вклад. Проверьте свободные деньги и обязательства по датам.">
   <title>Сравнение стратегий — FIRE</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a> <a href="/tools">Расчёты</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
-    </div>
-  </header>
+  <!-- fire-navigation -->
   <main id="comparison" class="page">
     <div class="title">
       <h1>Как распорядиться<br class="wide-only"> свободными деньгами?</h1>
@@ -50,6 +46,7 @@
             <label>Ставка, % годовых<input name="depositRate" inputmode="decimal" required></label>
             <label>Дата закрытия<input name="depositMaturity" type="date" required></label>
             <label class="span">Выплата процентов<select name="depositPayment"><option value="at_maturity">В конце срока</option><option value="monthly_payout">На счёт каждый месяц</option><option value="monthly_capitalization">Капитализация каждый месяц</option></select></label>
+            <label class="span">База дней по договору<select name="depositDayCount"><option value="actual_365_fixed">Всегда 365</option><option value="actual_by_calendar_year">365 или 366 по календарному году</option></select></label>
           </div>
         </fieldset>
         <fieldset>
@@ -73,6 +70,7 @@
             <canvas id="chart" role="img"></canvas>
             <div class="chart-key"><span class="line-key">Свободные деньги</span><span class="reserve-key">Резерв</span></div>
             <p id="conditional" class="conditional" hidden></p>
+            <p id="legacy-interest" class="conditional" hidden>В сохранённом результате проценты по кредиту взяты из платежей. Нажмите «Сравнить варианты», чтобы учесть проценты, начисленные к дате.</p>
             <div id="strategy-details" class="details"></div>
             <div id="save-comparison" hidden>
               <form method="post" id="save-form"><label>Название расчёта<input name="label" maxlength="120" required></label><button class="secondary" type="submit">Сохранить расчёт</button></form>
@@ -99,7 +97,7 @@
           <details class="panel table-panel">
             <summary>Условия расчёта</summary>
             <div class="assumptions">
-              <p>Платежи по кредиту приходятся на день месяца первого платежа. Начисление за каждый месяц равно годовой ставке, делённой на 12. Досрочный платёж уменьшает основной долг в дату начала расчёта.</p>
+              <p>Платежи по кредиту приходятся на день месяца первого платежа. Месячная ставка равна годовой, делённой на 12. Между платежами проценты начисляются пропорционально прошедшим дням платёжного периода и учитываются в капитале. Досрочный платёж уменьшает основной долг в дату начала расчёта.</p>
               <p>Проценты по вкладу начисляются за фактическое число дней с делением на 365. Тело вклада доступно в дату закрытия. Оценка капитала до закрытия включает заработанные проценты.</p>
               <p>При совпадении дат списания идут раньше поступлений. Комиссии, налоги, штрафы и банковские правила можно учитывать отдельными событиями в пределах горизонта.</p>
             </div>

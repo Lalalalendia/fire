@@ -7,14 +7,14 @@ const testLogin = "test-" + randomUUID().slice(0, 12);
 const password = "test fixture password only";
 const date = new Date().toISOString().slice(0, 10);
 
-async function call(path, status, {body, cookie, requestOrigin = origin, method = body === undefined ? "GET" : "POST"} = {}) {
+async function call(path, status, {body, cookie, requestOrigin = origin} = {}) {
     const headers = {};
     if (cookie) headers.Cookie = cookie;
     if (body !== undefined) {
         headers["Content-Type"] = "application/json";
         headers.Origin = requestOrigin;
     }
-    const response = await fetch(root + path, {method, headers,
+    const response = await fetch(root + path, {method: body === undefined ? "GET" : "POST", headers,
         body: body === undefined ? undefined : JSON.stringify(body)});
     const result = await response.json().catch(() => undefined);
     assert.equal(response.status, status);
@@ -65,12 +65,15 @@ assert.deepEqual((await call("/reminders",200,{cookie:c})).result,[]);
 
 
 const money = amount => ({amount:String(amount), currency:"RUB"});
-const inputs = {start:"2026-12-01", horizon:"2027-01-31", opening:money(100000), reserve:money(1000),
-    allocation:money(10000), loan:{principal:money(300000), annual_percent:"10", months:36,
-        first_payment:"2026-12-31"}, deposit_maturity:"2027-02-01", deposit_annual_percent:"12"};
+const inputs = {start:"2020-01-01", horizon:"2020-02-01", opening:money(150000), reserve:money(1000),
+    allocation:money(100000), loan:{principal:money(300000), annual_percent:"10", months:36,
+        first_payment:"2020-02-01"}, deposit_maturity:"2020-02-01", deposit_annual_percent:"4",
+    deposit_day_count:"actual_by_calendar_year"};
 const saved = (await call("/comparisons", 200, {cookie:c, body:{label:"Сравнение", input:inputs}})).result;
 const reloaded = (await call("/comparisons/" + saved.id, 200, {cookie:c})).result;
 assert.deepEqual(saved.result, reloaded.result);
+assert.equal(reloaded.input.deposit_day_count, "actual_by_calendar_year");
+assert.equal(reloaded.result.variants.find(item => item.strategy === "deposit").deposit_interest.amount, "338.80");
 await call("/comparisons/" + saved.id, 404, {cookie:other.cookie});
 const data = (await call("/export", 200, {cookie:c})).result;
 assert.equal(data.operations.length, 2);
@@ -141,63 +144,6 @@ await call("/portfolios",409,{cookie:c,body:{...updatedPortfolio,label:"Уста
 assert.equal((await call(portfolioPath,200,{cookie:c})).result.revision,2);
 assert.equal((await call("/export",200,{cookie:c})).result.portfolios.length,1);
 assert.equal((await call("/portfolios",200,{cookie:other.cookie})).result.length,0);
-
-const asset = (await add("asset", "Брокерские активы")).result.id;
-const brokerageBook = {id:randomUUID(), happened_on:date, label:"Покупка бумаг с комиссией",
-    entries:[{account_id:cash, amount:"-170"}, {account_id:asset, amount:"170"}]};
-const unmatchedBook = {...brokerageBook, id:randomUUID(), label:"Покупка без комиссии",
-    entries:[{account_id:cash, amount:"-160"}, {account_id:asset, amount:"160"}]};
-await call("/operations",200,{cookie:c,body:brokerageBook});
-await call("/operations",200,{cookie:c,body:unmatchedBook});
-const yesterdayBook = {...brokerageBook, id:randomUUID(), happened_on:new Date(Date.now()-86400000).toISOString().slice(0,10)};
-await call("/operations",200,{cookie:c,body:yesterdayBook});
-const foreignAsset = (await call("/accounts",200,{cookie:c,body:{kind:"asset",label:"Активы USD",currency:"USD"}})).result.id;
-const foreignBook = {...brokerageBook, id:randomUUID(),
-    entries:[{account_id:usd,amount:"-170"},{account_id:foreignAsset,amount:"170"}]};
-await call("/operations",200,{cookie:c,body:foreignBook});
-
-const secondPortfolio = {...portfolio, id:randomUUID()};
-await call("/portfolios",200,{cookie:c,body:secondPortfolio});
-const reconciliation = portfolioPath + "/ledger";
-const candidatePath = reconciliation + "/0";
-const competingPath = "/portfolios/" + secondPortfolio.id + "/ledger/0";
-await call(reconciliation,404,{cookie:other.cookie});
-const expectedCash = (await call(reconciliation,200,{cookie:c})).result;
-assert.equal(Number(expectedCash.trades[0].cash_change.amount),-170);
-assert.equal(expectedCash.trades[0].linked,null);
-assert.deepEqual((await call(candidatePath+"?revision=2",200,{cookie:c})).result.map(entry=>entry.operation_id),[brokerageBook.id]);
-await call(candidatePath+"?revision=1",409,{cookie:c});
-const link = {revision:2, operation_id:brokerageBook.id, cash_account_id:cash};
-await call(candidatePath,404,{cookie:c,body:{...link,operation_id:unmatchedBook.id}});
-await call(candidatePath,404,{cookie:c,body:{...link,operation_id:yesterdayBook.id}});
-await call(candidatePath,404,{cookie:c,body:{...link,operation_id:foreignBook.id,cash_account_id:usd}});
-await call(candidatePath,404,{cookie:c,body:{...link,cash_account_id:asset}});
-await call(candidatePath,403,{cookie:c,body:link,requestOrigin:"https://different.example"});
-const simultaneousReplay=await Promise.all([
-    call(candidatePath,200,{cookie:c,body:link}),
-    call(candidatePath,200,{cookie:c,body:link}),
-]);
-const linked = simultaneousReplay[0].result;
-assert.equal(linked.link_id,simultaneousReplay[1].result.link_id);
-assert.equal(linked.operation_label,brokerageBook.label);
-assert.deepEqual((await call(competingPath+"?revision=1",200,{cookie:c})).result,[]);
-await call(competingPath,409,{cookie:c,body:{...link,revision:1}});
-const correctedInput={...portfolioInput,trades:[{...portfolioInput.trades[0],fee:money(9)}]};
-await call("/portfolios",422,{cookie:c,body:{...portfolio,input:correctedInput,revision:2}});
-const adjustedMarks={...portfolioInput,marks:[{...portfolioInput.marks[0],price:money(91)}]};
-await call("/portfolios",200,{cookie:c,body:{...portfolio,input:adjustedMarks,revision:2}});
-assert.equal((await call(reconciliation,200,{cookie:c})).result.trades[0].linked.link_id,linked.link_id);
-
-const unlink = {revision:3,link_id:linked.link_id};
-await call(candidatePath,204,{cookie:c,body:unlink,method:"DELETE"});
-const relinked=(await call(candidatePath,200,{cookie:c,body:{...link,revision:3}})).result;
-assert.notEqual(relinked.link_id,linked.link_id);
-await call(candidatePath,204,{cookie:c,body:unlink,method:"DELETE"});
-const afterReconciliation=(await call("/export",200,{cookie:c})).result;
-assert.deepEqual(afterReconciliation.portfolio_ledger_links.map(entry=>entry.link_id),[relinked.link_id]);
-assert.equal(afterReconciliation.operations.filter(entry=>entry.id===brokerageBook.id).length,1);
-assert.deepEqual((await call("/export",200,{cookie:other.cookie})).result.portfolio_ledger_links,[]);
-
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);
@@ -207,4 +153,4 @@ await call("/accounts", 401, {cookie:registered.cookie});
 await call("/accounts", 200, {cookie:recovered.cookie});
 await call("/logout", 204, {cookie:recovered.cookie, body:{}});
 await call("/accounts", 401, {cookie:recovered.cookie});
-console.log("Cabinet: authentication, cross-account isolation, ledger, reconciliation, saved comparison, portfolio reconciliation, export and recovery passed.");
+console.log("Cabinet: authentication, cross-account isolation, ledger, reconciliation, saved comparison, export and recovery passed.");

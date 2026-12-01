@@ -35,6 +35,7 @@ fn deposit(payment: InterestPayment) -> DepositTerms {
         start: date("2026-01-31"),
         maturity: date("2026-03-31"),
         payment,
+        day_count: Default::default(),
     }
 }
 
@@ -52,6 +53,31 @@ fn monthly_annuity_matches_reference_and_closes() {
         rows.iter().map(|row| row.principal.amount).sum::<Decimal>(),
         d("120000")
     );
+}
+
+#[test]
+fn loan_interest_rounds_exact_half_cents_up() {
+    for (annual_percent, principal_step, first_midpoint) in [(4, 300, 150), (17, 1200, 600)] {
+        for cents in 0..64 {
+            for offset in -1..=1 {
+                let principal_cents = principal_step * cents + first_midpoint + offset;
+                let terms = LoanTerms {
+                    principal: Money::new(Decimal::new(principal_cents, 2), Currency::Rub),
+                    annual_percent: Decimal::from(annual_percent),
+                    months: 1,
+                    ..loan()
+                };
+                let rows = loan_schedule(terms, None).unwrap();
+                // Exact integer rate in cents with a half-denominator rounding offset.
+                let expected_cents = (principal_cents * annual_percent + 600) / 1200;
+                assert_eq!(
+                    rows[0].interest.amount,
+                    Decimal::new(expected_cents, 2),
+                    "{principal_cents} cents at {annual_percent}% APR",
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -187,6 +213,7 @@ fn deposit_keeps_capital_but_exposes_cash_gap() {
         deposit_annual_percent: d("0"),
         deposit_maturity: date("2026-12-31"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         cash_events: vec![CashEvent {
             date: date("2026-12-11"),
             direction: Flow::Out,
@@ -251,6 +278,7 @@ fn large_deposit_input_returns_a_validation_error() {
         start: date("2026-01-01"),
         maturity: date("2075-01-01"),
         payment: InterestPayment::MonthlyCapitalization,
+        day_count: Default::default(),
     };
     assert!(value_deposit(terms, terms.maturity).is_err());
 }
@@ -272,6 +300,7 @@ fn bond_comparison_uses_the_same_budget_and_only_changes_its_own_cash_flows() {
         deposit_annual_percent: d("0"),
         deposit_maturity: date("2027-12-01"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         cash_events: vec![],
         bond: Some(BondInput {
             settlement: date("2026-12-01"),
@@ -297,4 +326,143 @@ fn bond_comparison_uses_the_same_budget_and_only_changes_its_own_cash_flows() {
     );
     input.allocation = rub("1900");
     assert!(compare(&input).is_err());
+}
+
+fn short_horizon_comparison() -> ComparisonInput {
+    ComparisonInput {
+        start: date("2026-01-01"),
+        horizon: date("2026-01-16"),
+        opening: rub("100000"),
+        reserve: rub("0"),
+        allocation: rub("50000"),
+        loan: LoanTerms {
+            principal: rub("100000"),
+            annual_percent: d("24"),
+            first_payment: date("2026-02-01"),
+            months: 12,
+            kind: LoanKind::Annuity,
+        },
+        deposit_annual_percent: d("12"),
+        deposit_maturity: date("2026-06-01"),
+        deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
+        cash_events: Vec::new(),
+        bond: None,
+    }
+}
+
+#[test]
+fn short_horizon_compares_deposit_accrual_with_the_savings_from_prepayment() {
+    let result = compare(&short_horizon_comparison()).unwrap();
+    let [baseline, term, payment, deposit] = result.variants.as_slice() else {
+        panic!("expected the four standard strategies");
+    };
+
+    for prepaid in [term, payment] {
+        assert_eq!(prepaid.outstanding_debt, rub("50000"));
+        assert_eq!(prepaid.accrued_loan_interest, Some(rub("483.87")));
+        assert_eq!(prepaid.loan_interest, rub("0"));
+        assert_eq!(prepaid.net_worth, rub("-483.87"));
+        assert_eq!(prepaid.forecast.closing[&Currency::Rub], rub("50000"));
+        assert!(prepaid.net_worth.amount > deposit.net_worth.amount);
+    }
+
+    assert_eq!(baseline.accrued_loan_interest, Some(rub("967.74")));
+    assert_eq!(baseline.net_worth, rub("-967.74"));
+    assert_eq!(deposit.deposit_interest, rub("246.58"));
+    assert_eq!(
+        deposit.accrued_loan_interest,
+        baseline.accrued_loan_interest
+    );
+    assert_eq!(deposit.net_worth, rub("-721.16"));
+}
+
+#[test]
+fn accrued_interest_resets_on_payment_dates_and_stops_at_payoff() {
+    let mut input = short_horizon_comparison();
+    input.loan = LoanTerms {
+        kind: LoanKind::EqualPrincipal,
+        months: 2,
+        ..loan()
+    };
+
+    for (horizon, principal, paid, accrued) in [
+        ("2026-01-01", "120000", "0", "0"),
+        ("2026-01-31", "60000", "1200", "0"),
+        ("2026-02-14", "60000", "1200", "300"),
+        ("2026-02-28", "0", "1800", "0"),
+        ("2026-03-15", "0", "1800", "0"),
+    ] {
+        input.horizon = date(horizon);
+        let baseline = &compare(&input).unwrap().variants[0];
+        assert_eq!(baseline.outstanding_debt, rub(principal), "{horizon}");
+        assert_eq!(baseline.loan_interest, rub(paid), "{horizon}");
+        assert_eq!(
+            baseline.accrued_loan_interest,
+            Some(rub(accrued)),
+            "{horizon}"
+        );
+    }
+
+    input.allocation = input.opening;
+    input.loan.principal = input.opening;
+    let fully_prepaid = &compare(&input).unwrap().variants[1];
+    assert!(fully_prepaid.loan_schedule.is_empty());
+    assert_eq!(fully_prepaid.outstanding_debt, rub("0"));
+    assert_eq!(fully_prepaid.accrued_loan_interest, Some(rub("0")));
+}
+
+#[test]
+fn accrual_uses_unrounded_monthly_interest_before_applying_money_rounding() {
+    let mut input = short_horizon_comparison();
+    input.horizon = date("2026-01-02");
+    input.allocation = rub("0");
+    input.loan = LoanTerms {
+        principal: rub("1000.50"),
+        annual_percent: d("12"),
+        first_payment: date("2026-01-03"),
+        months: 1,
+        kind: LoanKind::Annuity,
+    };
+    let baseline = &compare(&input).unwrap().variants[0];
+
+    assert_eq!(baseline.loan_schedule[0].interest, rub("10.01"));
+    assert_eq!(baseline.accrued_loan_interest, Some(rub("5.00")));
+}
+
+#[test]
+fn accrued_loan_interest_rounds_exact_half_cents_up() {
+    let mut input = short_horizon_comparison();
+    input.start = date("2026-03-01");
+    input.horizon = date("2026-03-16");
+    input.allocation = rub("0");
+    input.loan = LoanTerms {
+        principal: rub("1503.00"),
+        annual_percent: d("4"),
+        first_payment: date("2026-03-31"),
+        months: 1,
+        ..loan()
+    };
+
+    let baseline = &compare(&input).unwrap().variants[0];
+    assert_eq!(baseline.loan_schedule[0].interest, rub("5.01"));
+    assert_eq!(baseline.accrued_loan_interest, Some(rub("2.51")));
+}
+
+#[test]
+fn saved_comparison_without_accrued_interest_keeps_its_original_result() {
+    let mut old = serde_json::to_value(compare(&short_horizon_comparison()).unwrap()).unwrap();
+    old["calculation_version"] = "2026-12-01.2".into();
+    for variant in old["variants"].as_array_mut().unwrap() {
+        variant
+            .as_object_mut()
+            .unwrap()
+            .remove("accrued_loan_interest");
+    }
+    old["variants"][0]["net_worth"] = serde_json::to_value(rub("0")).unwrap();
+
+    let loaded: fire_core::Comparison = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(loaded.variants[0].net_worth, rub("0"));
+    assert_eq!(loaded.variants[0].accrued_loan_interest, None);
+    assert_eq!(serde_json::to_value(loaded).unwrap(), old);
 }

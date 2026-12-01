@@ -3,13 +3,13 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BondInput, CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestPayment,
-    LoanPayment, LoanTerms, Money, Prepayment, PrepaymentMode, calculate_bond, forecast,
-    loan_schedule, value_deposit,
+    BondInput, CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestDayCount,
+    InterestPayment, LoanPayment, LoanTerms, Money, Prepayment, PrepaymentMode, calculate_bond,
+    forecast, loan_schedule, value_deposit,
 };
 use crate::{loan::accrued_interest, money::check_horizon};
 
-pub const CALCULATION_VERSION: &str = "2026-12-01.3";
+pub const CALCULATION_VERSION: &str = "2026-12-01.4";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ComparisonInput {
@@ -23,6 +23,8 @@ pub struct ComparisonInput {
     pub deposit_maturity: NaiveDate,
     #[serde(default)]
     pub deposit_payment: InterestPayment,
+    #[serde(default)]
+    pub deposit_day_count: InterestDayCount,
     #[serde(default)]
     pub cash_events: Vec<CashEvent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -201,6 +203,7 @@ fn variant(
                 start: input.start,
                 maturity: input.deposit_maturity,
                 payment: input.deposit_payment,
+                day_count: input.deposit_day_count,
             },
             input.horizon,
         )?;

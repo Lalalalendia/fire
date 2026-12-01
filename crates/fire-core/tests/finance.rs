@@ -35,6 +35,7 @@ fn deposit(payment: InterestPayment) -> DepositTerms {
         start: date("2026-01-31"),
         maturity: date("2026-03-31"),
         payment,
+        day_count: Default::default(),
     }
 }
 
@@ -212,6 +213,7 @@ fn deposit_keeps_capital_but_exposes_cash_gap() {
         deposit_annual_percent: d("0"),
         deposit_maturity: date("2026-12-31"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         cash_events: vec![CashEvent {
             date: date("2026-12-11"),
             direction: Flow::Out,
@@ -276,6 +278,7 @@ fn large_deposit_input_returns_a_validation_error() {
         start: date("2026-01-01"),
         maturity: date("2075-01-01"),
         payment: InterestPayment::MonthlyCapitalization,
+        day_count: Default::default(),
     };
     assert!(value_deposit(terms, terms.maturity).is_err());
 }
@@ -297,6 +300,7 @@ fn bond_comparison_uses_the_same_budget_and_only_changes_its_own_cash_flows() {
         deposit_annual_percent: d("0"),
         deposit_maturity: date("2027-12-01"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         cash_events: vec![],
         bond: Some(BondInput {
             settlement: date("2026-12-01"),
@@ -341,6 +345,7 @@ fn short_horizon_comparison() -> ComparisonInput {
         deposit_annual_percent: d("12"),
         deposit_maturity: date("2026-06-01"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         cash_events: Vec::new(),
         bond: None,
     }

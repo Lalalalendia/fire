@@ -65,12 +65,15 @@ assert.deepEqual((await call("/reminders",200,{cookie:c})).result,[]);
 
 
 const money = amount => ({amount:String(amount), currency:"RUB"});
-const inputs = {start:"2026-12-01", horizon:"2027-01-31", opening:money(100000), reserve:money(1000),
-    allocation:money(10000), loan:{principal:money(300000), annual_percent:"10", months:36,
-        first_payment:"2026-12-31"}, deposit_maturity:"2027-02-01", deposit_annual_percent:"12"};
+const inputs = {start:"2020-01-01", horizon:"2020-02-01", opening:money(150000), reserve:money(1000),
+    allocation:money(100000), loan:{principal:money(300000), annual_percent:"10", months:36,
+        first_payment:"2020-02-01"}, deposit_maturity:"2020-02-01", deposit_annual_percent:"4",
+    deposit_day_count:"actual_by_calendar_year"};
 const saved = (await call("/comparisons", 200, {cookie:c, body:{label:"Сравнение", input:inputs}})).result;
 const reloaded = (await call("/comparisons/" + saved.id, 200, {cookie:c})).result;
 assert.deepEqual(saved.result, reloaded.result);
+assert.equal(reloaded.input.deposit_day_count, "actual_by_calendar_year");
+assert.equal(reloaded.result.variants.find(item => item.strategy === "deposit").deposit_interest.amount, "338.80");
 await call("/comparisons/" + saved.id, 404, {cookie:other.cookie});
 const data = (await call("/export", 200, {cookie:c})).result;
 assert.equal(data.operations.length, 2);

@@ -50,6 +50,7 @@
             <label>Ставка, % годовых<input name="depositRate" inputmode="decimal" required></label>
             <label>Дата закрытия<input name="depositMaturity" type="date" required></label>
             <label class="span">Выплата процентов<select name="depositPayment"><option value="at_maturity">В конце срока</option><option value="monthly_payout">На счёт каждый месяц</option><option value="monthly_capitalization">Капитализация каждый месяц</option></select></label>
+            <label class="span">База дней по договору<select name="depositDayCount"><option value="actual_365_fixed">Всегда 365</option><option value="actual_by_calendar_year">365 или 366 по календарному году</option></select></label>
           </div>
         </fieldset>
         <fieldset>

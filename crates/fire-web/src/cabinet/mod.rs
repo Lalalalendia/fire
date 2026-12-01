@@ -121,14 +121,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(list_comparisons).post(save_comparison),
         )
         .route("/api/v1/cabinet/comparisons/{id}", get(load_comparison))
-        .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
-        .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
-        .route("/api/v1/cabinet/calendar", get(plan::calendar))
-        .route("/api/v1/cabinet/reminders", get(plan::reminders))
-        .route(
-            "/api/v1/cabinet/reminders/{id}/{kind}",
-            post(plan::read_reminder),
-        )
+        .merge(plan::routes())
         .route("/api/v1/cabinet/fx", get(fx::valuation))
         .route("/api/v1/cabinet/fx/manual", post(fx::save))
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
@@ -281,6 +274,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request'), '[]') FROM ledger_operations o WHERE profile_id = $1),
             'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM ledger_entries e WHERE profile_id = $1),
             'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_comparisons s WHERE profile_id = $1),
+            'object_strategies', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_object_strategies s WHERE profile_id = $1),
             'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
             'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
             'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
@@ -295,9 +289,11 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
             'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM financial_people p WHERE profile_id = $1),
             'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id'), '[]') FROM financial_objects o WHERE profile_id = $1),
+            'cash_objects', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id'), '[]') FROM financial_cash_objects c WHERE profile_id = $1),
             'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
             'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1),
             'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
+            'movement_corrections', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id'), '[]') FROM financial_movement_corrections c WHERE profile_id = $1),
             'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_plans s WHERE profile_id = $1),
             'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
             'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text)), '[]') FROM financial_object_valuations v WHERE profile_id = $1),

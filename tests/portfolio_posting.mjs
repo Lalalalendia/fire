@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
 const root=origin+"/api/v1/cabinet";
 async function call(path,status,{body,cookie,method=body===undefined?"GET":"POST"}={}){
     const headers={};
@@ -8,8 +9,8 @@ async function call(path,status,{body,cookie,method=body===undefined?"GET":"POST
     if(body!==undefined){headers["Content-Type"]="application/json";headers.Origin=origin;}
     const res=await fetch(root+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
     const data=await res.json().catch(()=>undefined);
-    assert.equal(res.status,status,path+" "+JSON.stringify(data));
-    return {data,cookie:res.headers.get("set-cookie")?.split(";")[0]};
+    assert.ok([status].flat().includes(res.status),path+" HTTP "+res.status+" "+JSON.stringify(data));
+    return {status:res.status,data,cookie:res.headers.get("set-cookie")?.split(";")[0]};
 }
 const register=()=>call("/register",201,{body:{login:"posting-"+randomUUID().slice(0,12),password:"posting fixture password"}});
 const cookie=(await register()).cookie,other=(await register()).cookie;
@@ -91,5 +92,8 @@ r=await report();rub=r.totals.find(t=>t.currency==="RUB");
 assert.equal(Number(rub.cash),839);
 assert.equal(Number(rub.assets),1079);
 assert.equal(Number(rub.net),1029);
+const competing=await Promise.all([operation(date,-600,[200,422]),operation(date,-600,[200,422])]);
+assert.deepEqual(competing.map(result=>result.status).sort(),[200,422]);
+assert.equal((await call("/accounts",200,{cookie})).data.find(row=>row.id===cash).balance,"239.00");
 assert.equal((await call("/export",200,{cookie:other})).data.portfolio_cash_accounts.length,0);
 console.log("Portfolio posting: funded cash, unique broker binding, exact basis and P&L, margin separation, historical balance guard, atomic reversal and reindexing passed.");

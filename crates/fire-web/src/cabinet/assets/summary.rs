@@ -3,19 +3,24 @@ use std::collections::BTreeMap;
 use axum::extract::{Json, Query, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
-use fire_core::{Currency, Money, PortfolioInput, allocate_money, calculate_portfolio};
+use fire_core::{
+    Currency, Money, PortfolioInput, allocate_balance, allocate_money, calculate_portfolio,
+};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth};
-use super::asset_kind;
+use super::{asset_kind, report_currency};
 
 #[derive(Deserialize)]
 pub(super) struct ReportQuery {
     date: NaiveDate,
     person_id: Option<Uuid>,
+    currency: Option<Currency>,
+    #[serde(default)]
+    allow_older: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -39,12 +44,22 @@ struct Share {
     share_bps: u32,
 }
 
+#[derive(sqlx::FromRow)]
+struct CashRow {
+    currency: String,
+    balance: Decimal,
+    person_id: Uuid,
+    object_id: Option<Uuid>,
+    object_label: Option<String>,
+    shares: Option<Value>,
+}
+
 #[derive(Default, Serialize)]
-struct Totals {
-    cash: Decimal,
-    assets: Decimal,
-    debt: Decimal,
-    contract_debt: Decimal,
+pub(super) struct Totals {
+    pub(super) cash: Decimal,
+    pub(super) assets: Decimal,
+    pub(super) debt: Decimal,
+    pub(super) contract_debt: Decimal,
 }
 
 fn currency(value: &str) -> Result<Currency, ApiError> {
@@ -124,12 +139,31 @@ pub(super) async fn report(
             return Err(ApiError::NotFound);
         }
     }
-    let cash: Vec<(String, Decimal)> = sqlx::query_as(
-        "SELECT a.currency,coalesce(sum(e.amount) FILTER (WHERE o.happened_on <= $2),0)
-         FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.profile_id=a.profile_id AND e.account_id=a.id
-         LEFT JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
-         WHERE a.profile_id=$1 AND a.kind='cash' AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3)
-         GROUP BY a.profile_id,a.id",
+    let cash = sqlx::query_as::<_, CashRow>(
+        "SELECT a.currency,b.balance,coalesce(a.person_id,a.profile_id) AS person_id,
+                c.object_id,o.label AS object_label,own.shares
+         FROM ledger_accounts a
+         LEFT JOIN financial_cash_objects c
+           ON c.profile_id=a.profile_id AND c.account_id=a.id AND c.linked_on<=$2
+         LEFT JOIN financial_objects o ON o.profile_id=c.profile_id AND o.id=c.object_id
+         CROSS JOIN LATERAL (
+             SELECT coalesce(sum(e.amount),0) AS balance FROM ledger_entries e
+             JOIN ledger_operations op ON op.profile_id=e.profile_id AND op.id=e.operation_id
+             WHERE e.profile_id=a.profile_id AND e.account_id=a.id AND op.happened_on<=$2
+         ) b
+         LEFT JOIN LATERAL (
+             SELECT jsonb_agg(jsonb_build_object('person_id',s.person_id,'share_bps',s.share_bps)
+                              ORDER BY s.person_id) AS shares
+             FROM financial_object_shares s
+             WHERE s.profile_id=c.profile_id AND s.object_id=c.object_id
+               AND s.ownership_revision=(
+                   SELECT revision FROM financial_ownership_sets
+                   WHERE profile_id=c.profile_id AND object_id=c.object_id AND effective_on<=$2
+                   ORDER BY effective_on DESC,revision DESC LIMIT 1)
+         ) own ON c.object_id IS NOT NULL
+         WHERE a.profile_id=$1 AND a.kind='cash'
+           AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3 OR c.object_id IS NOT NULL)
+         ORDER BY a.id",
     ).bind(owner).bind(query.date).bind(query.person_id).fetch_all(&mut *tx).await?;
     let rows = sqlx::query_as::<_, ObjectRow>(
         "SELECT o.id,o.kind,o.label,o.settings,p.input AS portfolio_input,(m.margin_id IS NOT NULL) AS linked_margin,v.valued_on,v.amount,v.currency,own.contract_person_id,
@@ -163,6 +197,14 @@ pub(super) async fn report(
     .bind(query.person_id)
     .fetch_one(&mut *tx)
     .await?;
+    let rates = if let Some(currency) = query.currency {
+        Some(
+            report_currency::load_rates(&mut tx, owner, query.date, currency, query.allow_older)
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await?;
     if rows.len() > 1000 {
         return Err(ApiError::Bad(
@@ -170,16 +212,30 @@ pub(super) async fn report(
         ));
     }
     let mut totals: BTreeMap<Currency, Totals> = BTreeMap::new();
-    for (code, amount) in cash {
-        let entry = totals.entry(currency(&code)?).or_default();
-        entry.cash += amount;
+    let mut details = Vec::new();
+    for row in cash {
+        let value = Money::new(row.balance, currency(&row.currency)?);
+        let liquid = query.person_id.is_none_or(|person| person == row.person_id);
+        let allocated = cash_share(&row, query.person_id, value)?;
+        if !liquid && allocated.is_none() {
+            continue;
+        }
+        let amount = allocated.unwrap_or_default();
+        let entry = totals.entry(value.currency).or_default();
+        if liquid {
+            entry.cash += row.balance;
+        }
         if amount.is_sign_negative() {
             entry.debt -= amount;
         } else {
             entry.assets += amount;
         }
+        if let (Some(id), Some(label)) = (row.object_id, row.object_label) {
+            details.push(json!({"id":id,"kind":"cash","label":label,"value":value,
+                "allocated":Money::new(amount,value.currency),"valued_on":query.date,
+                "partial":false,"contract_debt":null}));
+        }
     }
-    let mut details = Vec::new();
     let mut missing = 0;
     let mut stale = 0;
     for row in rows {
@@ -228,7 +284,7 @@ pub(super) async fn report(
             missing += 1;
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
-                "allocated":null,"contract_debt":null,"valued_on":null}),
+                "allocated":null,"contract_debt":null,"valued_on":null,"partial":partial}),
             );
             continue;
         }
@@ -260,11 +316,12 @@ pub(super) async fn report(
             }
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
-            "allocated":Money::new(amount,value.currency),"valued_on":date,
+            "allocated":Money::new(amount,value.currency),"valued_on":date,"partial":partial,
             "contract_debt":contract.then_some(value)}),
             );
         }
     }
+    let converted = rates.map(|rates| rates.report(&totals)).transpose()?;
     let totals: Vec<_> = totals
         .into_iter()
         .map(|(currency, total)| {
@@ -274,6 +331,29 @@ pub(super) async fn report(
         .collect();
     Ok(Json(
         json!({"date":query.date,"person_id":query.person_id,"totals":totals,
-        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy}),
+        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy,
+        "report_currency":converted}),
     ))
+}
+
+fn cash_share(
+    row: &CashRow,
+    person: Option<Uuid>,
+    value: Money,
+) -> Result<Option<Decimal>, ApiError> {
+    let Some(person) = person else {
+        return Ok(Some(value.amount));
+    };
+    let Some(shares) = &row.shares else {
+        return Ok((person == row.person_id).then_some(value.amount));
+    };
+    let shares: Vec<Share> =
+        serde_json::from_value(shares.clone()).map_err(|_| ApiError::Internal)?;
+    let Some(index) = shares.iter().position(|share| share.person_id == person) else {
+        return Ok(None);
+    };
+    let weights: Vec<_> = shares.iter().map(|share| share.share_bps).collect();
+    let parts =
+        allocate_balance(value, &weights).map_err(|error| ApiError::Bad(error.to_string()))?;
+    Ok(Some(parts[index].amount))
 }

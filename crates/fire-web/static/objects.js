@@ -1,9 +1,13 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
+import {renderCardPreview} from "/object-cards.js";
 import {showMovements} from "/object-movements.js";
 import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
+import {setupCalendarActivity, clearCalendarActivity} from "/calendar-activity.js";
+import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "/object-strategies.js";
 import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
+import {showCash, clearCash} from "/object-cash.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -20,6 +24,8 @@ const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 let people=[], current=null, nextCursor=null, pendingId=null;
 let loadSequence=0;
+let portfolioReport=null;
+const linkedCards=new Map();
 function objectIcon(kind) {
   const ns="http://www.w3.org/2000/svg";
   const icon=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
@@ -79,7 +85,7 @@ function showCode(code) {
 }
 function hidePrivate() {
   loadSequence++;
-  people=[];current=null;nextCursor=null;pendingId=null;
+  people=[];current=null;nextCursor=null;pendingId=null;portfolioReport=null;linkedCards.clear();
   workspace.hidden=true;
   $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
@@ -91,6 +97,7 @@ function hidePrivate() {
   $("object-movement-totals").replaceChildren();
   $("object-movement-form").reset();
   $("object-cash-form").reset();
+  clearCash();
   $("object-movement-form").elements.account_id.replaceChildren();
   $("share-fields").replaceChildren();
   objectForm.reset();
@@ -100,6 +107,8 @@ function hidePrivate() {
   clearPortfolio();
   clearBills();
   clearCalendar();
+  clearCalendarActivity();
+  clearSavedStrategies();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -140,10 +149,27 @@ function showOverviewView() {
     if(active)link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
+  if(selected==="scenarios")showSavedStrategies();
 }
 window.addEventListener("hashchange",()=>{
-  if(!path&&!workspace.hidden)showOverviewView();
+  if(!path&&!workspace.hidden){
+    report();
+    showOverviewView();
+  }
 });
+function portfolioRows(object) {
+  if(!portfolioReport||portfolioReport.person_id||portfolioReport.date!==object.preview?.as_of)return null;
+  return portfolioReport.byId.get(object.id)??[];
+}
+function showPortfolioCards(data) {
+  const byId=new Map();
+  for(const row of data.details.filter(row=>row.kind==="portfolio")){
+    if(!byId.has(row.id))byId.set(row.id,[]);
+    byId.get(row.id).push(row);
+  }
+  portfolioReport={date:data.date,person_id:data.person_id,byId};
+  for(const [object,preview] of linkedCards.values())renderCardPreview(preview,object,portfolioRows(object));
+}
 function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
@@ -153,14 +179,17 @@ function appendObjects(objects) {
     const footer=el("div");footer.className="object-card-footer";
     const state=el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен");
     const arrow=el("span","›");arrow.setAttribute("aria-hidden","true");footer.append(state,arrow);
-    link.append(type,title,footer);
+    const preview=el("div");
+    renderCardPreview(preview,object,portfolioRows(object));
+    if(object.preview?.portfolio_linked)linkedCards.set(object.id,[object,preview]);
+    link.append(type,title,preview,footer);
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
 }
 async function loadList(after=null) {
   const page=await api("/objects"+(after?"?after="+encodeURIComponent(after):""));
-  if(!after)$("object-list").replaceChildren();
+  if(!after){$("object-list").replaceChildren();linkedCards.clear();}
   appendObjects(page.objects);nextCursor=page.next_cursor;
   $("more-objects").hidden=!nextCursor;
 }
@@ -169,6 +198,9 @@ function showOwnership(object) {
   const panel=$("ownership-panel");
   panel.hidden=people.length<=1||Boolean(object.margin_link);
   if(panel.hidden||!latest)return;
+  $("ownership-note").textContent=object.kind==="cash"
+    ?"Сумма долей — 100%. Доли распределяют капитал, а доступные деньги и операции в календаре относятся к владельцу счёта в журнале."
+    :"Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.";
   const active=people.filter(p=>!p.archived);
   const names=new Map(people.map(p=>[p.id,p.label]));
   const shares=new Map(latest.shares.map(s=>[s.person_id,s.share_bps]));
@@ -203,8 +235,30 @@ async function loadDetail() {
   $("save-object").disabled=current.archived;
   $("archive-object").textContent=current.archived?"Восстановить":"Архивировать";
   renderFields($("object-fields"),current);
-  renderResult($("object-result"),current.result);
+  const result=$("object-result");
+  renderResult(result,current.result,current);
+  const contract=current.result?.type==="loan"||current.result?.type==="deposit";
+  const journal=["income","expense","other","property"].includes(current.kind);
+  if(contract||journal||["portfolio","cash"].includes(current.kind)) {
+    let editor=$("loan-editor");
+    if(!editor) {
+      editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
+      const title=contract?(current.result.type==="loan"?"Условия и настройки кредита":"Условия вклада"):"Название и настройки объекта";
+      objectForm.before(editor);editor.append(el("summary",title),objectForm);
+    }
+    if(contract)editor.before(result);
+    else if(current.kind==="portfolio")editor.before($("object-portfolio"));
+    else if(current.kind==="cash")editor.before($("cash-account"));
+    else {
+      if(current.kind==="property")editor.before($("property-bills"));
+      editor.before($("object-movements"));
+    }
+    editor.open=false;
+  }
   showOwnership(current);
+  if(current.kind==="cash"&&await showCash(current,people,api,report,loadDetail)&&!current.archived) {
+    $("object-state").textContent="Настроен";
+  }
   await showMovements(current,people,api,report);
   await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
   const linked=await showPortfolio(current,api,report);
@@ -227,9 +281,20 @@ async function refresh() {
     if(path)await loadDetail();else{
       showOverviewView();
       renderPeople();
+      portfolioReport=null;
       await loadList();
-      await showAssetsOverview(people,api,report);
+      const summary=await showAssetsOverview(people,api,report);
+      if(seq!==loadSequence)return;
+      showPortfolioCards(summary);
       await showCalendar(people,api,report);
+      if(seq!==loadSequence)return;
+      setupCalendarActivity(people,api,report,async()=>{
+        await loadList();
+        showPortfolioCards(await showAssetsOverview(people,api,report));
+        await showCalendar(people,api,report);
+      });
+      setupSavedStrategies(people,api);
+      if(location.hash==="#scenarios")showSavedStrategies();
     }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;

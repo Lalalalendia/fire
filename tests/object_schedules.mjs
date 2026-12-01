@@ -46,9 +46,14 @@ await call("/objects/"+loanId,200,{cookie,body:{revision:4,label:"Кредит",
 list=await plans();assert.equal(list.length,3);assert.ok(list.every(p=>p.id!==first.id&&p.id!==second.id));
 const firstNew=list.find(p=>p.label==="Кредит"&&p.due_on==="2020-02-01");
 assert.equal(Number(firstNew.amount),-1500);
+const preview=async(id)=>(await call("/objects",200,{cookie})).data.objects.find(o=>o.id===id).preview;
+assert.equal((await preview(loanId)).next_event.value.amount,"1500.00");
+assert.equal((await preview(depositId)).next_event.direction,"in");
+assert.equal((await preview(depositId)).next_event.value.amount,"1100.00");
 const op=randomUUID();
 await call("/operations",200,{cookie,body:{id:op,happened_on:"2020-02-01",label:"Часть платежа",entries:[{account_id:family,amount:"-500"},{account_id:expense,amount:"500"}]}});
 await call("/plans/"+firstNew.id+"/match",200,{cookie,body:{operation_id:op,amount:"500"}});
+assert.equal((await preview(loanId)).next_event.value.amount,"1000.00");
 await call("/objects/"+loanId,422,{cookie,body:{revision:5,label:"Кредит",archived:false,settings:loan}});
 await call("/objects/"+loanId,422,{cookie,body:{revision:5,label:"Кредит",archived:true,settings:changed}});
 await call("/objects/"+loanId+"/movements/planned/"+firstNew.id+"/remove",404,{cookie,body:{}});

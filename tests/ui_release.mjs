@@ -1,0 +1,407 @@
+// Release acceptance uses actual pages, API, cookies and a dedicated synthetic cabinet.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir,writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname),
+    "UI acceptance must only use an isolated loopback test server");
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+const version=await (await fetch(origin+"/api/v1/version")).json();
+const now=new Date(),date=(offset,day=15)=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+offset,day)).toISOString().slice(0,10);
+const today=now.toISOString().slice(0,10);
+const money=amount=>({amount:String(amount),currency:"RUB"});
+const results=[];
+const password="synthetic UI acceptance password";
+const visible=id=>"!document.getElementById("+JSON.stringify(id)+").hidden";
+let earlierSavedComparison=null;
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const api=(path,body)=>run(async(path,body)=>{
+        const res=await fetch("/api/v1/cabinet"+path,body===null?undefined:{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+        });
+        if(!res.ok)throw Error(path+" HTTP "+res.status+" "+await res.text());
+        return res.json();
+    },path,body??null);
+    const click=selector=>run(selector=>document.querySelector(selector).click(),selector);
+    const submit=(selector,values)=>run((selector,values)=>{
+        const form=document.querySelector(selector);
+        for(const [name,value] of Object.entries(values)){
+            const field=form.elements[name];if(!field)throw Error("Missing field: "+name);
+            field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+            field.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+        if(!form.checkValidity())throw Error("Invalid fields: "+[...form.querySelectorAll(":invalid")].map(f=>f.name).join(", "));
+        form.requestSubmit();
+    },selector,values);
+    const status=message=>b.wait("document.querySelector('#objects-status').textContent.includes("+JSON.stringify(message)+")",message);
+    const login="visual-"+randomUUID().slice(0,12);
+    const workspace=visible("object-workspace");
+    let header=null,stage="start";
+    async function audit(name){
+        stage=name;
+        const path=join(folder,width+"-"+name+".png");
+        await b.capture(path);
+        const info=await run(()=>{
+            // Mortgage links intentionally scroll. Compare the header in document coordinates.
+            const rect=element=>{
+                const r=element.getBoundingClientRect();
+                return [r.x+window.scrollX,r.y+window.scrollY,r.width,r.height].map(n=>Math.round(n*10)/10);
+            };
+            const main=document.querySelector("main.page"),footer=document.querySelector(".build-info");
+            return {
+                title:document.querySelector("h1")?.textContent,
+                header:[...document.querySelectorAll(".topbar,.topbar .brand,.topbar nav a")].map(rect),
+                navigation:document.querySelectorAll('.topbar [aria-current="page"]').length,
+                width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+                overflowing:[...main.querySelectorAll("*")].filter(e=>e.getClientRects().length&&!e.closest(".scroll")&&e.getBoundingClientRect().right>document.documentElement.clientWidth+1).slice(0,12).map(e=>({tag:e.tagName,id:e.id,classes:typeof e.className==="string"?e.className:"svg",width:e.getBoundingClientRect().width})),
+                footer:footer?.textContent,
+                footerBelow:footer&&main&&footer.getBoundingClientRect().top>=main.getBoundingClientRect().bottom-1,
+                errors:[...document.querySelectorAll("[data-error]")].filter(e=>e.getClientRects().length&&e.textContent.trim()).map(e=>e.textContent)
+            };
+        });
+        results.push({viewportWidth:width,name,...info,screenshot:width+"-"+name+".png"});
+        assert.equal(info.navigation,1,name+" active navigation");
+        assert.equal(info.footer,version.label,name+" build identity");
+        assert.ok(info.footerBelow,name+" footer overlaps main");
+        assert.ok(info.scrollWidth<=info.width+1,name+" horizontal overflow "+JSON.stringify(info));
+        assert.deepEqual(info.errors,[],name+" visible error");
+        assert.deepEqual(b.errors,[],name+" uncaught browser error");
+        if(header)assert.deepEqual(info.header,header,name+" top bar layout shifted");
+        else header=info.header;
+        console.log(width+"px "+name+" OK");
+    }
+    const detail=async(id,label,extra="true")=>{
+        await b.navigate(origin+"/cabinet/objects/"+id,workspace+" && document.querySelector('#page-title').textContent==="+JSON.stringify(label)+" && ("+extra+")");
+    };
+    async function create(kind,label,settings=null){
+        const id=randomUUID();
+        await api("/objects",{id,kind,label});
+        if(settings)await api("/objects/"+id,{revision:1,label,archived:false,settings});
+        return id;
+    }
+    try{
+        await b.navigate(origin+"/cabinet",visible("object-access"));
+        await audit("01-login");
+        await submit("#object-access",{mode:"register",login,password});
+        await b.wait(workspace+" && !document.querySelector('#object-recovery-result').hidden","Registration");
+        await click("#object-hide-code");
+        if(earlierSavedComparison) {
+            await assert.rejects(api("/object-strategies/saved/"+earlierSavedComparison),/HTTP 404/);
+            assert.deepEqual(await api("/object-strategies/saved"),[]);
+        }
+        assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),0);
+        await audit("02-empty-cabinet");
+
+        const cash=(await api("/accounts",{kind:"cash",label:"Основной счёт",currency:"RUB"})).id;
+        const equity=(await api("/accounts",{kind:"equity",label:"Начальный остаток",currency:"RUB"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Начальный остаток",entries:[
+            {account_id:cash,amount:"150000.01"},{account_id:equity,amount:"-150000.01"}]});
+        await click("#new-object");
+        await audit("03-create-dialog");
+        await click('#object-kinds input[value="mortgage"]');
+        await submit("#create-object-form",{label:"Ипотека квартиры"});
+        await b.wait("!document.querySelector('#object-create').open && document.querySelector('#object-list').children.length===1","Object creation");
+        const loan=(await api("/objects")).objects[0].id;
+        await detail(loan,"Ипотека квартиры","document.querySelector('#object-fields [name=principal]')!==null");
+        await audit("04-mortgage-draft");
+        await run((on)=>{
+            document.querySelector("#loan-prepayments button").click();
+            const row=document.querySelector("#loan-prepayments .event-editor");
+            const [date,amount,mode,state]=row.querySelectorAll("input,select");
+            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
+            state.dispatchEvent(new Event("change",{bubbles:true}));
+        },date(-1,20));
+        await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
+            balance_on:date(-2),first_payment:date(-1)});
+        await status("Объект сохранён");
+        await audit("05-mortgage-overview");
+        const saved=await api("/objects/"+loan);
+        assert.equal(saved.settings.loan_origin,"original");
+        assert.equal(saved.settings.terms.months,240);
+        assert.equal(saved.settings.terms.prepayments[0].status,"recorded");
+        await click('#object-result a[href="#loan-prepayments"]');
+        assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
+        await audit("06-mortgage-terms");
+        await b.capture(join(folder,width+"-06-contract-fields.png"),"#object-form");
+        await submit("#schedule-form",{account_id:cash,starts_on:today});
+        await status("График связан");
+        await submit("#object-valuation-form",{valued_on:today,amount:saved.result.history.estimated_principal.amount});
+        await status("Остаток сохранён");
+        assert.ok(await b.evaluate("document.querySelector('#object-valuation-history').textContent.includes('Суммы совпадают')"));
+        await audit("07-mortgage-reconciliation");
+        await b.capture(join(folder,width+"-07-reconciliation-details.png"),"#object-valuation");
+
+        const deposit=await create("deposit","Вклад",{type:"deposit",terms:{principal:money(500000),
+            annual_percent:"15",start:date(-1,1),maturity:date(6,1),payment:"monthly_payout",day_count:"actual_365_fixed"}});
+        const savings=await create("savings","Накопительный счёт",{type:"deposit",terms:{principal:money(150000),
+            annual_percent:"10",start:date(-1,1),maturity:date(2,1),payment:"monthly_capitalization",day_count:"actual_365_fixed"}});
+        await api("/objects/"+deposit+"/schedule",{revision:2,account_id:cash,starts_on:today});
+        const property=await create("property","Квартира");
+        await api("/objects/"+property+"/valuations",{valued_on:today,value:money("8500000.01")});
+        const billId=randomUUID();
+        await api("/objects/"+property+"/bills",{id:billId,service:"Электричество",
+            period_on:date(0,1),due_on:date(1,10),payer:"owner",account_id:cash,amount:money("1200.01")});
+        const income=await create("income","Зарплата"),expense=await create("expense","Повседневные расходы");
+        for(const [id,label,amount] of [[income,"Зарплата","95000.01"],[expense,"Продукты","-2500.02"]]){
+            await api("/objects/"+id+"/movements",{id:randomUUID(),account_id:cash,date:today,label,amount,kind:"actual",occurrences:1});
+        }
+        const portfolio=await create("portfolio","Инвестиции");
+        const portfolioId=(await api("/objects/"+portfolio+"/portfolio",{portfolio_id:null})).portfolio_id;
+        await api("/portfolios",{id:portfolioId,revision:1,label:"Инвестиции",input:{
+            as_of:today,trades:[{date:date(-1),account:"Брокер",instrument:"ABC",kind:"buy",quantity:"10",price:money("1234.56"),fee:money("0.01")},
+                {date:date(-1),account:"Брокер",instrument:"XYZ",kind:"buy",quantity:"2",price:money(500),fee:money(0)}],
+            marks:[{date:today,instrument:"ABC",price:money(1500)}]}});
+        const margin=(await api("/objects/"+portfolio+"/margins",{broker_account:"Брокер",currency:"RUB"})).id;
+        await api("/objects/"+margin,{revision:1,label:"Маржинальный долг",archived:false,settings:{
+            type:"margin",terms:{start:date(-1),end:date(0),currency:"RUB",balances:[{date:date(-1),debt:money(10000)}],
+                tariffs:[{effective_from:date(-1),free_limit:money(0),charge_on_excess:false,day_basis:365,charge_weekends:true,
+                    tiers:[{from_debt:money(0),charge:{by:"fixed_per_day",value:money(10)}}]}]}}});
+        const card=await create("credit_card","Кредитная карта",{type:"manual_debt",currency:"RUB",limit:"100000",
+            annual_percent:"20",minimum_payment:"1000",due_on:date(1)});
+        const installment=await create("installment","Рассрочка",{type:"manual_debt",currency:"RUB",limit:"50000",minimum_payment:"5000",due_on:date(1)});
+        const cashObject=await create("cash","Наличные");
+        const family=(await api("/people",{label:"Член семьи"})).id;
+        const self=(await api("/people")).find(person=>person.is_self).id;
+        await api("/objects/"+property+"/ownership",{revision:(await api("/objects/"+property)).revision,
+            effective_on:today,contract_person_id:self,flow_person_id:self,
+            shares:[{person_id:self,share_bps:5000},{person_id:family,share_bps:5000}]});
+        await b.navigate(origin+"/cabinet",workspace);
+        await audit("08-object-list");
+        await detail(expense,"Повседневные расходы",visible("object-movements"));
+        await submit("#object-movement-form",{date:today,direction:"out",kind:"actual",account_id:cash,
+            amount:"300.01",label:"Частичная оплата электричества"});
+        await status("Движение записано.");
+        const payment=(await api("/operations")).find(row=>row.label==="Частичная оплата электричества");
+        const bill=(await api("/objects/"+property+"/bills")).find(row=>row.id===billId);
+        const planSelector="#plan-"+bill.plan_id;
+        const billPaymentLink='#property-bill-rows a[href="/cabinet/ledger'+planSelector+'"]';
+        await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
+        await click(billPaymentLink);
+        await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
+        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
+        assert.ok(await run((selector,id)=>[...document.querySelector(selector+" select").options].some(option=>option.value===id
+                && option.textContent.startsWith("Частичная оплата электричества")),planSelector,payment.id));
+        await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});
+        await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция связана с планом.')","Partial payment matched");
+        assert.equal(await b.evaluate("document.querySelector("+JSON.stringify(planSelector)+").cells[1].textContent"),"900.00 RUB");
+        const partial=(await api("/plans")).find(row=>row.id===bill.plan_id);
+        assert.equal(partial.matched,"300.01");
+        assert.equal(partial.remaining,"900.00");
+        await audit("08-bill-partial-payment");
+        await b.capture(join(folder,width+"-08-linked-plan.png"),planSelector);
+        await b.navigate(origin+"/cabinet",workspace);
+        for(const view of ["summary","calendar","settings"]){
+            await click('#cabinet-views [data-view="'+view+'"]');
+            await b.wait(visible("cabinet-view-"+view),view);
+            await audit("09-"+view);
+            if(view==="summary"){
+                await submit("#object-summary-form",{currency:"RUB"});
+                await b.wait("document.querySelector('#object-capital-totals h3')?.textContent==='Сводка в RUB'","Reporting currency");
+                assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),0);
+                await audit("09-summary-currency");
+                const share=async id=>(await api("/summary?date="+today+"&person_id="+id)).details
+                    .find(item=>item.id===property).allocated.amount;
+                assert.deepEqual([await share(self),await share(family)].sort(),["4250000.00","4250000.01"]);
+                await submit("#object-summary-form",{person_id:family});
+                await b.wait("document.querySelector('#object-capital-rows').textContent.includes('4\u00a0250\u00a0000,0')","Family's allocated property");
+                await audit("09-summary-family-member");
+            }
+            if(view==="calendar"){
+                await click("#calendar-actual > summary");
+                await b.wait("document.querySelector('#calendar-actual-rows').rows.length===4","Load actual calendar entries");
+                await click("#calendar-actual-add");
+                await b.wait(visible("calendar-actual-editor"),"Open activity editor");
+                await submit("#calendar-actual-editor",{object_id:income,account_id:cash,date:today,amount:"2",label:"Запись через календарь"});
+                await status("Операция записана.");
+                await run(()=>{
+                    const row=[...document.querySelector("#calendar-actual-rows").rows].find(row=>row.textContent.includes("Запись через календарь"));
+                    row.querySelector("button").click();
+                });
+                await b.wait(visible("calendar-actual-editor"),"Open correction from calendar");
+                await submit("#calendar-actual-editor",{amount:"7"});
+                await status("Исправление сохранено.");
+                const forecast=(await api("/calendar?as_of="+today+"&through="+date(2))).forecast;
+                assert.equal(forecast.days.flatMap(day=>day.events).find(event=>event.label.includes("Электричество")).amount.amount,"900.00");
+                await audit("09-calendar-actual");
+            }
+        }
+        const strategySettings=await api("/objects/"+loan);
+        const existingCash=await api("/accounts");
+        const financialExport=await api("/export");
+        const strategyInput={loan,deposit,account:cash,horizon:date(2),allocation:"15000",reserve:"100000"};
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Saved object scenario options");
+        await submit("#object-strategy-form",strategyInput);
+        await b.wait(visible("object-strategy-result"),"Saved object comparison");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),4);
+        assert.deepEqual(await api("/objects/"+loan),strategySettings);
+        assert.deepEqual(await api("/accounts"),existingCash);
+        assert.deepEqual(await api("/export"),financialExport);
+        await submit("#object-strategy-form",{save_label:"Ипотека или вклад"});
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Save scenario snapshot");
+        const savedComparison=(await api("/object-strategies/saved"))[0];
+        earlierSavedComparison=savedComparison.id;
+        assert.equal(savedComparison.label,"Ипотека или вклад");
+        const replay=await api("/object-strategies",{...strategyInput,save_id:savedComparison.id,save_label:savedComparison.label});
+        assert.equal(replay.saved_id,savedComparison.id);
+        assert.equal((await api("/object-strategies/saved")).length,1);
+        const stored=await api("/object-strategies/saved/"+savedComparison.id);
+        assert.deepEqual(stored.result.variants,replay.variants);
+        assert.equal(stored.result.opening.amount,"242206.99");
+        const payments=new Set(financialExport.object_plans.filter(row=>row.object_id===loan&&row.generated).map(row=>row.plan_id));
+        const installments=financialExport.plans.filter(row=>payments.has(row.id)
+            &&row.due_on>today&&row.due_on<=strategyInput.horizon).sort((a,b)=>a.due_on.localeCompare(b.due_on));
+        assert.ok(installments.length>0);
+        const scheduled=stored.result.variants.find(row=>row.strategy==="baseline").forecast.days.flatMap(day=>day.events);
+        assert.deepEqual(scheduled.filter(event=>event.label==="Платёж по кредиту").map(event=>[event.date,event.amount.amount]),
+            installments.map(row=>[row.due_on,row.amount.slice(1)]));
+        for(const row of stored.result.variants){
+            const events=row.forecast.days.flatMap(day=>day.events);
+            assert.deepEqual(events.filter(event=>event.label.includes("Электричество")).map(event=>event.amount.amount),["900.00"]);
+        }
+        await assert.rejects(api("/object-strategies",{...strategyInput,loan:randomUUID()}),/HTTP 404/);
+        await assert.rejects(api("/object-strategies",{...strategyInput,account:equity}),/HTTP 422/);
+        const depositBefore=await api("/objects/"+deposit);
+        await api("/objects/"+deposit,{revision:depositBefore.revision,label:depositBefore.label,archived:false,
+            settings:{...depositBefore.settings,terms:{...depositBefore.settings.terms,annual_percent:"24"}}});
+        const recalculated=await api("/object-strategies",strategyInput);
+        assert.equal(recalculated.opening.amount,stored.result.opening.amount);
+        assert.notDeepEqual(recalculated.variants,stored.result.variants);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        await click("#object-strategy-history > summary");
+        await b.wait("document.querySelector('#object-strategy-history-list button')!==null","List saved scenarios");
+        await click("#object-strategy-history-list button");
+        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Ипотека или вклад')","Open saved comparison");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-form').elements.save_label.value"),"");
+        await audit("09-object-scenarios");
+        for(const [id,label,name,ready] of [
+            [deposit,"Вклад","10-deposit",visible("object-result")],
+            [savings,"Накопительный счёт","11-savings",visible("object-result")],
+            [portfolio,"Инвестиции","12-portfolio",visible("object-portfolio")],
+            [margin,"Маржинальный долг","13-margin",visible("object-result")],
+            [property,"Квартира","14-property",visible("property-bills")],
+            [income,"Зарплата","15-income",visible("object-movements")],
+            [expense,"Повседневные расходы","16-expense",visible("object-movements")],
+            [card,"Кредитная карта","17-card",visible("object-result")],
+            [installment,"Рассрочка","18-installment",visible("object-result")],
+            [cashObject,"Наличные","19-cash-draft",visible("cash-account-unlinked")]
+        ]){
+            await detail(id,label,ready);
+            await audit(name);
+            if(id===portfolio){
+                assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth >= document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Positions table present");
+                if(width===375)assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth > document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Wide positions table scrolls internally");
+                await b.capture(join(folder,width+"-12-positions.png"),"#object-portfolio-value details");
+                const brokerCash=(await api("/accounts",{kind:"cash",label:"Деньги у брокера",currency:"RUB"})).id;
+                await api("/operations",{id:randomUUID(),happened_on:date(-2,1),label:"Пополнение брокерского счёта",entries:[
+                    {account_id:brokerCash,amount:"13000"},{account_id:equity,amount:"-13000"}]});
+                await click("#portfolio-reconciliation > summary");
+                const fundingOption='#portfolio-reconciliation select[name=cash_account_id] option[value="'+brokerCash+'"]';
+                await b.wait("Boolean(document.querySelector("+JSON.stringify(fundingOption)+"))","Dedicated cash account appears in portfolio");
+                await run(account=>{
+                    const select=document.querySelector("#portfolio-reconciliation select[name=cash_account_id]");
+                    select.value=account;
+                    select.dispatchEvent(new Event("change",{bubbles:true}));
+                    [...document.querySelectorAll("#portfolio-reconciliation button")].find(button=>button.textContent==="Провести за собственные средства").click();
+                },brokerCash);
+                await b.wait("document.querySelector('#portfolio-reconciliation [role=status]').textContent.includes('Проведено: Покупка · ABC')","Purchase reaches the ledger");
+                assert.equal((await api("/accounts")).find(row=>row.id===brokerCash).balance,"654.39");
+                await audit("12-portfolio-posted");
+                await b.capture(join(folder,width+"-12-posted-details.png"),"#portfolio-reconciliation");
+                const revision=(await api("/portfolios/"+portfolioId)).revision;
+                const confirmation=await run(()=>{
+                    let message;
+                    window.confirm=text=>{message=text;return true;};
+                    [...document.querySelectorAll("#portfolio-reconciliation button")].find(button=>button.textContent==="Сторнировать и удалить сделку").click();
+                    return message;
+                });
+                assert.match(confirmation,/История проводок сохранится/);
+                await b.wait("document.querySelector('#portfolio-reconciliation').hidden===false && !document.querySelector('#portfolio-reconciliation').open","Portfolio refreshed after reversal");
+                const reversed=await api("/portfolios/"+portfolioId);
+                assert.equal(reversed.revision,revision+1);
+                assert.deepEqual(reversed.input.trades.map(trade=>trade.instrument),["XYZ"]);
+                assert.equal((await api("/accounts")).find(row=>row.id===brokerCash).balance,"13000.00");
+            }
+            if(id===property){
+                await b.wait("document.querySelector('#property-bill-rows').textContent.includes('900,00')","Remaining amount on the receipt");
+                assert.ok(await b.evaluate("document.querySelector('#property-bill-rows').textContent.includes('Изменение защищено')"));
+                await click("#bill-add");await audit("14-property-bill-editor");
+                await b.capture(join(folder,width+"-14-bill-entry-fields.png"),"#bill-editor");
+            }
+            if(id===cashObject){
+                await submit("#cash-account-connect",{account_id:cash});
+                await status("Счёт подключён");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0206,99 ₽");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),5);
+                await audit("19-cash-linked");
+            }
+            if(id===income){
+                await run(()=>{
+                    const row=[...document.querySelector("#object-movement-rows").rows].find(row=>row.textContent.includes("Зарплата"));
+                    row.querySelector("button").click();
+                });
+                await b.wait(visible("object-movement-cancel"),"Edit posted movement");
+                await submit("#object-movement-form",{label:"Зарплата по ведомости"});
+                await status("Исправление сохранено.");
+                await run(()=>{
+                    const row=[...document.querySelector("#object-movement-rows").rows].find(row=>row.textContent.includes("Зарплата по ведомости"));
+                    row.querySelector("summary").click();
+                });
+                await b.wait("[...document.querySelectorAll('#object-movement-rows details p')].some(p=>p.textContent.includes('Зарплата'))","Correction history");
+                await audit("15-income-corrected");
+            }
+        }
+        await b.navigate(origin+"/cabinet/ledger",visible("workspace"));
+        const exported=await b.evaluate(`(async()=>{
+            const link=document.querySelector('#workspace a[href$="/export"]');
+            const response=await fetch(link.href);
+            if(!response.ok)throw Error("Export HTTP "+response.status);
+            return response.json();
+        })()`);
+        assert.equal(exported.plan_matches.filter(row=>row.plan_id===bill.plan_id&&row.operation_id===payment.id).length,1);
+        const exportedStrategy=exported.object_strategies.find(row=>row.id===savedComparison.id);
+        assert.deepEqual(exportedStrategy.snapshot.object_revisions,{loan:strategySettings.revision,deposit:depositBefore.revision});
+        assert.equal(exportedStrategy.snapshot.deposit_template.annual_percent,"15");
+        await audit("20-ledger");
+        await b.navigate(origin+"/");await audit("21-strategies");
+        await b.navigate(origin+"/tools");await audit("22-calculators");
+        await b.navigate(origin+"/cabinet",workspace);
+        await click("#object-logout");
+        await b.wait(visible("object-access")+" && document.querySelector('#object-list').children.length===0","Logout");
+        await audit("23-logout");
+        await submit("#object-access",{mode:"login",login,password});
+        await b.wait(workspace+" && document.querySelector('#object-list').children.length>=10","Login again");
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        assert.equal((await api("/accounts")).find(row=>row.id===cash).balance,"242206.99");
+        await audit("24-returning-user");
+        const loanPayment=(await api("/objects/"+expense+"/movements",{id:randomUUID(),account_id:cash,date:today,
+            amount:"-0.01",kind:"actual",label:"Ранняя выплата по кредиту"})).ids[0];
+        await api("/plans/"+installments[0].id+"/match",{operation_id:loanPayment,amount:"0.01"});
+        await assert.rejects(api("/object-strategies",strategyInput),/HTTP 422 .*сопоставленные платежи/);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        const foreignCash=(await api("/accounts",{kind:"cash",label:"Резерв USD",currency:"USD"})).id;
+        const foreignEquity=(await api("/accounts",{kind:"equity",label:"Начальный остаток USD",currency:"USD"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Доллары на отдельном счёте",entries:[
+            {account_id:foreignCash,amount:"1.01"},{account_id:foreignEquity,amount:"-1.01"}]});
+        await click('#cabinet-views [data-view="summary"]');
+        await b.wait(visible("cabinet-view-summary"),"Open summary after login");
+        await submit("#object-summary-form",{date:today,currency:"RUB",person_id:""});
+        await b.wait("document.querySelector('#object-capital-totals').textContent.includes('Нет курса для USD')","Missing USD rate visible");
+        assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),2);
+        await audit("25-summary-missing-rate");
+    }catch(error){
+        await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
+        throw error;
+    }finally{
+        await writeFile(join(folder,"report.json"),JSON.stringify({version,results},null,2));
+        await b.close();
+    }
+}
+console.log("Release UI acceptance passed: "+results.length+" rendered states; screenshots contain synthetic test data only.");

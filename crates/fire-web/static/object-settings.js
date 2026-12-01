@@ -1,4 +1,5 @@
 import {loanTools} from "/loan-tools.js";
+import {formatMoney as loanMoney, metricGrid as loanMetrics} from "/object-cards.js";
 
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const element = (tag, text) => {
@@ -30,41 +31,97 @@ const rows=value=>value.split("\n").map(line=>line.trim()).filter(Boolean).map(l
 // The guest and stored-object editors share the same dated-loan field
 // definitions and input parser. Example defaults are never copied here.
 const datedEditor=loanTools({money,decimal,rows})["loan-schedule"];
+// Use ordinary date/amount/select controls instead of requiring a text format.
+function eventRows(container,name,title,buttonText,columns,values) {
+  const section=element("div");section.className="span stack";
+  section.append(element("h3",title));
+  const hidden=element("input");hidden.type="hidden";hidden.name=name;
+  const list=element("div");list.className="stack";
+  const add=element("button",buttonText);add.type="button";add.className="secondary";
+  section.append(hidden,list,add);container.append(section);
+  const items=[];
+  function sync() {
+    hidden.value=items.map(item=>item.inputs.map(input=>input.value).join(";")).join("\n");
+  }
+  function append(values=[],focus=false) {
+    const row=element("div");row.className="event-editor grid";
+    const inputs=columns.map(([label,type,options,defaultValue],i)=>{
+      const input=field(row,"",label,values[i]??defaultValue??"",options??null,type);
+      input.removeAttribute("name");return input;
+    });
+    const remove=element("button","Удалить");remove.type="button";remove.className="secondary span";
+    const item={row,inputs};items.push(item);
+    row.append(remove);list.append(row);
+    row.addEventListener("input",sync);row.addEventListener("change",sync);
+    remove.addEventListener("click",()=>{
+      items.splice(items.indexOf(item),1);row.remove();sync();add.focus();
+    });
+    sync();if(focus)inputs[0].focus();
+  }
+  for(const value of values)append(value);
+  add.addEventListener("click",()=>append([],true));
+}
 function datedFields(container,object) {
-  const terms=object.settings?.terms??{}, calendar=terms.calendar??{};
+  const terms=object.settings?.terms??{},calendar=terms.calendar??{};
   const selected=object.settings?.type==="loan"?"monthly":"dated";
-  const model=field(container,"loan_model","Модель начисления",selected,[
+  const extras=element("fieldset");extras.className="grid span loan-events";extras.id="loan-prepayments";
+  eventRows(extras,"prepayments","Досрочное погашение","+ Добавить досрочный платёж",[
+    ["Дата","date"],["Сумма","text"],
+    ["Что уменьшить","select",[["срок","Срок кредита"],["платёж","Ежемесячный платёж"]],"срок"],
+    ["Статус","select",[["recorded","Внесён"],["planned","Запланирован"]],"planned"],
+  ],(terms.prepayments??[]).map(p=>[p.date,p.amount.amount,p.mode==="reduce_term"?"срок":"платёж",p.status??"planned"]));
+  extras.append(element("p","Внесённые платежи учитываются при оценке остатка. Запланированные — в условном прогнозе. Фактические списания сверяются в общем календаре."));
+  container.append(extras);
+
+  const advanced=element("details");advanced.className="span loan-advanced";
+  advanced.append(element("summary","Расширенные условия договора"));
+  const grid=element("div");grid.className="grid";
+  const model=field(grid,"loan_model","Как начисляются проценты",selected,[
     ["dated","По фактическим дням"],["monthly","По месячной ставке"]]);
-  const basis=field(container,"day_count","База дней по договору",
+  const dated=element("fieldset");dated.className="grid span";
+  const basis=field(dated,"day_count","Дней в году для расчёта",
     terms.day_count??"actual_by_calendar_year",datedEditor.fields.find(f=>f[0]==="day_count")[5]);
-  const advanced=element("details");advanced.className="span";
-  advanced.append(element("summary","Дополнительные условия, ставки и досрочные взносы"));
-  const grid=element("fieldset");grid.className="grid";
   const values={
     payment_day:terms.payment_day??"",as_of:terms.as_of??"",
-    rate_changes:(terms.rate_changes??[]).map(r=>r.effective_on+";"+r.annual_percent).join("\n"),
-    prepayments:(terms.prepayments??[]).map(p=>p.date+";"+p.amount.amount+";"+(p.mode==="reduce_term"?"срок":"платёж")).join("\n"),
     monthly_anchor:calendar.monthly_anchor??"first_payment",
     convention:calendar.convention??"unadjusted",accrual_cutoff:calendar.accrual_cutoff??"debit_date",
     holidays:(calendar.holidays??[]).join("\n"),extra_working_days:(calendar.extra_working_days??[]).join("\n"),
-    day_changes:(calendar.day_changes??[]).map(r=>r.effective_on+";"+r.day).join("\n")
   };
   for(const [name,title,type,,optional,options] of [...datedEditor.fields,...datedEditor.calendarFields]){
     if(!Object.hasOwn(values,name))continue;
-    field(grid,name,name==="as_of"?"Дата прогнозной оценки долга":title,
+    field(dated,name,name==="as_of"?"Рассчитать остаток на дату":name==="monthly_anchor"?"Если число платежа не указано":title,
       values[name],options??null,type,!optional);
   }
-  advanced.append(grid);container.append(advanced);
+  eventRows(dated,"rate_changes","Изменения ставки","+ Добавить изменение ставки",[
+    ["Дата начала","date"],["Новая ставка, %","text"],
+  ],(terms.rate_changes??[]).map(r=>[r.effective_on,r.annual_percent]));
+  eventRows(dated,"day_changes","Изменения дня платежа","+ Добавить изменение даты",[
+    ["Дата вступления","date"],["Новое число месяца","number"],
+  ],(calendar.day_changes??[]).map(r=>[r.effective_on,r.day]));
+  grid.append(dated);advanced.append(grid);container.append(advanced);
+  advanced.addEventListener("invalid",()=>{advanced.open=true;},true);
   const note=element("p");note.className="span";container.append(note);
   function toggle() {
-    const dated=model.value==="dated";
-    basis.disabled=!dated;basis.parentElement.hidden=!dated;
-    advanced.hidden=!dated;grid.disabled=!dated;
-    note.textContent=dated
-      ?"Исходный остаток — основной долг на дату без ранее начисленных процентов. Даты, ставки и округление должны соответствовать договору. График является прогнозом, а не подтверждением оплат."
-      :"Месячная ставка (годовая / 12). Первый платёж через 1–31 день. Сохранённые месячные графики не изменяются автоматически.";
+    const enabled=model.value==="dated";
+    dated.disabled=!enabled;dated.hidden=!enabled;
+    extras.disabled=!enabled;extras.hidden=!enabled;
+    note.textContent=enabled
+      ?(basis.value==="actual_365_fixed"?"Расчёт по фактическим дням, база 365.":"Расчёт по фактическим дням, база 365/366.")+" Проверьте условия договора. График — прогноз, не подтверждение оплат."
+      :"Расчёт по месячной ставке (годовая / 12). Досрочные взносы и дополнительные календарные условия доступны в модели по фактическим дням.";
   }
-  model.addEventListener("change",toggle);toggle();
+  model.addEventListener("change",()=>{
+    if(model.value==="monthly"&&object.settings?.type==="dated_loan"){
+      model.value="dated";
+      note.textContent="Для сохранённого датированного договора нельзя менять расчётную модель. Создайте отдельный объект для месячной модели.";
+      return;
+    }
+    if(model.value==="monthly"&&[...extras.querySelectorAll(".event-editor"),...dated.querySelectorAll(".event-editor")].length){
+      model.value="dated";
+      note.textContent="Сначала удалите введённые события, если нужен расчёт по месячной ставке.";
+      return;
+    }
+    toggle();
+  });basis.addEventListener("change",toggle);toggle();
 }
 export function renderFields(container, object) {
   container.replaceChildren();
@@ -101,37 +158,73 @@ export function renderFields(container, object) {
     return;
   }
   if(!loan&&!deposit) {
+    if(object.kind==="cash")return;
     container.append(element("p",["income","expense","property","other"].includes(object.kind)
       ?"Добавляйте фактические и плановые поступления и расходы ниже.":"Подключите соответствующий счёт или портфель ниже."));
     return;
   }
-  field(container,"currency","Валюта",terms.principal?.currency??"RUB",currencies.map(c=>[c,c]));
-  field(container,"principal",loan?"Основной долг на дату остатка":"Сумма вклада",terms.principal?.amount);
-  field(container,"annual_percent","Годовая ставка, %",terms.annual_percent);
+  let origin;
   if(loan) {
-    field(container,"balance_on","Дата выдачи / исходного остатка",object.settings?.balance_on,null,"date");
-    field(container,"first_payment","Первый платёж",terms.first_payment,null,"date");
-    field(container,"months","Количество оставшихся платежей",terms.months,null,"number");
-    field(container,"kind","График",terms.kind??"annuity",[["annuity","Аннуитетный"],["equal_principal","Дифференцированный"]]);
+    const choices=[["original","С даты выдачи кредита"],["statement","С остатка по банковской выписке"]];
+    if(object.settings&&!object.settings.loan_origin)choices.push(["unspecified","Сохранённые исходные данные"]);
+    else if(object.settings?.loan_origin==="unspecified")choices.push(["unspecified","Сохранённые исходные данные"]);
+    origin=field(container,"loan_origin","Начало учёта",object.settings?.loan_origin??(object.settings?"unspecified":"original"),choices);
+    origin.parentElement.classList.add("span");
+  }
+  field(container,"currency","Валюта",terms.principal?.currency??"RUB",currencies.map(c=>[c,c]));
+  const principal=field(container,"principal",loan?"Первоначальная сумма кредита":"Сумма вклада",terms.principal?.amount);
+  const rate=field(container,"annual_percent","Годовая ставка, %",terms.annual_percent);
+  if(loan) {
+    const useYears=terms.months?terms.months%12===0:object.kind==="mortgage";
+    const months=field(container,"months","Первоначальный срок",terms.months?(useYears?terms.months/12:terms.months):"",null,"number");
+    const unit=field(container,"term_unit","Единица срока",useYears?"years":"months",[["years","Лет"],["months","Месяцев"]]);
+    months.min="1";months.step="1";
+    const date=field(container,"balance_on","Дата выдачи",object.settings?.balance_on,null,"date");
+    const first=field(container,"first_payment","Дата первого платежа",terms.first_payment,null,"date");
+    field(container,"kind","Тип платежа",terms.kind??"annuity",[["annuity","Аннуитетный (равные платежи)"],["equal_principal","Дифференцированный (платёж уменьшается)"]]);
+    const note=element("p");container.append(note);
+    function relabel(input,label){input.parentElement.firstChild.textContent=label;}
+    function describe(){
+      const original=origin.value==="original",statement=origin.value==="statement";
+      relabel(principal,original?"Первоначальная сумма кредита":statement?"Основной долг по выписке":"Исходная сумма основного долга");
+      relabel(rate,original?"Первоначальная ставка, % годовых":"Ставка на дату начала учёта, % годовых");
+      relabel(months,original?"Первоначальный срок":"Оставшийся срок");
+      relabel(date,original?"Дата выдачи":statement?"Дата остатка по выписке":"Дата начала учёта");
+      relabel(first,original?"Дата первого платежа":"Первый платёж после начала учёта");
+      note.textContent=original
+        ?"Введите первоначальные условия один раз. Внесите досрочные платежи и изменения ставки по датам."
+        :statement?"Введите основной долг без ранее начисленных процентов, оставшийся срок и следующий платёж. События до этой даты повторно не учитываются."
+        :"Дата и сумма старого объекта сохранены без изменения. Уточните начало учёта при наличии договора.";
+    }
+    function limit(){months.max=unit.value==="years"?"50":"600";}
+    origin.addEventListener("change",describe);unit.addEventListener("change",limit);
+    describe();limit();
     datedFields(container,object);
   } else {
     field(container,"start","Начало вклада",terms.start,null,"date");
     field(container,"maturity","Окончание вклада",terms.maturity,null,"date");
     field(container,"payment","Выплата процентов",terms.payment??"at_maturity",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячная выплата"],["monthly_capitalization","Ежемесячная капитализация"]]);
-    field(container,"day_count","База дней",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
+    const advanced=disclosure(container,"Расширенные условия вклада");
+    advanced.classList.add("span");
+    field(advanced,"day_count","База начисления процентов",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
+    advanced.append(element("p","Сверьте правило начисления с договором. Проценты за неполный период зависят от календарной базы."));
     if(object.kind==="savings") container.append(element("p","Пока поддерживается модель фиксированной суммы и ставки до выбранной даты, без пополнений и снятий."));
   }
 }
 
 export function readSettings(object, fields) {
   if(["loan","mortgage"].includes(object.kind)) {
-    const months=Number(fields.months);
-    if(!Number.isInteger(months)||months<1||months>600) throw new Error("Количество платежей: от 1 до 600.");
+    const months=Number(fields.months)*(fields.term_unit==="years"?12:1);
+    if(!Number.isInteger(months)||months<1||months>600) throw new Error("Укажите срок от 1 до 600 месяцев.");
+    const origin=fields.loan_origin==="unspecified"&&!object.settings?.loan_origin?{}:{loan_origin:fields.loan_origin};
     if(fields.loan_model==="dated") {
-      return {type:"dated_loan",balance_on:fields.balance_on,
-        terms:datedEditor.input({...fields,issued_on:fields.balance_on},fields.currency)};
+      const events=rows(fields.prepayments);
+      const terms=datedEditor.input({...fields,months,issued_on:fields.balance_on,
+        prepayments:events.map(row=>row.slice(0,3).join(";")).join("\n")},fields.currency);
+      terms.prepayments=terms.prepayments.map((p,i)=>({...p,status:events[i][3]??"planned"}));
+      return {type:"dated_loan",...origin,balance_on:fields.balance_on,terms};
     }
-    return {type:"loan",balance_on:fields.balance_on,terms:{
+    return {type:"loan",...origin,balance_on:fields.balance_on,terms:{
       principal:money(fields.principal,fields.currency), annual_percent:decimal(fields.annual_percent),
       first_payment:fields.first_payment,months,kind:fields.kind,
     }};
@@ -157,7 +250,7 @@ export function readSettings(object, fields) {
   return object.settings;
 }
 
-const fmt = money => money.amount+" "+money.currency;
+const fmt = loanMoney;
 function table(container, headers, rows) {
   const scroll=element("div");scroll.className="scroll";
   const table=element("table"), head=element("thead"), tr=element("tr");
@@ -171,28 +264,98 @@ function table(container, headers, rows) {
   }
   table.append(body);scroll.append(table);container.append(scroll);
 }
-export function renderResult(container,result) {
+function disclosure(container,title) {
+  const details=element("details");details.className="loan-disclosure";
+  details.append(element("summary",title));container.append(details);return details;
+}
+function loanCurve(container,history) {
+  const baseline=history.baseline_balances, forecast=history.forecast_balances;
+  if(!baseline?.length||!forecast?.length)return;
+  const dates=[...baseline,...forecast].map(([d])=>Date.parse(d+"T00:00:00Z"));
+  const start=Math.min(...dates),end=Math.max(...dates);
+  const ceiling=Math.max(1,...[...baseline,...forecast].map(([,m])=>Number(m.amount)));
+  const x=d=>40+(Date.parse(d+"T00:00:00Z")-start)/Math.max(1,end-start)*568;
+  const y=m=>10+(1-Number(m.amount)/ceiling)*142;
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 640 174");
+  svg.setAttribute("role","img");
+  svg.setAttribute("aria-label","Динамика основного долга без досрочных платежей и с учётом всех взносов");
+  svg.classList.add("loan-curve");
+  function draw(rows,style) {
+    const path=document.createElementNS(ns,"path");
+    let d="M "+x(rows[0][0])+" "+y(rows[0][1]);
+    for(const [date,amount] of rows.slice(1))d+=" H "+x(date)+" V "+y(amount);
+    d+=" H 608";
+    path.setAttribute("d",d);path.setAttribute("fill","none");path.setAttribute("class",style);
+    svg.append(path);
+  }
+  draw(baseline,"loan-curve-baseline");draw(forecast,"loan-curve-forecast");
+  const legend=element("p","Без досрочных платежей — пунктир · С учётом всех взносов — сплошная линия");
+  const range=element("div");range.className="loan-curve-range";
+  range.append(element("span",new Date(start).toISOString().slice(0,10)),element("span",new Date(end).toISOString().slice(0,10)));
+  container.append(element("h3","Динамика основного долга"),svg,range,legend);
+}
+export function renderResult(container,result,object=null) {
   container.replaceChildren();
   container.hidden=!result;
   if(!result) return;
   if(result.type==="loan") {
-    container.append(element("h2","График погашения"),
-      element("p","Всего платежей: "+fmt(result.total)),
-      element("p","Проценты за оставшийся срок: "+fmt(result.interest)));
-    if(result.calculation_model!=="monthly_rate"){
-      container.append(element("p","Прогнозный основной долг на "+result.as_of+": "+fmt(result.outstanding_principal)),
-        element("p","Прогнозные неуплаченные проценты: "+fmt(result.accrued_interest)));
-      table(container,["По договору","Дата списания","Проценты по дату","Платёж","Основной долг","Проценты","Остаток"],
-        result.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through,fmt(p.payment),fmt(p.principal),fmt(p.interest),fmt(p.remaining)]));
+    const dated=result.calculation_model!=="monthly_rate";
+    const terms=object?.settings?.terms??{};
+    const today=new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+    const future=result.payments.filter(p=>p.date>=today);
+    const next=future[0];
+    const history=dated?result.history:null;
+    const balance=dated?(history?.estimated_principal??result.outstanding_principal):terms.principal;
+    const entries=[];
+    if(balance)entries.push([dated?"Расчётный основной долг":"Исходный основной долг",loanMoney(balance),
+      dated?"На "+(history?.as_of??result.as_of)+(history?" · внесённые взносы":""):object?.settings?.balance_on?"На "+object.settings.balance_on:""]);
+    entries.push(["Ближайший платёж по прогнозу",next?loanMoney(next.payment):"—",next?next.date:"Нет будущих платежей по графику"],
+      ["Осталось платежей по датам",String(future.length),"Не подтверждение оплаты"]);
+    container.append(element("h2","Обзор кредита"));
+    loanMetrics(container,entries);
+    if(history){
+      const summary=element("p");
+      summary.textContent="Оценка предполагает исполнение обычного графика. Это не остаток, подтверждённый банком.";
+      container.append(summary);
+      loanMetrics(container,[
+        ["Ожидаемая дата погашения",history.forecast_payoff_on??"—","С учётом всех запланированных взносов"],
+        ["Расчётная экономия",loanMoney(history.recorded_interest_savings),"По внесённым взносам"],
+        ["Прогноз экономии",loanMoney(history.forecast_interest_savings),"По всем взносам с начала учёта"],
+      ]);
+      if(history.overdue_count)container.append(element("p","Неподтверждённых взносов в прошлом: "+history.overdue_count+". Уточните их статус. Они включены только в условный прогноз."));
+      loanCurve(container,history);
+    }
+    const actions=element("div");actions.className="loan-actions";
+    for(const [href,title] of [["#object-form","Изменить условия"],...(dated?[["#loan-prepayments","Досрочные платежи"]]:[])]){
+      const link=element("a",title);link.href=href;link.className="secondary";
+      link.addEventListener("click",()=>{
+        const target=document.querySelector(href);
+        const editor=target?.closest("details");if(editor)editor.open=true;
+      });
+      actions.append(link);
+    }
+    container.append(actions);
+    const breakdown=disclosure(container,"Суммы и проценты по всему графику");
+    breakdown.append(element("p","Всего платежей: "+loanMoney(result.total)),
+      element("p","Проценты: "+loanMoney(result.interest)));
+    if(dated)breakdown.append(element("p","Расчётные неуплаченные проценты на "+result.as_of+": "+loanMoney(history?.estimated_interest??result.accrued_interest)));
+    if(history)breakdown.append(element("p","Проценты без досрочных взносов: "+loanMoney(history.baseline_interest)),
+      element("p","Проценты в будущих платежах по условному графику: "+loanMoney(history.forecast_future_interest)));
+    const schedule=disclosure(container,"График платежей ("+result.payments.length+")");
+    table(schedule,["Дата","Платёж","На основной долг","Проценты","Остаток"],
+      result.payments.map(p=>[p.date,loanMoney(p.payment),loanMoney(p.principal),loanMoney(p.interest),loanMoney(p.remaining)]));
+    if(dated){
       if(result.prepayments.length){
-        container.append(element("h3","Досрочные взносы"));
-        table(container,["Дата","Взнос","На проценты","На долг","Остаток долга","Неиспользованный бюджет"],
-          result.prepayments.map(p=>[p.date,fmt(p.amount),fmt(p.paid_interest),fmt(p.paid_principal),fmt(p.remaining_principal),fmt(p.excess)]));
-        container.append(element("p","В календарь включаются только суммы, направленные на погашение. Неиспользованный бюджет не является расходом."));
+        const extras=disclosure(container,"Расчёт досрочных платежей ("+result.prepayments.length+")");
+        table(extras,["Дата","Статус","Взнос","На проценты","На долг","Остаток долга","Неиспользованный бюджет"],
+          result.prepayments.map((p,i)=>[p.date,history?.event_statuses[i]==="recorded"?"Внесён":"Запланирован",loanMoney(p.amount),loanMoney(p.paid_interest),loanMoney(p.paid_principal),loanMoney(p.remaining_principal),loanMoney(p.excess)]));
+        extras.append(element("p","Распределение сумм рассчитано по условному графику. В календарь входят только суммы, направленные на погашение."));
       }
-    } else {
-      table(container,["Дата","Платёж","Основной долг","Проценты","Остаток"],
-        result.payments.map(p=>[p.date,fmt(p.payment),fmt(p.principal),fmt(p.interest),fmt(p.remaining)]));
+      const audit=disclosure(container,"Договорные даты начисления");
+      table(audit,["По договору","Дата списания","Проценты по дату"],
+        result.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through]));
     }
   } else if(result.type==="manual_debt") {
     container.append(element("h2","Условия договора"),
@@ -200,10 +363,30 @@ export function renderResult(container,result) {
   } else if(result.type==="margin") {
     container.append(element("h2","Начисления маржи"),element("p","За период: "+fmt(result.value.total)));
     table(container,["Дата","Долг","Начисление"],result.value.daily.map(row=>[row.date,fmt(row.debt),fmt(row.charged)]));
-  } else {
-    container.append(element("h2","График выплат"),
-      element("p","Проценты за весь срок: "+fmt(result.value.interest_earned)),
-      element("p","Капитализированные проценты не являются выплатой до возврата вклада."));
-    table(container,["Дата","Сумма поступления"],result.value.payouts.map(([date,amount])=>[date,fmt(amount)]));
+  } else if(result.type==="deposit") {
+    const terms=object?.settings?.terms??{};
+    const entries=[];
+    if(result.current&&result.as_of<terms.maturity){
+      entries.push(["Расчётная сумма с процентами",loanMoney(result.current.locked_value),"На "+result.as_of],
+        ["Начисленные проценты по графику",loanMoney(result.current.interest_earned),"На "+result.as_of]);
+    }else if(terms.principal){
+      entries.push(["Первоначальная сумма",loanMoney(terms.principal),"На "+terms.start]);
+      entries.push(["Срок по договору",result.as_of>=terms.maturity?"Завершён":"Ещё не начался",terms.maturity]);
+    }
+    entries.push(["Проценты за весь срок",loanMoney(result.value.interest_earned),"Расчёт по условиям договора"]);
+    if(terms.maturity)entries.push(["Дата окончания",terms.maturity]);
+    if(result.next_payout)entries.push(["Ближайшее поступление по графику",loanMoney(result.next_payout[1]),result.next_payout[0]]);
+    container.append(element("h2","Обзор вклада"));
+    loanMetrics(container,entries);
+    container.append(element("p","Расчёт по договору не подтверждает фактический остаток, выплату или продление вклада. Капитализация не является денежным поступлением до выплаты."));
+    const actions=element("div");actions.className="loan-actions";
+    for(const [href,title] of [["#object-form","Условия вклада"],["#object-valuation","Указать остаток по выписке"],["#object-schedule","Добавить в календарь"]]){
+      const link=element("a",title);link.href=href;link.className="secondary";
+      link.addEventListener("click",()=>{const editor=document.querySelector(href)?.closest("details");if(editor)editor.open=true;});
+      actions.append(link);
+    }
+    container.append(actions);
+    const schedule=disclosure(container,"График выплат ("+result.value.payouts.length+")");
+    table(schedule,["Дата","Сумма поступления"],result.value.payouts.map(([date,amount])=>[date,loanMoney(amount)]));
   }
 }

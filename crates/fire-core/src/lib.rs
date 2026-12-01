@@ -16,6 +16,7 @@ mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
+mod saved_strategy;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
@@ -38,7 +39,7 @@ pub use loan_calendar::{
 };
 pub use loan_payoff::{LoanDatedPayment, LoanPayoff, LoanPayoffTerms, calculate_loan_payoff};
 pub use loan_rates::LoanRateChange;
-pub use money::{CalculationError, Currency, Money, allocate_money};
+pub use money::{CalculationError, Currency, Money, allocate_balance, allocate_money};
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 
 pub use margin::{
@@ -49,6 +50,7 @@ pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,
     calculate_portfolio, portfolio_trade_accounting,
 };
+pub use saved_strategy::{SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved};
 
 mod strategy;
 pub use strategy::{

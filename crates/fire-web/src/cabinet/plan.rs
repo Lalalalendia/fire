@@ -1,7 +1,12 @@
+mod activity;
+mod months;
+
 use std::collections::BTreeMap;
 
+use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use chrono::{Months, NaiveDate};
 use fire_core::{CashEvent, Currency, Flow, Money, forecast};
 use rust_decimal::Decimal;
@@ -10,6 +15,16 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth, label};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route("/api/v1/cabinet/plans", get(list).post(create))
+        .route("/api/v1/cabinet/plans/{id}/match", post(match_plan))
+        .route("/api/v1/cabinet/calendar", get(calendar))
+        .route("/api/v1/cabinet/reminders", get(reminders))
+        .route("/api/v1/cabinet/reminders/{id}/{kind}", post(read_reminder))
+        .merge(activity::routes())
+}
 
 #[derive(Deserialize)]
 pub(super) struct NewPlan {
@@ -278,8 +293,9 @@ pub(super) async fn calendar(
     }
     let forecast =
         forecast(&opening, &[], &events).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let months = months::summarize(&forecast, range.as_of, range.through);
     Ok(Json(
-        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast}),
+        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast, "months": months}),
     ))
 }
 

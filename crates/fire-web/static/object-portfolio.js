@@ -1,3 +1,5 @@
+import {formatMoney, metricGrid} from "/object-cards.js";
+
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
 async function showMargins(object,portfolio,api,report) {
@@ -12,7 +14,7 @@ async function showMargins(object,portfolio,api,report) {
     if(!positions.length)section.append(el("p","Нет открытых позиций на дату оценки."));
     for(const position of positions){
       const value=position.market_value;
-      section.append(el("p",position.instrument+" · "+(value?value.amount+" "+value.currency:"Нет котировки")));
+      section.append(el("p",position.instrument+" · "+(value?formatMoney(value):"Нет котировки")));
     }
     for(const margin of margins.filter(m=>m.broker_account===name)){
       const link=el("a",margin.label+(margin.archived?" · Архив":""));
@@ -35,17 +37,17 @@ async function showMargins(object,portfolio,api,report) {
   };
   panel.hidden=false;
 }
-// Bind the saved portfolio to existing cash entries. Never write another
-// operation here. Rebuild the controls on each object load to avoid stale state.
 function showReconciliation(object,portfolio) {
   const panel=$("portfolio-reconciliation"), content=$("portfolio-reconciliation-content");
   const controls=el("div","");controls.className="stack";
   const tradeLabel=el("label","Движение портфеля"), tradeSelect=el("select","");
+  tradeSelect.name="trade_index";
   tradeLabel.append(tradeSelect);
   const matchLabel=el("label","Денежная операция"), matchSelect=el("select","");
   matchLabel.append(matchSelect);matchLabel.hidden=true;
   const action=el("button","Связать");action.type="button";action.className="secondary";action.hidden=true;
   const funding=el("label","Денежный счёт брокера"), fundingSelect=el("select","");
+  fundingSelect.name="cash_account_id";
   funding.append(fundingSelect);funding.hidden=true;
   const post=el("button","Провести за собственные средства");post.type="button";post.className="secondary";post.hidden=true;
   const preview=el("p","");
@@ -74,7 +76,7 @@ function showReconciliation(object,portfolio) {
     const a=movement.accounting;
     preview.textContent="Деньги: "+a.cash.amount+" "+a.cash.currency+" · Изменение себестоимости: "+a.cost_change+" · Результат: "+a.realized;
     if(movement.linked){
-      status.textContent="Сверено: "+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
+      status.textContent=(movement.linked.generated?"Проведено: ":"Сверено: ")+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
       action.textContent=movement.linked.generated?"Сторнировать и удалить сделку":"Снять связь";
       action.hidden=object.archived;return;
     }
@@ -106,7 +108,7 @@ function showReconciliation(object,portfolio) {
     if(snapshot.revision!==portfolio.revision)throw new Error("Портфель изменился. Откройте карточку заново.");
     rows=snapshot.trades;bindings=snapshot.cash_bindings??[];accounts=accountRows;
     tradeSelect.replaceChildren(...rows.map(r=>new Option([r.trade.date,r.trade.account,r.trade.instrument,
-      kinds[r.trade.kind],r.cash_change.amount+" "+r.cash_change.currency,r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
+      kinds[r.trade.kind],formatMoney(r.cash_change),r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
     if(rows.some(r=>String(r.trade_index)===previous))tradeSelect.value=previous;
     tradeSelect.disabled=!rows.length;
     await showTrade();
@@ -173,12 +175,31 @@ export async function showPortfolio(object,api,report) {
   link.hidden=!portfolio;
   if(portfolio) {
     link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
-    const rows=[el("p",portfolio.label+" · "+portfolio.input.as_of)];
+    const overview=$("object-portfolio-value");
+    overview.replaceChildren(el("p","Расчёт портфеля на "+portfolio.input.as_of));
+    const metrics=[];
     for(const money of Object.values(portfolio.result.valued_market_by_currency??{}))
-      rows.push(el("strong","Рыночная стоимость: "+money.amount+" "+money.currency));
-    if(portfolio.result.missing_marks)rows.push(el("p","Нет котировок: "+portfolio.result.missing_marks));
-    if(!portfolio.input.trades.length)rows.push(el("p","Пока нет сделок."));
-    $("object-portfolio-value").replaceChildren(...rows);
+      metrics.push([portfolio.result.missing_marks?"Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
+    for(const money of Object.values(portfolio.result.realized_by_currency??{}))
+      metrics.push(["Реализованный результат",formatMoney(money),money.currency]);
+    if(metrics.length)metricGrid(overview,metrics);
+    if(portfolio.result.missing_marks)overview.append(el("p","Не оценено позиций: "+portfolio.result.missing_marks+". Стоимость неполная."));
+    if(!portfolio.input.trades.length)overview.append(el("p","Пока нет сделок."));
+    const positions=portfolio.result.positions.filter(p=>String(p.quantity)!=="0"&&Number(p.quantity)!==0);
+    if(positions.length){
+      const section=el("details","");section.open=true;section.append(el("summary","Открытые позиции ("+positions.length+")"));
+      const scroll=el("div","");scroll.className="scroll";
+      const table=el("table",""),head=el("thead",""),header=el("tr","");
+      for(const name of ["Бумага / счёт","Количество","Себестоимость","Оценка","Нереализованный результат","Дата котировки"])header.append(el("th",name));
+      head.append(header);table.append(head);
+      const body=el("tbody","");
+      for(const p of positions){
+        const row=el("tr","");
+        for(const value of [p.instrument+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date??"Нет котировки"])row.append(el("td",value));
+        body.append(row);
+      }
+      table.append(body);scroll.append(table);section.append(scroll);overview.append(section);
+    }
     showReconciliation(object,portfolio);
     await showMargins(object,portfolio,api,report);
     return true;

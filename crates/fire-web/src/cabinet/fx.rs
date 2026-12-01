@@ -1,16 +1,19 @@
+mod rate;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::Currency;
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth};
+pub(super) use rate::Rate;
 
 #[derive(Deserialize)]
 pub(super) struct NewRate {
@@ -23,10 +26,10 @@ pub(super) struct NewRate {
 
 #[derive(Deserialize)]
 pub(super) struct ValuationQuery {
-    date: NaiveDate,
-    currency: Currency,
+    pub(super) date: NaiveDate,
+    pub(super) currency: Currency,
     #[serde(default)]
-    allow_older: bool,
+    pub(super) allow_older: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +59,7 @@ struct CbrRate {
     value: Decimal,
 }
 
-fn code(currency: Currency) -> &'static str {
+pub(super) fn code(currency: Currency) -> &'static str {
     match currency {
         Currency::Rub => "RUB",
         Currency::Byn => "BYN",
@@ -253,21 +256,19 @@ pub(super) async fn valuation(
     let mut details = Vec::new();
     for (base, amount) in balances {
         let result = if amount.is_zero() || base == code(query.currency) {
-            Some((Decimal::ONE, json!({"source": "same_currency"})))
+            Some((
+                Rate::direct(Decimal::ONE),
+                json!({"source": "same_currency"}),
+            ))
         } else {
             find_rate(&mut tx, owner, &base, &query).await?
         };
         let mut item = json!({"currency": base, "amount": amount, "converted": null, "rate": null, "provenance": null});
         if let Some((rate, provenance)) = result {
-            let converted = amount
-                .checked_mul(rate)
-                .ok_or_else(|| ApiError::Bad("Сумма после переоценки слишком велика.".into()))?
-                .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-            total = total
-                .checked_add(converted)
-                .ok_or_else(|| ApiError::Bad("Сумма после переоценки слишком велика.".into()))?;
+            let converted = rate.convert(amount)?;
+            total = total.checked_add(converted).ok_or_else(conversion_limit)?;
             item["converted"] = json!(converted);
-            item["rate"] = json!(rate);
+            item["rate"] = json!(rate.display);
             item["provenance"] = provenance;
         } else {
             complete = false;
@@ -281,12 +282,16 @@ pub(super) async fn valuation(
     ))
 }
 
-async fn find_rate(
+pub(super) fn conversion_limit() -> ApiError {
+    ApiError::Bad("Сумма после переоценки слишком велика.".into())
+}
+
+pub(super) async fn find_rate(
     tx: &mut Transaction<'_, Postgres>,
     owner: Uuid,
     base: &str,
     query: &ValuationQuery,
-) -> Result<Option<(Decimal, Value)>, ApiError> {
+) -> Result<Option<(Rate, Value)>, ApiError> {
     let quote = code(query.currency);
     let manual: Option<(i64, Decimal, NaiveDate, NaiveDate)> = sqlx::query_as(
         "SELECT id,rate,starts_on,ends_on FROM exchange_rate_overrides
@@ -295,7 +300,7 @@ async fn find_rate(
     ).bind(owner).bind(base).bind(quote).bind(query.date).fetch_optional(&mut **tx).await?;
     if let Some((id, rate, starts_on, ends_on)) = manual {
         return Ok(Some((
-            rate,
+            Rate::direct(rate),
             json!({"source": "manual", "id": id, "starts_on": starts_on, "ends_on": ends_on}),
         )));
     }
@@ -321,16 +326,20 @@ async fn find_rate(
     .bind(date)
     .fetch_all(&mut **tx)
     .await?;
-    let rub_values: BTreeMap<_, _> = rows
-        .iter()
-        .map(|(currency, _, nominal, rate)| (currency.as_str(), *rate / Decimal::from(*nominal)))
-        .chain([("RUB", Decimal::ONE)])
-        .collect();
-    let rate = rub_values
-        .get(base)
-        .zip(rub_values.get(quote))
-        .and_then(|(base, quote)| base.checked_div(*quote))
-        .ok_or(ApiError::Source)?;
+    let official = |code| -> Result<(Decimal, u32), ApiError> {
+        if code == "RUB" {
+            return Ok((Decimal::ONE, 1));
+        }
+        let (_, _, nominal, value) = rows
+            .iter()
+            .find(|row| row.0 == code)
+            .ok_or(ApiError::Source)?;
+        Ok((
+            *value,
+            u32::try_from(*nominal).map_err(|_| ApiError::Source)?,
+        ))
+    };
+    let rate = Rate::cross(official(base)?, official(quote)?)?;
     let ids: Vec<_> = rows.into_iter().map(|(_, id, _, _)| id).collect();
     Ok(Some((
         rate,

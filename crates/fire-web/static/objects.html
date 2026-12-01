@@ -30,6 +30,7 @@
           <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
           <a href="#summary" data-view="summary">Сводка</a>
           <a href="#calendar" data-view="calendar">Календарь</a>
+          <a href="#scenarios" data-view="scenarios">Сценарии</a>
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
         <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
@@ -58,6 +59,8 @@
           <form method="post" id="object-summary-form" class="compact-filters">
             <label id="summary-person-label">Человек<select name="person_id"></select></label>
             <label>Дата оценки<input name="date" type="date" required></label>
+            <label>Валюта сводки<select name="currency"><option value="">По валютам</option><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <label id="summary-older-label" class="inline-field" hidden><input name="allow_older" type="checkbox" value="true">Использовать более ранний курс</label>
             <button type="submit" class="secondary">Обновить</button>
           </form>
           <div id="object-capital-totals" class="stack"></div>
@@ -72,17 +75,56 @@
         </section>
         <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
-          <form method="post" id="object-calendar-form" class="compact-filters">
-            <label id="calendar-person-label">Человек<select name="person_id"></select></label>
-            <label>Дата остатка<input name="as_of" type="date" required></label>
-            <label>Горизонт<input name="through" type="date" required></label>
-            <button type="submit" class="secondary">Обновить</button>
-          </form>
-          <div id="object-calendar-totals" class="stack"></div>
-          <div id="object-calendar-table" class="panel scroll" hidden><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <div class="panel parameters stack">
+            <div class="calendar-presets" aria-label="Быстрый выбор периода">
+              <button type="button" class="secondary" data-calendar-months="1">До конца месяца</button>
+              <button type="button" class="secondary" data-calendar-months="3">3 месяца</button>
+              <button type="button" class="secondary" data-calendar-months="12">12 месяцев</button>
+            </div>
+            <form method="post" id="object-calendar-form" class="compact-filters">
+              <label id="calendar-person-label">Человек<select name="person_id"></select></label>
+              <label>Остатки на дату<input name="as_of" type="date" required></label>
+              <label>Прогноз до<input name="through" type="date" required></label>
+              <button type="submit" class="secondary">Показать период</button>
+            </form>
+          </div>
+          <details id="calendar-actual" class="panel parameters stack">
+            <summary>Фактические операции</summary>
+            <div class="stack">
+              <div class="panel-heading">
+                <form method="post" id="calendar-actual-period" class="compact-filters">
+                  <label>С<input name="from" type="date" required></label>
+                  <label>По<input name="through" type="date" required></label>
+                  <button type="submit" class="secondary">Показать операции</button>
+                </form>
+                <button type="button" id="calendar-actual-add" class="secondary">Добавить доход или расход</button>
+              </div>
+              <form method="post" id="calendar-actual-editor" class="grid" hidden>
+                <label>Объект<select name="object_id" required></select></label>
+                <label>Денежный счёт<select name="account_id" required></select></label>
+                <label>Дата<input name="date" type="date" required></label>
+                <label>Движение<select name="direction"><option value="in">Доход</option><option value="out">Расход</option></select></label>
+                <label>Сумма<input name="amount" inputmode="decimal" required></label>
+                <label>Название<input name="label" maxlength="120" required></label>
+                <button type="submit" class="primary">Записать операцию</button>
+                <button type="button" id="calendar-actual-cancel" class="secondary">Отмена</button>
+              </form>
+              <p id="calendar-actual-status" role="status"></p>
+              <div id="calendar-actual-table" class="scroll" hidden>
+                <table><thead><tr><th>Дата</th><th>Операция</th><th>Счёт</th><th>Сумма</th><th>Действие</th></tr></thead>
+                <tbody id="calendar-actual-rows"></tbody></table>
+              </div>
+            </div>
+          </details>
+          <div id="object-calendar-totals" class="stack" aria-live="polite"></div>
+          <section id="object-calendar-table" class="stack" hidden>
+            <h3>По месяцам</h3>
+            <div id="object-calendar-rows" class="stack"></div>
+          </section>
           <details class="explanation">
             <summary>Как работает календарь</summary>
-            <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
+            <p>Прогноз начинается с фактических остатков денежных счетов на выбранную дату. Затем учитывается только неисполненная часть планов. Просроченные планы учитываются в первый день прогноза с исходным сроком в названии. При неизвестном времени операций расходы проверяются раньше поступлений, поэтому дефицит внутри дня возможен даже при положительном остатке к вечеру.</p>
+            <p>Валюты показываются отдельно. Прогноз не является подтверждением исполнения. Включите графики в карточках объектов.</p>
             <p><a href="/cabinet/ledger">Операции и сопоставление исполнения</a></p>
           </details>
         </section>
@@ -102,6 +144,33 @@
             <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
           </section>
         </section>
+        <section id="cabinet-view-scenarios" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Сравнение по сохранённым объектам</h2></div>
+          <form method="post" id="object-strategy-form" class="panel parameters grid" hidden>
+            <label>Кредит или ипотека<select name="loan" required></select></label>
+            <label>Условия нового вклада<select name="deposit" required></select></label>
+            <label>Денежный счёт<select name="account" required></select></label>
+            <label>Горизонт<input type="date" name="horizon" required></label>
+            <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
+            <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
+            <label class="span">Название для сохранения<input name="save_label" maxlength="120"></label>
+            <button type="submit" class="primary span">Сравнить варианты</button>
+          </form>
+          <p id="object-strategy-message" role="status"></p>
+          <section id="object-strategy-result" class="panel parameters stack" hidden>
+            <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
+            <p id="object-strategy-period"></p>
+            <div class="scroll"><table>
+              <thead><tr><th>Вариант</th><th>Доступные деньги</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+              <tbody id="object-strategy-rows"></tbody>
+            </table></div>
+            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельный долг и новый вклад.</p>
+          </section>
+          <details id="object-strategy-history" class="panel parameters">
+            <summary>Сохранённые сравнения</summary>
+            <div id="object-strategy-history-list" class="stack"></div>
+          </details>
+        </section>
       </section>
       <section id="object-detail" class="stack" hidden>
         <form method="post" id="object-form" class="panel parameters stack">
@@ -115,6 +184,33 @@
           </div>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="cash-account" class="panel parameters stack" hidden>
+          <h2>Денежный счёт</h2>
+          <div id="cash-account-unlinked" class="stack">
+            <p>Подключите счёт из журнала или создайте новый для этой карточки.</p>
+            <p id="cash-account-archived" hidden>Восстановите карточку, чтобы подключить счёт.</p>
+            <form method="post" id="cash-account-connect" class="compact-filters">
+              <label>Существующий счёт<select name="account_id" required></select></label>
+              <button type="submit" class="secondary">Подключить</button>
+            </form>
+            <form method="post" id="cash-account-create" class="compact-filters">
+              <label>Валюта нового счёта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label id="cash-account-person">Владелец<select name="person_id"></select></label>
+              <button type="submit" class="secondary">Создать счёт</button>
+            </form>
+          </div>
+          <div id="cash-account-linked" class="stack" hidden>
+            <p id="cash-account-name" class="muted-copy"></p>
+            <strong id="cash-account-balance" class="capital-value"></strong>
+            <h3>Последние операции</h3>
+            <p id="cash-account-history-empty">Операций пока нет.</p>
+            <div id="cash-account-table" class="scroll"><table>
+              <thead><tr><th>Дата</th><th>Операция</th><th>Сумма</th></tr></thead>
+              <tbody id="cash-account-history"></tbody>
+            </table></div>
+            <a href="/cabinet/ledger">Открыть журнал операций</a>
+          </div>
+        </section>
         <section id="object-portfolio" class="panel parameters stack" hidden>
           <h2>Инвестиционный портфель</h2>
           <div id="object-portfolio-value" class="stack"></div>
@@ -124,7 +220,7 @@
           </form>
           <a id="object-portfolio-link" hidden>Открыть редактор сделок и котировок</a>
           <details id="portfolio-reconciliation" hidden>
-            <summary>Сверка сделок с денежными операциями</summary>
+            <summary>Проведение и сверка сделок</summary>
             <div id="portfolio-reconciliation-content" class="stack"></div>
           </details>
           <div id="portfolio-margin-panel" class="stack" hidden>
@@ -141,7 +237,7 @@
         </section>
         <section id="object-valuation" class="panel parameters stack" hidden>
           <h2 id="valuation-title">Стоимость объекта</h2>
-          <p>Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.</p>
+          <p id="valuation-note">Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.</p>
           <form method="post" id="object-valuation-form" class="grid">
             <label>Дата оценки<input name="valued_on" type="date" required></label>
             <label>Сумма<input name="amount" inputmode="decimal" required></label>
@@ -171,38 +267,55 @@
           <a href="/cabinet/ledger">Операции и сопоставление исполнения</a>
         </section>
         <section id="property-bills" class="panel parameters stack" hidden>
-          <h2>Квитанции и ЖКХ</h2>
-          <form method="post" id="property-bill-form" class="grid">
-            <label class="span">Услуга<input name="service" maxlength="120" list="property-services" required><datalist id="property-services"></datalist></label>
-            <label>Расчётный месяц<input name="period" type="month" required></label>
-            <label>Срок оплаты<input name="due_on" type="date" required></label>
-            <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
-            <label>Сумма по квитанции<input name="amount" inputmode="decimal"></label>
-            <label>Кто оплачивает<select name="payer"><option value="unknown">Не указано</option><option value="owner">Собственник / семья</option><option value="tenant">Арендатор напрямую</option></select></label>
-            <label id="bill-account-label">Денежный счёт (необязательно)<select name="account_id"></select></label>
-            <label id="bill-paid-label" hidden>Оплачено арендатором<input name="paid_on" type="date"></label>
-            <details class="span" id="bill-details">
-              <summary>Расширенный расчёт по тарифу</summary>
-              <div class="grid">
-                <label class="inline-field span"><input name="calculate" type="checkbox"> Рассчитать начисление</label>
-                <label>Режим<select name="quantity_kind"><option value="meter">По показаниям</option><option value="direct">По объёму / площади</option></select></label>
-                <label>Единицы<input name="unit" maxlength="40" placeholder="м³, кВт·ч, м²"></label>
-                <label id="bill-previous-label">Предыдущие показания<input name="previous" inputmode="decimal"></label>
-                <label id="bill-current-label">Текущие показания<input name="current" inputmode="decimal"></label>
-                <label id="bill-quantity-label" hidden>Объём<input name="quantity" inputmode="decimal"></label>
-                <label>Тариф за единицу<input name="unit_price" inputmode="decimal"></label>
-                <label>Фиксированная плата<input name="fixed" inputmode="decimal"></label>
-                <button type="button" class="secondary span" id="bill-use-history">Подставить предыдущие показания и тариф</button>
-              </div>
-            </details>
-            <p class="span">Можно указать только сумму. Если внесены показания, сумма квитанции имеет приоритет над расчётной. Без денежного счёта квитанция не создаёт план. Платёж арендатора напрямую не уменьшает ваши деньги.</p>
-            <button type="submit" class="primary span">Сохранить квитанцию</button>
-            <button type="button" class="secondary span" id="bill-cancel-edit" hidden>Отменить редактирование</button>
+          <div class="panel-heading"><h2>Квитанции и ЖКХ</h2><button id="bill-add" type="button" class="secondary">+ Квитанция</button></div>
+          <form method="post" id="bill-period-form" class="compact-filters">
+            <label>Расчётный месяц<input name="month" type="month" required></label>
+            <button type="submit" class="secondary">Показать</button>
           </form>
-          <div class="scroll"><table><thead><tr><th>Месяц / услуга</th><th>Начислено</th><th>Детализация</th><th>Плательщик / исполнение</th><th></th></tr></thead><tbody id="property-bill-rows"></tbody></table></div>
+          <div id="bill-month-summary" class="stack" aria-live="polite"></div>
+          <details id="bill-editor" class="stack">
+            <summary id="bill-editor-title">Новая квитанция</summary>
+            <form method="post" id="property-bill-form" class="grid">
+              <label class="span">Услуга<input name="service" maxlength="120" list="property-services" required><datalist id="property-services"></datalist></label>
+              <label>Сумма по квитанции<input name="amount" inputmode="decimal"></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label>Расчётный месяц<input name="period" type="month" required></label>
+              <label>Оплатить до<input name="due_on" type="date" required></label>
+              <details class="span" id="bill-payment-details">
+                <summary>Плательщик и денежный счёт</summary>
+                <div class="grid">
+                  <label>Кто оплачивает<select name="payer"><option value="unknown">Не указано</option><option value="owner">Собственник / семья</option><option value="tenant">Арендатор напрямую</option></select></label>
+                  <label id="bill-account-label">Денежный счёт (необязательно)<select name="account_id"></select></label>
+                  <label id="bill-paid-label" hidden>Оплачено арендатором<input name="paid_on" type="date"></label>
+                  <p class="span muted-copy">Выберите счёт, чтобы добавить обязательство в общий календарь. Оплата арендатора напрямую не уменьшает ваши деньги.</p>
+                </div>
+              </details>
+              <details class="span" id="bill-details">
+                <summary>Расчёт по тарифу и показаниям</summary>
+                <label class="inline-field"><input name="calculate" type="checkbox"> Рассчитать начисление</label>
+                <fieldset class="grid" id="bill-calculation-fields" hidden disabled>
+                  <label>Режим<select name="quantity_kind"><option value="meter">По показаниям</option><option value="direct">По объёму / площади</option></select></label>
+                  <label>Единицы<input name="unit" maxlength="40" placeholder="м³, кВт·ч, м²"></label>
+                  <label id="bill-previous-label">Предыдущие показания<input name="previous" inputmode="decimal"></label>
+                  <label id="bill-current-label">Текущие показания<input name="current" inputmode="decimal"></label>
+                  <label id="bill-quantity-label" hidden>Объём<input name="quantity" inputmode="decimal"></label>
+                  <label>Тариф за единицу<input name="unit_price" inputmode="decimal"></label>
+                  <label>Фиксированная плата<input name="fixed" inputmode="decimal"></label>
+                  <button type="button" class="secondary span" id="bill-use-history">Подставить предыдущие показания и тариф</button>
+                  <p class="span muted-copy">Если сумма указана вручную, она имеет приоритет. Очистите её, чтобы использовать расчёт по тарифу.</p>
+                </fieldset>
+              </details>
+              <p id="bill-entry-note" class="span muted-copy"></p>
+              <button type="submit" class="primary span">Сохранить квитанцию</button>
+              <button type="button" class="secondary span" id="bill-cancel-edit">Отмена</button>
+            </form>
+          </details>
+          <div id="property-bill-rows" class="stack"></div>
+          <p class="muted-copy">Начисления не являются денежными операциями. Подтверждайте оплату через <a href="/cabinet/ledger">операции и календарь</a>, не записывая её повторно.</p>
         </section>
         <section id="object-movements" class="panel parameters stack" hidden>
           <h2>Доходы и расходы</h2>
+          <div id="object-movement-totals" class="stack"></div>
           <form method="post" id="object-movement-form" class="grid">
             <label>Дата<input name="date" type="date" required></label>
             <label>Статус<select name="kind"><option value="actual">Факт</option><option value="planned">План</option></select></label>
@@ -211,7 +324,10 @@
             <label class="span">Название<input name="label" maxlength="120" required></label>
             <label class="span">Денежный счёт<select name="account_id" required></select></label>
             <label id="object-repeat" hidden>Ежемесячных движений<input name="occurrences" type="number" min="1" max="120" value="1" required></label>
-            <button type="submit" class="primary span">Добавить движение</button>
+            <div class="span object-form-actions">
+              <button type="submit" class="primary">Добавить движение</button>
+              <button type="button" class="secondary" id="object-movement-cancel" hidden>Отменить исправление</button>
+            </div>
           </form>
           <details>
             <summary>Добавить денежный счёт</summary>
@@ -228,7 +344,6 @@
             <label>По<input name="through" type="date" required></label>
             <button type="submit" class="secondary span">Показать период</button>
           </form>
-          <div id="object-movement-totals" class="stack"></div>
           <div class="scroll"><table><thead><tr><th>Дата и название</th><th>Сумма</th><th>Статус</th><th>Счёт и человек</th><th></th></tr></thead><tbody id="object-movement-rows"></tbody></table></div>
         </section>
         <details id="ownership-panel" class="panel table-panel" hidden>
@@ -238,7 +353,7 @@
             <label>На кого оформлен<select name="contract_person_id" required></select></label>
             <label>Кто платит / получает<select name="flow_person_id" required></select></label>
             <div id="share-fields" class="stack"></div>
-            <p>Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
+            <p id="ownership-note">Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
             <button type="submit" class="primary">Сохранить принадлежность</button>
           </form>
           <div id="ownership-history" class="parameters stack"></div>

@@ -111,11 +111,18 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
 // The same navigation is server-rendered, without a late authentication
 // request changing the order, labels or positions of its links.
 let canonicalHeader;
+const buildResponse=await fetch(origin+"/api/v1/version");
+assert.equal(buildResponse.status,200);
+const build=await buildResponse.json();
+if(process.env.FIRE_EXPECTED_COMMIT)assert.equal(build.commit,process.env.FIRE_EXPECTED_COMMIT);
 for(const [path,active] of [["/cabinet","/cabinet"],["/cabinet/objects/"+loan,"/cabinet"],
     ["/cabinet/ledger","/cabinet/ledger"],["/","/"],["/tools","/tools"]]){
     const response=await fetch(origin+path);
     assert.equal(response.status,200,path);
     const html=await response.text();
+    const footer=html.match(/<footer class="build-info"[^>]*>([^<]+)<\/footer>/);
+    assert.ok(footer,path);
+    assert.equal(footer[1],build.label,path);
     const header=html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
     assert.ok(header,path);
     assert.ok(header.includes('href="'+active+'" aria-current="page"'),path);
@@ -126,4 +133,20 @@ for(const [path,active] of [["/cabinet","/cabinet"],["/cabinet/objects/"+loan,"/
     canonicalHeader??=normalized;
     assert.equal(normalized,canonicalHeader,path);
 }
+// New deposit overview preserves the full existing schedule and exposes only calculated values.
+const activeId=await create("deposit","Вклад с актуальным расчётом");
+const now=new Date(),dateOffset=n=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+n)).toISOString().slice(0,10);
+const terms={principal:money(10000),annual_percent:"36.5",start:dateOffset(1),maturity:dateOffset(11),payment:"monthly_payout",day_count:"actual_365_fixed"};
+await update(activeId,1,"Вклад с актуальным расчётом",{type:"deposit",terms});
+let overview=(await call("/objects/"+activeId,200,{cookie})).data.result;
+assert.equal(overview.current,null);
+assert.equal(overview.next_payout[0],terms.maturity);
+assert.equal(Number(overview.next_payout[1].amount),10100);
+await update(activeId,2,"Вклад с актуальным расчётом",{type:"deposit",terms:{...terms,start:dateOffset(-5),maturity:dateOffset(5)}});
+overview=(await call("/objects/"+activeId,200,{cookie})).data.result;
+assert.equal(Number(overview.current.interest_earned.amount),50);
+assert.equal(Number(overview.current.locked_value.amount),10050);
+assert.equal(Number(overview.value.interest_earned.amount),100);
+assert.equal(Number(overview.next_payout[1].amount),10100);
+assert.equal((await fetch(origin+"/object-cards.js")).status,200);
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export, routes and shared navigation passed.");

@@ -76,6 +76,113 @@ for(const p of expected.prepayments){
 }
 const actualDays=new Map((await call("/plans",200,{cookie})).data.filter(p=>p.label===secondLabel).map(p=>[p.due_on,cents(p.amount)]));
 assert.deepEqual([...actualDays].sort(),[...expectedDays].sort());
+// A contract's history is distinct from its conditional forecast and cash ledger.
+const historyId=randomUUID(),historyPath="/objects/"+historyId,historyLabel="Ипотека с историей";
+await call("/objects",200,{cookie,body:{id:historyId,kind:"mortgage",label:historyLabel}});
+const historyTerms={...baseTerms,prepayments:[
+    {date:"2024-02-20",amount:money(1000),mode:"reduce_payment",status:"planned"},
+    {date:"2024-02-09",amount:money(10100),mode:"reduce_payment",status:"recorded"},
+]};
+const historySettings={type:"dated_loan",loan_origin:"original",balance_on:historyTerms.issued_on,terms:historyTerms};
+const saveHistory=(revision,settings,status=200)=>call(historyPath,status,{cookie,body:{
+    revision,label:historyLabel,archived:false,settings
+}});
+const operationsBefore=(await call("/export",200,{cookie})).data.operations;
+await saveHistory(1,historySettings);
+const historyObject=(await call(historyPath,200,{cookie})).data;
+assert.equal(historyObject.settings.loan_origin,"original");
+assert.deepEqual(historyObject.settings.terms.prepayments,historyTerms.prepayments);
+const projected=(await call("/api/v1/tools/loan-schedule",200,{guest:true,body:historyTerms})).data;
+const recorded=(await call("/api/v1/tools/loan-schedule",200,{guest:true,body:{
+    ...historyTerms,prepayments:historyTerms.prepayments.filter(p=>p.status==="recorded")
+}})).data;
+const baseline=(await call("/api/v1/tools/loan-schedule",200,{guest:true,body:{...historyTerms,prepayments:[]}})).data;
+const {history}=historyObject.result;
+assert.deepEqual(historyObject.result.payments,projected.payments);
+assert.deepEqual(history.estimated_principal,recorded.outstanding_principal);
+assert.deepEqual(history.estimated_interest,recorded.accrued_interest);
+assert.ok(cents(history.estimated_principal.amount)>cents(projected.outstanding_principal.amount));
+assert.deepEqual(history.event_statuses,["recorded","planned"]);
+assert.equal(history.recorded_count,1);
+assert.equal(history.planned_count,1);
+assert.equal(history.overdue_count,1);
+assert.deepEqual(history.baseline_interest,baseline.total_interest);
+assert.equal(cents(history.recorded_interest_savings.amount),cents(baseline.total_interest.amount)-cents(recorded.total_interest.amount));
+assert.equal(cents(history.forecast_interest_savings.amount),cents(baseline.total_interest.amount)-cents(projected.total_interest.amount));
+for(const curve of [history.baseline_balances,history.forecast_balances]){
+    assert.equal(curve[0][0],historyTerms.issued_on);
+    assert.deepEqual(curve[0][1],historyTerms.principal);
+    assert.equal(cents(curve.at(-1)[1].amount),0);
+    assert.deepEqual(curve.map(row=>row[0]),curve.map(row=>row[0]).sort());
+}
+const factSummary=(await call("/summary?date=2024-02-29",200,{cookie})).data;
+assert.equal(cents(factSummary.details.find(d=>d.id===historyId).value.amount),3650000);
+await call(historyPath+"/schedule",200,{cookie,body:{revision:2,account_id:cash,starts_on:"2024-03-01"}});
+const historyPlans=async()=>(await call("/plans",200,{cookie})).data.filter(p=>p.label===historyLabel);
+const previousPlans=await historyPlans();
+assert.ok(previousPlans.length>0&&previousPlans.every(p=>p.due_on>="2024-03-01"));
+// A statement is an independently saved balance, not an instruction to rewrite history.
+const snapshotDate="2024-02-29",snapshotPath=historyPath+"/valuations";
+const comparePath=snapshotPath+"/"+snapshotDate+"/reconciliation";
+const recordSnapshot=(date,value,status=200)=>call(snapshotPath,status,{cookie,body:{valued_on:date,value}});
+await call(comparePath,404,{cookie});
+await recordSnapshot(snapshotDate,recorded.outstanding_principal);
+let comparison=(await call(comparePath,200,{cookie})).data;
+assert.equal(comparison.matches,true);
+assert.equal(cents(comparison.difference.amount),0);
+assert.deepEqual(comparison.estimated_principal,recorded.outstanding_principal);
+assert.equal(comparison.unconfirmed_count,1);
+assert.notEqual(cents(comparison.estimated_principal.amount),cents(projected.outstanding_principal.amount));
+const actualCents=cents(recorded.outstanding_principal.amount)+1;
+await recordSnapshot(snapshotDate,money((actualCents/100).toFixed(2)));
+comparison=(await call(comparePath,200,{cookie})).data;
+assert.equal(comparison.matches,false);
+assert.equal(cents(comparison.difference.amount),1);
+await recordSnapshot(snapshotDate,money(((actualCents-2)/100).toFixed(2)));
+assert.equal(cents((await call(comparePath,200,{cookie})).data.difference.amount),-1);
+await recordSnapshot(snapshotDate,{amount:"1",currency:"USD"},422);
+await recordSnapshot("2024-01-29",money(36500));
+await call(snapshotPath+"/2024-01-29/reconciliation",422,{cookie});
+await call(comparePath,404,{cookie:other});
+assert.deepEqual(await historyPlans(),previousPlans);
+assert.deepEqual((await call("/export",200,{cookie})).data.operations,operationsBefore);
+assert.deepEqual((await call(historyPath,200,{cookie})).data.settings,historySettings);
+const actualSummary=(await call("/summary?date="+snapshotDate,200,{cookie})).data;
+assert.equal(cents(actualSummary.details.find(d=>d.id===historyId).value.amount),actualCents-2);
+
+const confirmedSettings={...historySettings,terms:{...historyTerms,prepayments:historyTerms.prepayments.map(p=>({...p,status:"recorded"}))}};
+await saveHistory(3,confirmedSettings);
+const confirmed=(await call(historyPath,200,{cookie})).data;
+assert.equal(confirmed.result.history.planned_count,0);
+assert.deepEqual(confirmed.result.history.estimated_principal,projected.outstanding_principal);
+comparison=(await call(comparePath,200,{cookie})).data;
+assert.deepEqual(comparison.estimated_principal,projected.outstanding_principal);
+assert.equal(comparison.unconfirmed_count,0);
+assert.equal(cents(comparison.reported_principal.amount),actualCents-2);
+assert.deepEqual(await historyPlans(),previousPlans);
+assert.deepEqual((await call("/export",200,{cookie})).data.operations,operationsBefore);
+await saveHistory(4,{...confirmedSettings,loan_origin:"unknown"},422);
+await saveHistory(4,{...confirmedSettings,terms:{...historyTerms,prepayments:[
+    {...historyTerms.prepayments[0],status:"unknown"}
+]}},422);
+await saveHistory(4,{type:"dated_loan",loan_origin:"original",balance_on:"2099-01-01",terms:{
+    ...baseTerms,issued_on:"2099-01-01",first_payment:"2099-02-01",as_of:"2099-02-01",
+    prepayments:[{date:"2099-02-02",amount:money(100),mode:"reduce_term",status:"recorded"}]
+}},422);
+
+// The existing monthly model supports the same principal-only comparison.
+const monthlyId=randomUUID(),monthlyPath="/objects/"+monthlyId;
+await call("/objects",200,{cookie,body:{id:monthlyId,kind:"loan",label:"Месячный кредит"}});
+await call(monthlyPath,200,{cookie,body:{revision:1,label:"Месячный кредит",archived:false,
+    settings:{type:"loan",balance_on:"2024-01-30",terms:{
+        principal:money(12000),annual_percent:"0",first_payment:"2024-02-29",months:12,kind:"annuity"
+    }}}});
+await call(monthlyPath+"/valuations",200,{cookie,body:{valued_on:"2024-03-01",value:money(11000)}});
+const monthlyCheck=(await call(monthlyPath+"/valuations/2024-03-01/reconciliation",200,{cookie})).data;
+assert.equal(monthlyCheck.matches,true);
+assert.equal(monthlyCheck.calculation_model,"monthly_rate");
+assert.equal(monthlyCheck.unconfirmed_count,0);
+
 const saved=(await call("/export",200,{cookie})).data;
 assert.ok(saved.objects.some(o=>o.id===id&&o.settings.type==="dated_loan"));
 console.log("Dated loans: saved contract terms, identical guest/object schedules, rates and calendar, same-day prepayments, excess budget, protected facts and isolation passed.");

@@ -17,11 +17,19 @@ async function request(path, status, options = {}) {
 for (const path of ["/health", "/ready"]) {
     assert.equal((await request(path, 200)).status, 200);
 }
+const build = await (await request("/api/v1/version", 200)).json();
+assert.match(build.version, /^\d+\.\d+\.\d+$/);
+assert.equal(build.label, "FIRE v" + build.version + " · " + (build.commit ? build.commit.slice(0,8) : "без SHA"));
+if (process.env.FIRE_EXPECTED_COMMIT) assert.equal(build.commit, process.env.FIRE_EXPECTED_COMMIT);
 for (const path of ["/", "/tools"]) {
     const response = await request(path, 200);
     assert.match(response.headers.get("content-type") || "", /text\/html/);
     const html = await response.text();
     assert.match(html, /FIRE/);
+    const footer = html.match(/<footer class="build-info"[^>]*>([^<]+)<\/footer>/);
+    assert.ok(footer, path);
+    assert.equal(footer[1], build.label);
+    assert.equal((html.match(/class="build-info"/g)||[]).length, 1, path);
     assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
     const header = html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
     assert.ok(header, path);
@@ -165,3 +173,29 @@ const payoffWithRates = await settle({
 }, 200);
 assert.equal(payoffWithRates.total.amount, "99261.47");
 console.log("FIRE preview: pages, assets, health, loan strategies, schedule and payoff, leap-year deposit and invalid inputs passed.");
+
+// A partial bond schedule remains useful as cash flow, but cannot report YTM.
+const bondInput = {
+    settlement:"2026-01-01", nominal:money(1000), quantity:2,
+    clean_price_percent:"98", commission:money(10), accrued_coupon_per_unit:money(15),
+    flows:[{date:"2027-01-01", coupon_per_unit:money(75), redemption_per_unit:money(400)}],
+};
+async function bond(body, status) {
+    return (await request("/api/v1/tools/bond", status, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body),
+    })).json();
+}
+const partialBond = await bond(bondInput, 200);
+assert.equal(Number(partialBond.purchase_cost.amount), 2000);
+assert.equal(Number(partialBond.remaining_nominal.amount), 1200);
+assert.equal(Number(partialBond.gross_profit.amount), -1050);
+assert.equal(partialBond.annual_yield_percent, null);
+assert.equal(partialBond.cash_events.length, 3);
+const completeBond = await bond({
+    ...bondInput, flows:[{...bondInput.flows[0], redemption_per_unit:money(1000)}],
+}, 200);
+assert.equal(Number(completeBond.remaining_nominal.amount), 0);
+assert.equal(Number(completeBond.gross_profit.amount), 150);
+assert.equal(Number(completeBond.annual_yield_percent), 7.5);
+assert.ok((await bond({...bondInput, quantity:1000000, nominal:money(1000000000)}, 422)).error);

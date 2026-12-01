@@ -34,6 +34,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      FIRE_BUILD_COMMIT: ${{ github.sha }}
+      FIRE_EXPECTED_COMMIT: ${{ github.sha }}
       FIRE_DATABASE_URL: postgres://postgres:fire_ci@127.0.0.1:5432/fire_test
       FIRE_LISTEN: 127.0.0.1:8080
       FIRE_PUBLIC_ORIGIN: http://127.0.0.1:8080
@@ -41,6 +43,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo build --locked -p fire-web
       - name: Exercise the cabinet with PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           target/debug/fire-web &
           fire_pid=$!
@@ -54,27 +58,62 @@ jobs:
           node tests/object_movements.mjs
           node --check crates/fire-web/static/object-calendar.js
           node tests/object_schedules.mjs
+          node tests/calendar_months.mjs
           node tests/object_dated_loans.mjs
+          node tests/object_loan_ui.mjs
+          node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d fire_test -v ON_ERROR_STOP=1 < tests/report_currency_rates.sql
+          FIRE_TEST_CBR_FIXTURE=1 node tests/report_currency.mjs
+          node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
+          node tests/ui_release.mjs
+          node tests/cabinet_restore.mjs seed
+      - name: Restore the synthetic cabinet from a PostgreSQL backup
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          FIRE_DATABASE_URL: postgres://postgres:fire_ci@127.0.0.1:5432/fire_restore
+          FIRE_LISTEN: 127.0.0.1:8081
+          FIRE_PUBLIC_ORIGIN: http://127.0.0.1:8081
+          FIRE_TEST_ORIGIN: http://127.0.0.1:8081
+        run: |
+          fire_backup="$RUNNER_TEMP/fire_test.dump"
+          trap 'rm -f "$fire_backup"' EXIT
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc fire_test > "$fire_backup"
+          docker exec "$PG_CONTAINER" createdb -U postgres fire_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error -d fire_restore < "$fire_backup"
+          target/debug/fire-web &
+          fire_pid=$!
+          trap 'kill "$fire_pid" || true; rm -f "$fire_backup"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS "$FIRE_TEST_ORIGIN/ready"
+          node tests/cabinet_restore.mjs verify
+          node tests/ledger_reconciliation.mjs restore
+      - name: Save synthetic UI screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fire-ui-${{ github.sha }}
+          path: artifacts/fire-ui/
+          if-no-files-found: warn
+          retention-days: 14
 
   container:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t fire:ci .
+      - run: docker build --build-arg FIRE_BUILD_COMMIT="$GITHUB_SHA" -t fire:ci .
       - name: Check container startup
         run: |
           docker run --rm -d --name fire-ci -p 127.0.0.1:8080:8080 fire:ci
           trap 'docker stop fire-ci' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ready
-          node tests/preview.mjs
+          FIRE_EXPECTED_COMMIT="$GITHUB_SHA" node tests/preview.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

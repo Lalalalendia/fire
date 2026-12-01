@@ -56,9 +56,10 @@ export async function showAssetsOverview(people,api,report) {
         el("td",fmt(item.allocated)),el("td",item.contract_debt?fmt(item.contract_debt):"—"));
       return row;
     }));
+    return data;
   }
   bind(form,load,report);
-  await load(Object.fromEntries(new FormData(form)));
+  return load(Object.fromEntries(new FormData(form)));
 }
 export async function showAssetValuation(object,api,report) {
   const panel=$("object-valuation");

@@ -63,6 +63,7 @@ jobs:
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
           node tests/report_currency.mjs
+          node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
@@ -88,6 +89,7 @@ jobs:
           trap 'kill "$fire_pid" || true; rm -f "$fire_backup"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS "$FIRE_TEST_ORIGIN/ready"
           node tests/cabinet_restore.mjs verify
+          node tests/ledger_reconciliation.mjs restore
       - name: Save synthetic UI screenshots
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

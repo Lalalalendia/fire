@@ -34,6 +34,8 @@ pub struct SavedStrategyResult {
 #[derive(Serialize)]
 pub struct SavedVariant {
     pub strategy: Strategy,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_index: Option<usize>,
     pub cash: Money,
     pub debt: Money,
     pub locked_deposit: Money,
@@ -42,10 +44,27 @@ pub struct SavedVariant {
 }
 
 pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, CalculationError> {
+    compare_saved_alternatives(input, &[], &[])
+}
+
+/// Compare alternative uses of one allocation. Every selected loan contributes
+/// its debt and scheduled flows in every variant; only the chosen target changes.
+/// Deposit terms are templates for new placements, not existing assets.
+pub fn compare_saved_alternatives(
+    input: &SavedStrategyInput,
+    extra_loans: &[DatedLoanTerms],
+    extra_deposits: &[DepositTerms],
+) -> Result<SavedStrategyResult, CalculationError> {
+    if extra_loans.len() > 3 || extra_deposits.len() > 3 {
+        return Err(CalculationError::InvalidTerms("набор кредитов и вкладов"));
+    }
+    let grouped = !extra_loans.is_empty() || !extra_deposits.is_empty();
+    let loans = std::iter::once(&input.loan)
+        .chain(extra_loans)
+        .collect::<Vec<_>>();
+    let deposits = std::iter::once(&input.deposit_template).chain(extra_deposits);
     let c = input.opening.currency;
     input.reserve.checked(c, "резерв")?;
-    input.loan.principal.checked(c, "кредит")?;
-    input.deposit_template.principal.checked(c, "вклад")?;
     let amount = input.allocation.checked(c, "сумма сравнения")?;
     if amount.is_zero() || amount > input.opening.amount {
         return Err(CalculationError::InvalidAmount("сумма сравнения"));
@@ -56,8 +75,11 @@ pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, 
         .checked_add_days(Days::new(1))
         .filter(|day| *day <= input.horizon)
         .ok_or(CalculationError::InvalidDate("горизонт после даты факта"))?;
-    if input.loan.issued_on > input.as_of {
-        return Err(CalculationError::InvalidDate("дата исходного долга"));
+    for loan in &loans {
+        loan.principal.checked(c, "кредит")?;
+        if loan.issued_on > input.as_of {
+            return Err(CalculationError::InvalidDate("дата исходного долга"));
+        }
     }
     for plan in &input.other_plans {
         plan.amount.checked(c, "сумма плана")?;
@@ -66,17 +88,57 @@ pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, 
         }
     }
 
-    let variants = [
+    let baseline = loans
+        .iter()
+        .map(|loan| project_loan(input, loan, decision_on, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut variants = vec![variant(
+        input,
+        decision_on,
+        baseline.iter(),
+        None,
         Strategy::Baseline,
-        Strategy::ReduceTerm,
-        Strategy::ReducePayment,
-        Strategy::Deposit,
-    ]
-    .into_iter()
-    .map(|strategy| variant(input, decision_on, strategy))
-    .collect::<Result<Vec<_>, _>>()?;
+        None,
+    )?];
+    for (index, loan) in loans.iter().enumerate() {
+        for (strategy, mode) in [
+            (Strategy::ReduceTerm, PrepaymentMode::ReduceTerm),
+            (Strategy::ReducePayment, PrepaymentMode::ReducePayment),
+        ] {
+            let alternative = project_loan(input, loan, decision_on, Some(mode))?;
+            let projections =
+                baseline.iter().enumerate().map(
+                    |(i, original)| {
+                        if i == index { &alternative } else { original }
+                    },
+                );
+            variants.push(variant(
+                input,
+                decision_on,
+                projections,
+                None,
+                strategy,
+                grouped.then_some(index),
+            )?);
+        }
+    }
+    for (index, template) in deposits.enumerate() {
+        template.principal.checked(c, "вклад")?;
+        variants.push(variant(
+            input,
+            decision_on,
+            baseline.iter(),
+            Some(*template),
+            Strategy::Deposit,
+            grouped.then_some(index),
+        )?);
+    }
     Ok(SavedStrategyResult {
-        calculation_version: "saved-strategy-v1",
+        calculation_version: if grouped {
+            "saved-strategy-v2"
+        } else {
+            "saved-strategy-v1"
+        },
         as_of: input.as_of,
         decision_on,
         horizon: input.horizon,
@@ -85,20 +147,20 @@ pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, 
     })
 }
 
-fn variant(
+struct LoanProjection {
+    debt: Decimal,
+    events: Vec<CashEvent>,
+}
+
+fn project_loan(
     input: &SavedStrategyInput,
+    terms: &DatedLoanTerms,
     decision_on: NaiveDate,
-    strategy: Strategy,
-) -> Result<SavedVariant, CalculationError> {
-    let c = input.opening.currency;
-    let money = |amount| Money::new(amount, c);
-    let mut loan = input.loan.clone();
+    mode: Option<PrepaymentMode>,
+) -> Result<LoanProjection, CalculationError> {
+    let money = |amount| Money::new(amount, input.opening.currency);
+    let mut loan = terms.clone();
     loan.as_of = Some(input.horizon);
-    let mode = match strategy {
-        Strategy::ReduceTerm => Some(PrepaymentMode::ReduceTerm),
-        Strategy::ReducePayment => Some(PrepaymentMode::ReducePayment),
-        _ => None,
-    };
     if let Some(mode) = mode {
         loan.prepayments.push(ScheduledLoanPrepayment {
             date: decision_on,
@@ -107,25 +169,18 @@ fn variant(
         });
     }
     let loan = dated_loan_schedule(loan)?;
-    let mut events = input.other_plans.clone();
-    events.push(CashEvent {
-        date: input.as_of,
-        direction: Flow::In,
-        amount: money(Decimal::ZERO),
-        label: "Остаток по журналу".into(),
-    });
     let is_forecast = |date| (decision_on..=input.horizon).contains(&date);
-    events.extend(
-        loan.payments
-            .iter()
-            .filter(|row| is_forecast(row.payment.date))
-            .map(|row| CashEvent {
-                date: row.payment.date,
-                amount: row.payment.payment,
-                direction: Flow::Out,
-                label: "Платёж по кредиту".into(),
-            }),
-    );
+    let mut events = loan
+        .payments
+        .iter()
+        .filter(|row| is_forecast(row.payment.date))
+        .map(|row| CashEvent {
+            date: row.payment.date,
+            amount: row.payment.payment,
+            direction: Flow::Out,
+            label: "Платёж по кредиту".into(),
+        })
+        .collect::<Vec<_>>();
     events.extend(
         loan.prepayments
             .iter()
@@ -140,8 +195,38 @@ fn variant(
                 })
             }),
     );
-    let locked_deposit = if strategy == Strategy::Deposit {
-        let template = input.deposit_template;
+    Ok(LoanProjection {
+        debt: loan.outstanding_principal.amount + loan.accrued_interest.amount,
+        events,
+    })
+}
+
+fn variant<'a>(
+    input: &SavedStrategyInput,
+    decision_on: NaiveDate,
+    loans: impl Iterator<Item = &'a LoanProjection>,
+    deposit_template: Option<DepositTerms>,
+    strategy: Strategy,
+    target_index: Option<usize>,
+) -> Result<SavedVariant, CalculationError> {
+    let c = input.opening.currency;
+    let money = |amount| Money::new(amount, c);
+    let mut events = input.other_plans.clone();
+    events.push(CashEvent {
+        date: input.as_of,
+        direction: Flow::In,
+        amount: money(Decimal::ZERO),
+        label: "Остаток по журналу".into(),
+    });
+    let mut debt = Decimal::ZERO;
+    for loan in loans {
+        debt += loan.debt;
+        events.extend(loan.events.iter().cloned());
+        if events.len() > 4096 {
+            return Err(CalculationError::TooManyEvents);
+        }
+    }
+    let locked_deposit = if let Some(template) = deposit_template {
         let span = (template.maturity - template.start).num_days();
         let maturity = u64::try_from(span)
             .ok()
@@ -174,10 +259,11 @@ fn variant(
     };
     let forecast = forecast(&[input.opening], &[input.reserve], &events)?;
     let cash = forecast.closing[&c];
-    let debt = money(loan.outstanding_principal.amount + loan.accrued_interest.amount);
+    let debt = money(debt);
     let net = money(cash.amount + locked_deposit.amount - debt.amount);
     Ok(SavedVariant {
         strategy,
+        target_index,
         cash,
         debt,
         locked_deposit,
@@ -250,6 +336,71 @@ mod tests {
                     .any(|day| day.date == date("2024-03-28"))
             );
         }
+    }
+
+    #[test]
+    fn several_contracts_share_one_budget_and_keep_other_debts() {
+        let date = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let money = |cents| Money::new(Decimal::new(cents, 2), Currency::Rub);
+        let as_of = date("2024-02-28");
+        let loan = DatedLoanTerms {
+            principal: money(120_000),
+            annual_percent: Decimal::ZERO,
+            rate_changes: vec![],
+            prepayments: vec![],
+            issued_on: as_of,
+            first_payment: date("2024-03-30"),
+            payment_day: Some(30),
+            months: 12,
+            kind: LoanKind::Annuity,
+            day_count: InterestDayCount::ActualByCalendarYear,
+            as_of: None,
+            calendar: LoanPaymentCalendar::default(),
+        };
+        let template = DepositTerms {
+            principal: money(50_000),
+            annual_percent: Decimal::ZERO,
+            start: date("2023-08-01"),
+            maturity: date("2024-02-01"),
+            payment: InterestPayment::AtMaturity,
+            day_count: InterestDayCount::ActualByCalendarYear,
+        };
+        let input = SavedStrategyInput {
+            as_of,
+            horizon: date("2024-03-31"),
+            opening: money(100_000),
+            reserve: money(50_000),
+            allocation: money(20_000),
+            loan: loan.clone(),
+            deposit_template: template,
+            other_plans: vec![CashEvent {
+                date: date("2024-03-28"),
+                amount: money(35_000),
+                direction: Flow::Out,
+                label: "Аренда".into(),
+            }],
+        };
+        let second = DatedLoanTerms {
+            principal: money(60_000),
+            ..loan
+        };
+        let result = compare_saved_alternatives(&input, &[second], &[template]).unwrap();
+        assert_eq!(result.calculation_version, "saved-strategy-v2");
+        assert_eq!(result.variants.len(), 7);
+        let baseline = &result.variants[0];
+        assert_eq!(baseline.cash, money(50_000));
+        assert_eq!(baseline.debt, money(165_000));
+        let target = &result.variants[3];
+        assert_eq!(target.target_index, Some(1));
+        assert_eq!(target.cash, money(30_000));
+        assert_eq!(target.debt, money(145_000));
+        assert_eq!(result.variants[6].locked_deposit, money(20_000));
+        for variant in result.variants {
+            assert_eq!(variant.net, money(-115_000));
+            let events = variant.forecast.days.iter().flat_map(|day| &day.events);
+            assert_eq!(events.filter(|event| event.label == "Аренда").count(), 1);
+        }
+        assert!(input.loan.prepayments.is_empty());
     }
 
     #[test]

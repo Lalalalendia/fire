@@ -9,6 +9,7 @@ const password="synthetic backup exercise password";
 const object="c841f81f-905c-45a5-aed4-1e4a062f3e07";
 const label="Поступление для проверки восстановления";
 const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
+const groupId="1dc83f99-4442-4c64-bfa7-888f3fea35ef";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
 const portfolioObject="b41865d3-df2a-4803-813d-e8f8a75048cd";
@@ -56,6 +57,17 @@ async function seed(){
     const {data}=await call(strategies,200,{cookie,body:{loan,deposit,account,horizon:day(1),
         allocation:"1000",reserve:"0",save_id:strategyId,save_label:"Кредит и вклад"}});
     assert.equal(data.saved_id,strategyId);
+    const secondLoan=await add("loan","Второй кредит для восстановления",{type:"dated_loan",balance_on:day(0),loan_origin:"statement",
+        terms:{principal:money("12000"),annual_percent:"0",issued_on:day(0),first_payment:day(29),
+            months:12,kind:"annuity",day_count:"actual_365_fixed"}});
+    const secondDeposit=await add("deposit","Второй вклад для восстановления",{type:"deposit",terms:{
+        principal:money("100"),annual_percent:"0",start:day(0),maturity:day(90),payment:"at_maturity",
+    }});
+    const grouped=await call(strategies,200,{cookie,body:{loan,deposit,account,horizon:day(1),
+        extra_loans:[secondLoan],extra_deposits:[secondDeposit],allocation:"1000",reserve:"0",
+        save_id:groupId,save_label:"Несколько договоров"}});
+    assert.equal(grouped.data.saved_id,groupId);
+    assert.equal(grouped.data.variants.length,7);
     await seedValuations(cookie,account);
 }
 
@@ -109,9 +121,20 @@ async function verify(){
     assert.equal(strategy.result.variants[0].cash.amount,"12345.67");
     assert.equal(strategy.result.variants[3].cash.amount,"11345.67");
     assert.equal(Number(strategy.result.variants[3].locked_deposit.amount),1000);
-    assert.equal(saved.object_strategies[0].id,strategyId);
-    assert.deepEqual(saved.object_strategies[0].snapshot.object_revisions,{loan:2,deposit:2});
+    const original=saved.object_strategies.find(row=>row.id===strategyId);
+    assert.deepEqual(original.snapshot.object_revisions,{loan:2,deposit:2});
     await call(strategyPath,404,{cookie:otherCookie});
+    const group=(await call(strategies+"/saved/"+groupId,200,{cookie})).data;
+    assert.equal(group.label,"Несколько договоров");
+    assert.equal(group.result.calculation_version,"saved-strategy-v2");
+    assert.equal(group.result.variants.length,7);
+    assert.equal(Number(group.result.variants[0].debt.amount),72000);
+    assert.equal(group.result.variants[3].target.label,"Второй кредит для восстановления");
+    assert.equal(Number(group.result.variants[3].debt.amount),71000);
+    const groupRecord=saved.object_strategies.find(row=>row.id===groupId);
+    assert.deepEqual(groupRecord.snapshot.object_revisions.extra_loans,[{id:group.selection.extra_loans[0],revision:2}]);
+    assert.deepEqual(groupRecord.snapshot.object_revisions.extra_deposits,[{id:group.selection.extra_deposits[0],revision:2}]);
+    await call(strategies+"/saved/"+groupId,404,{cookie:otherCookie});
     const ledgerPath="/portfolios/"+portfolio+"/ledger";
     const portfolioLedger=(await call(ledgerPath,200,{cookie})).data;
     const [reconciled,posted]=portfolioLedger.trades;

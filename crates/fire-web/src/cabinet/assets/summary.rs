@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use axum::extract::{Json, Query, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
-use fire_core::{Currency, Money, allocate_money};
+use fire_core::{Currency, Money, PortfolioInput, allocate_money, calculate_portfolio};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ struct ObjectRow {
     kind: String,
     label: String,
     settings: Option<Value>,
+    portfolio_input: Option<Value>,
     valued_on: Option<NaiveDate>,
     amount: Option<Decimal>,
     currency: Option<String>,
@@ -67,6 +68,11 @@ fn initial(row: &ObjectRow) -> Option<(NaiveDate, Money)> {
     let date = match row.kind.as_str() {
         "loan" | "mortgage" => &settings["balance_on"],
         "deposit" | "savings" => &settings["terms"]["start"],
+        "margin" => {
+            let terms = &settings["terms"];
+            return Some((serde_json::from_value(terms["start"].clone()).ok()?,
+                serde_json::from_value(terms["balances"][0]["debt"].clone()).ok()?));
+        }
         _ => return None,
     };
     Some((
@@ -118,11 +124,13 @@ pub(super) async fn report(
          GROUP BY a.profile_id,a.id",
     ).bind(owner).bind(query.date).bind(query.person_id).fetch_all(&mut *tx).await?;
     let rows = sqlx::query_as::<_, ObjectRow>(
-        "SELECT o.id,o.kind,o.label,o.settings,v.valued_on,v.amount,v.currency,own.contract_person_id,
+        "SELECT o.id,o.kind,o.label,o.settings,p.input AS portfolio_input,v.valued_on,v.amount,v.currency,own.contract_person_id,
              (SELECT jsonb_agg(jsonb_build_object('person_id',s.person_id,'share_bps',s.share_bps)
                  ORDER BY s.person_id) FROM financial_object_shares s WHERE s.profile_id=o.profile_id
                    AND s.object_id=o.id AND s.ownership_revision=own.revision) AS shares
          FROM financial_objects o
+         LEFT JOIN financial_portfolio_objects l ON l.profile_id=o.profile_id AND l.object_id=o.id
+         LEFT JOIN private_portfolios p ON p.profile_id=l.profile_id AND p.id=l.portfolio_id
          JOIN LATERAL (SELECT revision,contract_person_id FROM financial_ownership_sets
              WHERE profile_id=o.profile_id AND object_id=o.id AND effective_on<=$2
              ORDER BY effective_on DESC,revision DESC LIMIT 1) own ON true
@@ -178,19 +186,33 @@ pub(super) async fn report(
         if !in_share && !contract {
             continue;
         }
-        let value = value_at(&row, query.date)?;
-        let Some((date, value)) = value else {
+        let (values, partial) = if let Some(input) = &row.portfolio_input {
+            let mut input: PortfolioInput = serde_json::from_value(input.clone()).map_err(|_| ApiError::Internal)?;
+            input.as_of = input.as_of.min(query.date);
+            let result = calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
+            let date = result.positions.iter().filter(|p| !p.quantity.is_zero())
+                .filter_map(|p| p.mark_date).min().unwrap_or(input.as_of).min(input.as_of);
+            (result.valued_market_by_currency.into_values().map(|value| (date, value)).collect::<Vec<_>>(),
+                result.missing_marks > 0)
+        } else {
+            (value_at(&row, query.date)?.into_iter().collect(), false)
+        };
+        if partial && !values.is_empty() {
+            missing += 1;
+        }
+        if values.is_empty() {
             missing += 1;
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
                 "allocated":null,"contract_debt":null,"valued_on":null}),
             );
             continue;
-        };
-        if date < query.date {
+        }
+        if values.iter().any(|(date, _)| *date < query.date) {
             stale += 1;
         }
         let weights: Vec<_> = shares.iter().map(|share| share.share_bps).collect();
+        for (date, value) in values {
         let parts =
             allocate_money(value, &weights).map_err(|error| ApiError::Bad(error.to_string()))?;
         let amount: Decimal = shares
@@ -217,6 +239,7 @@ pub(super) async fn report(
             "allocated":Money::new(amount,value.currency),"valued_on":date,
             "contract_debt":contract.then_some(value)}),
         );
+        }
     }
     let totals: Vec<_> = totals
         .into_iter()

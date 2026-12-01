@@ -5,7 +5,9 @@ const movementForm=$("object-movement-form"), cashForm=$("object-cash-form"), pe
 
 export async function showMovements(object,people,api,report) {
   const panel=$("object-movements");
-  panel.hidden=!["income","expense","property","other"].includes(object.kind);
+  const actual=["income","expense","property","other"].includes(object.kind);
+  const plannedOnly=["loan","mortgage","deposit","savings","credit_card","installment","portfolio","margin"].includes(object.kind);
+  panel.hidden=!actual&&!plannedOnly;
   $("object-movement-rows").replaceChildren();
   $("object-movement-totals").replaceChildren();
   if(panel.hidden)return;
@@ -17,10 +19,13 @@ export async function showMovements(object,people,api,report) {
   const last=new Date(today.getFullYear(),today.getMonth()+1,0);
   movementForm.reset();
   movementForm.elements.date.value=localDate(today);
-  movementForm.elements.direction.value=object.kind==="expense"?"out":"in";
+  movementForm.elements.direction.value=["expense","loan","mortgage","credit_card","installment","margin"].includes(object.kind)?"out":"in";
+  movementForm.elements.kind.querySelector('option[value="actual"]').disabled=!actual;
+  movementForm.elements.kind.value=actual?"actual":"planned";
+  movementForm.hidden=Boolean(object.schedule_binding);
   periodForm.elements.from.value=localDate(first);
   periodForm.elements.through.value=localDate(last);
-  $("object-repeat").hidden=true;
+  $("object-repeat").hidden=actual;
   const active=people.filter(p=>!p.archived);
   $("object-cash-person").hidden=active.length<=1;
   cashForm.elements.person_id.replaceChildren(...active.map(p=>new Option(p.label,p.id)));

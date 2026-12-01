@@ -134,7 +134,7 @@ async fn list(
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut rows = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object('id',id,'kind',kind,'label',label,'archived',archived,
-                 'configured',settings IS NOT NULL,'revision',revision)
+                 'configured',settings IS NOT NULL OR EXISTS(SELECT 1 FROM financial_portfolio_objects l WHERE l.profile_id=financial_objects.profile_id AND l.object_id=financial_objects.id),'revision',revision)
          FROM financial_objects WHERE profile_id=$1 AND ($2::uuid IS NULL OR id>$2)
          ORDER BY id LIMIT 101",
     )

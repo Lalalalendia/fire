@@ -17,6 +17,7 @@ const money=amount=>({amount:String(amount),currency:"RUB"});
 const results=[];
 const password="synthetic UI acceptance password";
 const visible=id=>"!document.getElementById("+JSON.stringify(id)+").hidden";
+let earlierSavedComparison=null;
 for(const width of [375,1440]){
     const b=await browser(width,900);
     const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
@@ -91,6 +92,10 @@ for(const width of [375,1440]){
         await submit("#object-access",{mode:"register",login,password});
         await b.wait(workspace+" && !document.querySelector('#object-recovery-result').hidden","Registration");
         await click("#object-hide-code");
+        if(earlierSavedComparison) {
+            await assert.rejects(api("/object-strategies/saved/"+earlierSavedComparison),/HTTP 404/);
+            assert.deepEqual(await api("/object-strategies/saved"),[]);
+        }
         assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),0);
         await audit("02-empty-cabinet");
 
@@ -190,6 +195,34 @@ for(const width of [375,1440]){
                 await audit("09-calendar-actual");
             }
         }
+        const strategySettings=await api("/objects/"+loan);
+        const existingCash=await api("/accounts");
+        const planCount=(await api("/plans")).length;
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Saved object scenario options");
+        await submit("#object-strategy-form",{loan,deposit,account:cash,horizon:date(2),allocation:"15000",reserve:"100000"});
+        await b.wait(visible("object-strategy-result"),"Saved object comparison");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),4);
+        assert.deepEqual(await api("/objects/"+loan),strategySettings);
+        assert.deepEqual(await api("/accounts"),existingCash);
+        assert.equal((await api("/plans")).length,planCount);
+        await submit("#object-strategy-form",{save_label:"Ипотека или вклад"});
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Save scenario snapshot");
+        const savedComparison=(await api("/object-strategies/saved"))[0];
+        earlierSavedComparison=savedComparison.id;
+        assert.equal(savedComparison.label,"Ипотека или вклад");
+        const replay=await api("/object-strategies",{loan,deposit,account:cash,horizon:date(2),allocation:"15000",
+            reserve:"100000",save_id:savedComparison.id,save_label:savedComparison.label});
+        assert.equal(replay.saved_id,savedComparison.id);
+        assert.equal((await api("/object-strategies/saved")).length,1);
+        const stored=await api("/object-strategies/saved/"+savedComparison.id);
+        assert.deepEqual(stored.result.variants,replay.variants);
+        await click("#object-strategy-history > summary");
+        await b.wait("document.querySelector('#object-strategy-history-list button')!==null","List saved scenarios");
+        await click("#object-strategy-history-list button");
+        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Ипотека или вклад')","Open saved comparison");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-form').elements.save_label.value"),"");
+        await audit("09-object-scenarios");
         for(const [id,label,name,ready] of [
             [deposit,"Вклад","10-deposit",visible("object-result")],
             [savings,"Накопительный счёт","11-savings",visible("object-result")],

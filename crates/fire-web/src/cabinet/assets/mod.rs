@@ -1,6 +1,7 @@
 mod cash;
 mod links;
 mod report_currency;
+mod saved_strategy;
 mod summary;
 mod valuations;
 
@@ -12,6 +13,7 @@ use super::Cabinet;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(saved_strategy::routes())
         .merge(cash::routes())
         .route("/api/v1/cabinet/summary", get(summary::report))
         .route(

@@ -5,6 +5,7 @@ import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
 import {setupCalendarActivity, clearCalendarActivity} from "/calendar-activity.js";
+import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "/object-strategies.js";
 import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
 import {showCash, clearCash} from "/object-cash.js";
 
@@ -107,6 +108,7 @@ function hidePrivate() {
   clearBills();
   clearCalendar();
   clearCalendarActivity();
+  clearSavedStrategies();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -147,9 +149,13 @@ function showOverviewView() {
     if(active)link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
+  if(selected==="scenarios")showSavedStrategies();
 }
 window.addEventListener("hashchange",()=>{
-  if(!path&&!workspace.hidden)showOverviewView();
+  if(!path&&!workspace.hidden){
+    report();
+    showOverviewView();
+  }
 });
 function portfolioRows(object) {
   if(!portfolioReport||portfolioReport.person_id||portfolioReport.date!==object.preview?.as_of)return null;
@@ -287,6 +293,8 @@ async function refresh() {
         showPortfolioCards(await showAssetsOverview(people,api,report));
         await showCalendar(people,api,report);
       });
+      setupSavedStrategies(people,api);
+      if(location.hash==="#scenarios")showSavedStrategies();
     }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;

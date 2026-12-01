@@ -8,6 +8,9 @@ const owner="restore-fixture-owner", other="restore-fixture-other";
 const password="synthetic backup exercise password";
 const object="c841f81f-905c-45a5-aed4-1e4a062f3e07";
 const label="Поступление для проверки восстановления";
+const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
+const strategies="/object-strategies";
+const money=amount=>({currency:"RUB",amount});
 
 async function call(path,status,{body,cookie}={}){
     const headers=cookie?{Cookie:cookie}:{};
@@ -30,6 +33,23 @@ async function seed(){
     await call("/objects/"+object+"/movements",200,{cookie,body:{
         account_id:account,id:randomUUID(),date,label,amount:"12345.67",kind:"actual",
     }});
+    const now=Date.now();
+    const day=offset=>new Date(now+offset*86400000).toISOString().slice(0,10);
+    async function add(kind,label,settings){
+        const id=randomUUID();
+        await call("/objects",200,{cookie,body:{id,kind,label}});
+        await call("/objects/"+id,200,{cookie,body:{revision:1,label,archived:false,settings}});
+        return id;
+    }
+    const loan=await add("loan","Кредит для восстановления",{type:"dated_loan",balance_on:day(0),loan_origin:"statement",
+        terms:{principal:money("60000"),annual_percent:"0",issued_on:day(0),first_payment:day(29),
+            months:12,kind:"annuity",day_count:"actual_365_fixed"}});
+    const deposit=await add("deposit","Вклад для восстановления",{type:"deposit",terms:{
+        principal:money("5000"),annual_percent:"0",start:day(0),maturity:day(60),payment:"at_maturity",
+    }});
+    const {data}=await call(strategies,200,{cookie,body:{loan,deposit,account,horizon:day(1),
+        allocation:"1000",reserve:"0",save_id:strategyId,save_label:"Кредит и вклад"}});
+    assert.equal(data.saved_id,strategyId);
 }
 
 async function verify(){
@@ -45,11 +65,20 @@ async function verify(){
     assert.equal(record.account_id,accounts[0].id);
     const saved=(await call("/export",200,{cookie})).data;
     assert.equal(saved.operations.length,1);
-    assert.equal(saved.objects[0].id,object);
+    assert.ok(saved.objects.some(item=>item.id===object));
     assert.equal(saved.object_actuals[0].operation_id,record.id);
     const otherCookie=await login(other);
     assert.deepEqual((await call("/accounts",200,{cookie:otherCookie})).data,[]);
     await call(objectPath+"?from="+date+"&through="+date,404,{cookie:otherCookie});
+    const strategyPath=strategies+"/saved/"+strategyId;
+    const strategy=(await call(strategyPath,200,{cookie})).data;
+    assert.equal(strategy.label,"Кредит и вклад");
+    assert.equal(strategy.result.opening.amount,"12345.67");
+    assert.equal(strategy.result.variants[0].cash.amount,"12345.67");
+    assert.equal(strategy.result.variants[3].cash.amount,"11345.67");
+    assert.equal(Number(strategy.result.variants[3].locked_deposit.amount),1000);
+    assert.equal(saved.object_strategies[0].id,strategyId);
+    await call(strategyPath,404,{cookie:otherCookie});
 }
 
 const action=process.argv[2];

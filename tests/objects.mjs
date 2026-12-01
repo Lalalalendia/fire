@@ -99,6 +99,9 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
             assert.ok(body.includes('id="object-kinds" class="object-kind-grid"'));
             assert.ok(!body.includes('<select name="kind" required></select>'));
             assert.ok(body.includes('aria-labelledby="create-title"'));
+            assert.ok(body.includes('id="object-kind-scroll" class="create-scroll"'));
+            assert.ok(body.includes('class="create-footer"'));
+            assert.match(body, /<\/fieldset>\s*<\/div>\s*<div class="create-footer">\s*<label id="create-name"/);
             for(const kind of ["mortgage","loan","deposit","portfolio","credit_card","installment","property","income","expense","cash","savings","margin","other"]){
                 assert.ok(body.includes('id="object-icon-'+kind+'"'),kind);
             }

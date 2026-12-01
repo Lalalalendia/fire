@@ -257,10 +257,14 @@
           <h2 id="create-title">Создать объект</h2>
           <button type="button" class="secondary close-create" id="cancel-create" aria-label="Закрыть окно">×</button>
         </div>
-        <fieldset id="object-kinds" class="object-kind-grid" aria-label="Тип объекта"></fieldset>
-        <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
-        <button type="submit" class="primary" disabled>Создать объект</button>
-        <p id="create-status" role="status"></p>
+        <div id="object-kind-scroll" class="create-scroll">
+          <fieldset id="object-kinds" class="object-kind-grid" aria-label="Тип объекта"></fieldset>
+        </div>
+        <div class="create-footer">
+          <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
+          <button type="submit" class="primary" disabled>Создать объект</button>
+          <p id="create-status" role="status"></p>
+        </div>
       </form>
     </dialog>
   </main>

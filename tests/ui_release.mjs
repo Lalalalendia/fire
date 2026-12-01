@@ -186,6 +186,8 @@ for(const width of [375,1440]){
         await click(billPaymentLink);
         await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
         assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
+        assert.ok(await run((selector,id)=>[...document.querySelector(selector+" select").options].some(option=>option.value===id
+                && option.textContent.startsWith("Частичная оплата электричества")),planSelector,payment.id));
         await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});
         await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция связана с планом.')","Partial payment matched");
         assert.equal(await b.evaluate("document.querySelector("+JSON.stringify(planSelector)+").cells[1].textContent"),"900.00 RUB");
@@ -202,6 +204,7 @@ for(const width of [375,1440]){
             if(view==="summary"){
                 await submit("#object-summary-form",{currency:"RUB"});
                 await b.wait("document.querySelector('#object-capital-totals h3')?.textContent==='Сводка в RUB'","Reporting currency");
+                assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),0);
                 await audit("09-summary-currency");
                 const share=async id=>(await api("/summary?date="+today+"&person_id="+id)).details
                     .find(item=>item.id===property).allocated.amount;
@@ -354,6 +357,16 @@ for(const width of [375,1440]){
         await api("/plans/"+installments[0].id+"/match",{operation_id:loanPayment,amount:"0.01"});
         await assert.rejects(api("/object-strategies",strategyInput),/HTTP 422 .*сопоставленные платежи/);
         assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        const foreignCash=(await api("/accounts",{kind:"cash",label:"Резерв USD",currency:"USD"})).id;
+        const foreignEquity=(await api("/accounts",{kind:"equity",label:"Начальный остаток USD",currency:"USD"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Доллары на отдельном счёте",entries:[
+            {account_id:foreignCash,amount:"1.01"},{account_id:foreignEquity,amount:"-1.01"}]});
+        await click('#cabinet-views [data-view="summary"]');
+        await b.wait(visible("cabinet-view-summary"),"Open summary after login");
+        await submit("#object-summary-form",{date:today,currency:"RUB",person_id:""});
+        await b.wait("document.querySelector('#object-capital-totals').textContent.includes('Нет курса для USD')","Missing USD rate visible");
+        assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),2);
+        await audit("25-summary-missing-rate");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

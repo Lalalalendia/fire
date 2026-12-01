@@ -212,7 +212,7 @@ function makeMatchForm(plan, candidates) {
   const selector = document.createElement("select");
   selector.name = "operation_id";
   selector.setAttribute("aria-label", "Фактическая операция");
-  selector.replaceChildren(...candidates.map(o => new Option(o.happened_on + " · " + o.label, o.id)));
+  selector.replaceChildren(...candidates.map(o => new Option(o.label + " · " + o.happened_on, o.id)));
   const amount = document.createElement("input");
   amount.name = "amount";
   amount.setAttribute("aria-label", "Сумма исполнения");

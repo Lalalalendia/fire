@@ -23,10 +23,10 @@ pub(super) struct NewRate {
 
 #[derive(Deserialize)]
 pub(super) struct ValuationQuery {
-    date: NaiveDate,
-    currency: Currency,
+    pub(super) date: NaiveDate,
+    pub(super) currency: Currency,
     #[serde(default)]
-    allow_older: bool,
+    pub(super) allow_older: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +56,7 @@ struct CbrRate {
     value: Decimal,
 }
 
-fn code(currency: Currency) -> &'static str {
+pub(super) fn code(currency: Currency) -> &'static str {
     match currency {
         Currency::Rub => "RUB",
         Currency::Byn => "BYN",
@@ -259,13 +259,8 @@ pub(super) async fn valuation(
         };
         let mut item = json!({"currency": base, "amount": amount, "converted": null, "rate": null, "provenance": null});
         if let Some((rate, provenance)) = result {
-            let converted = amount
-                .checked_mul(rate)
-                .ok_or_else(|| ApiError::Bad("Сумма после переоценки слишком велика.".into()))?
-                .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-            total = total
-                .checked_add(converted)
-                .ok_or_else(|| ApiError::Bad("Сумма после переоценки слишком велика.".into()))?;
+            let converted = convert(amount, rate)?;
+            total = total.checked_add(converted).ok_or_else(conversion_limit)?;
             item["converted"] = json!(converted);
             item["rate"] = json!(rate);
             item["provenance"] = provenance;
@@ -281,7 +276,18 @@ pub(super) async fn valuation(
     ))
 }
 
-async fn find_rate(
+pub(super) fn convert(amount: Decimal, rate: Decimal) -> Result<Decimal, ApiError> {
+    amount
+        .checked_mul(rate)
+        .map(|amount| amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero))
+        .ok_or_else(conversion_limit)
+}
+
+pub(super) fn conversion_limit() -> ApiError {
+    ApiError::Bad("Сумма после переоценки слишком велика.".into())
+}
+
+pub(super) async fn find_rate(
     tx: &mut Transaction<'_, Postgres>,
     owner: Uuid,
     base: &str,

@@ -12,12 +12,15 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth};
-use super::asset_kind;
+use super::{asset_kind, report_currency};
 
 #[derive(Deserialize)]
 pub(super) struct ReportQuery {
     date: NaiveDate,
     person_id: Option<Uuid>,
+    currency: Option<Currency>,
+    #[serde(default)]
+    allow_older: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -52,11 +55,11 @@ struct CashRow {
 }
 
 #[derive(Default, Serialize)]
-struct Totals {
-    cash: Decimal,
-    assets: Decimal,
-    debt: Decimal,
-    contract_debt: Decimal,
+pub(super) struct Totals {
+    pub(super) cash: Decimal,
+    pub(super) assets: Decimal,
+    pub(super) debt: Decimal,
+    pub(super) contract_debt: Decimal,
 }
 
 fn currency(value: &str) -> Result<Currency, ApiError> {
@@ -193,6 +196,14 @@ pub(super) async fn report(
     .bind(query.person_id)
     .fetch_one(&mut *tx)
     .await?;
+    let rates = if let Some(currency) = query.currency {
+        Some(
+            report_currency::load_rates(&mut tx, owner, query.date, currency, query.allow_older)
+                .await?,
+        )
+    } else {
+        None
+    };
     tx.commit().await?;
     if rows.len() > 1000 {
         return Err(ApiError::Bad(
@@ -309,6 +320,7 @@ pub(super) async fn report(
             );
         }
     }
+    let converted = rates.map(|rates| rates.report(&totals)).transpose()?;
     let totals: Vec<_> = totals
         .into_iter()
         .map(|(currency, total)| {
@@ -318,7 +330,8 @@ pub(super) async fn report(
         .collect();
     Ok(Json(
         json!({"date":query.date,"person_id":query.person_id,"totals":totals,
-        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy}),
+        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy,
+        "report_currency":converted}),
     ))
 }
 

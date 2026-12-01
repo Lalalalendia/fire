@@ -58,6 +58,8 @@
           <form method="post" id="object-summary-form" class="compact-filters">
             <label id="summary-person-label">Человек<select name="person_id"></select></label>
             <label>Дата оценки<input name="date" type="date" required></label>
+            <label>Валюта сводки<select name="currency"><option value="">По валютам</option><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <label id="summary-older-label" class="inline-field" hidden><input name="allow_older" type="checkbox" value="true">Использовать более ранний курс</label>
             <button type="submit" class="secondary">Обновить</button>
           </form>
           <div id="object-capital-totals" class="stack"></div>

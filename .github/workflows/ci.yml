@@ -62,6 +62,7 @@ jobs:
           node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
+          node tests/report_currency.mjs
           node --check crates/fire-web/static/object-bills.js
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js

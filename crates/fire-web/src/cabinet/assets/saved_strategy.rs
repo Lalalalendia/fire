@@ -116,7 +116,7 @@ async fn compare(
     let deposit_ids = selection_ids(request.deposit, &request.extra_deposits)?;
     let account_ids = selection_ids(request.account, &request.extra_accounts)?;
     let multi_account = account_ids.len() > 1;
-    let grouped = loan_ids.len() > 1 || deposit_ids.len() > 1;
+    let grouped = multi_account || loan_ids.len() > 1 || deposit_ids.len() > 1;
     let save = storage::requested(input.save_id, input.save_label.as_deref())?;
     let selection = json!(request);
     if let Some(save) = &save
@@ -204,7 +204,7 @@ async fn compare(
     };
     let primary = cash.remove(0);
     let scope = SavedAccountScope {
-        extra_accounts: cash.into_iter().map(|row| row.into_input()).collect(),
+        extra_accounts: cash.into_iter().map(accounts::AccountData::into_input).collect(),
         loan_accounts,
     };
     let source = SavedStrategyInput {

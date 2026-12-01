@@ -115,19 +115,25 @@ export function setupSavedStrategies(people,api) {
       fields.account.value=selection.account;
       fields.deposit.value=selection.deposit;
       fields.account.onchange?.();
-      const extras=[...(selection.extra_accounts??[]),...(selection.extra_loans??[]),...(selection.extra_deposits??[])];
-      for(const field of form.querySelectorAll('input[name="extra_accounts"]'))field.checked=extras.includes(field.value);
+      const groups=["extra_accounts","extra_loans","extra_deposits"];
+      function restoreGroup(name) {
+        for(const field of form.querySelectorAll('input[name="'+name+'"]'))field.checked=(selection[name]??[]).includes(field.value);
+      }
+      restoreGroup("extra_accounts");
       fields.account.onchange?.();
-      for(const field of form.querySelectorAll('input[name="extra_loans"],input[name="extra_deposits"]'))field.checked=extras.includes(field.value);
-      $("object-strategy-alternatives").open=extras.length>0;
+      restoreGroup("extra_loans");restoreGroup("extra_deposits");
+      $("object-strategy-alternatives").open=groups.some(name=>selection[name]?.length);
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
       fields.save_label.value="";
       render(saved.result,saved.label);
-      const selected=new Set([...form.querySelectorAll('input[name="extra_accounts"]:checked,input[name="extra_loans"]:checked,input[name="extra_deposits"]:checked')].map(field=>field.value));
+      const incomplete=groups.some(name=>{
+        const selected=new Set([...form.querySelectorAll('input[name="'+name+'"]:checked')].map(field=>field.value));
+        return (selection[name]??[]).some(id=>!selected.has(id));
+      });
       if(fields.loan.value!==selection.loan||fields.account.value!==selection.account||
-          fields.deposit.value!==selection.deposit||extras.some(id=>!selected.has(id))){
+          fields.deposit.value!==selection.deposit||incomplete){
         // The historical result is still valid, but copying an incomplete
         // selection would silently change the scope of a fresh calculation.
         fields.loan.value="";

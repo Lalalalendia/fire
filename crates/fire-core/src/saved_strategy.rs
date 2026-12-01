@@ -75,8 +75,8 @@ pub fn compare_saved_accounts(
     if extra_loans.len() > 3 || extra_deposits.len() > 3 {
         return Err(CalculationError::InvalidTerms("набор кредитов и вкладов"));
     }
-    let grouped = !extra_loans.is_empty() || !extra_deposits.is_empty();
     let multi_account = !scope.extra_accounts.is_empty();
+    let grouped = multi_account || !extra_loans.is_empty() || !extra_deposits.is_empty();
     let loans = std::iter::once(&input.loan)
         .chain(extra_loans)
         .collect::<Vec<_>>();

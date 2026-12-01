@@ -402,11 +402,11 @@ for(const width of [375,1440]){
             {account_id:groupCash,amount:"1000.00"},{account_id:equity,amount:"-1000.00"}]});
         const days=n=>new Date(Date.parse(today+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
         const firstPayment=days(30);
-        async function groupLoan(label,amount){
+        async function groupLoan(label,amount,bound=groupCash){
             const id=await create("loan",label,{type:"dated_loan",balance_on:today,loan_origin:"original",
                 terms:{principal:money(amount),annual_percent:"0",issued_on:today,first_payment:firstPayment,
                     months:12,kind:"annuity",day_count:"actual_365_fixed"}});
-            await api("/objects/"+id+"/schedule",{revision:2,account_id:groupCash,starts_on:today});
+            await api("/objects/"+id+"/schedule",{revision:2,account_id:bound,starts_on:today});
             return id;
         }
         const firstLoan=await groupLoan("Первый кредит",1200), secondLoan=await groupLoan("Второй кредит",600);
@@ -500,6 +500,89 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),7);
         assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),groupSnapshot);
         await audit("28-group-archived-history");
+        // A solvent aggregate must not hide an insolvent payment account.
+        const funding=(await api("/accounts",{kind:"cash",label:"Источник решения",currency:"RUB"})).id;
+        const paymentAccount=(await api("/accounts",{kind:"cash",label:"Счёт платежей",currency:"RUB"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Два независимых остатка",entries:[
+            {account_id:funding,amount:"1000.00"},{account_id:paymentAccount,amount:"100.00"},{account_id:equity,amount:"-1100.00"}]});
+        const fundingLoan=await groupLoan("Кредит со счёта решения",1200,funding);
+        const paymentLoan=await groupLoan("Кредит со счёта платежей",600,paymentAccount);
+        const deadline=days(10);
+        await api("/plans",{account_id:paymentAccount,due_on:deadline,label:"Расход со второго счёта",amount:"-150.00"});
+        const scopedInput={loan:fundingLoan,deposit:firstDeposit,account:funding,extra_accounts:[paymentAccount],
+            extra_loans:[paymentLoan],horizon:firstPayment,allocation:"200",reserve:"50"};
+        const otherPerson=(await api("/people",{label:"Другой владелец"})).id;
+        const otherCash=(await api("/accounts",{kind:"cash",label:"Деньги другого человека",currency:"RUB",person_id:otherPerson})).id;
+        const scopeBefore=await api("/export");
+        const scoped=await api("/object-strategies",scopedInput);
+        assert.equal(scoped.calculation_version,"saved-strategy-v3");
+        assert.deepEqual(scoped.accounts.map(a=>a.id),[funding,paymentAccount]);
+        assert.equal(scoped.variants.length,6);
+        const normal=scoped.variants[0], prepay=scoped.variants.find(v=>v.strategy==="reduce_term"&&v.target.id===paymentLoan);
+        assert.equal(cents(normal.cash),80000n);
+        assert.equal(cents(normal.debt),165000n);
+        assert.equal(cents(normal.net),-85000n);
+        assert.deepEqual(normal.forecast.first_shortfall,{});
+        assert.equal(normal.account_forecasts[1].first_shortfall.RUB,deadline);
+        assert.equal(cents(normal.account_forecasts[0].closing.RUB),90000n);
+        assert.equal(cents(normal.account_forecasts[1].closing.RUB),-10000n);
+        assert.equal(cents(prepay.account_forecasts[0].closing.RUB),70000n);
+        assert.equal(cents(prepay.account_forecasts[1].closing.RUB),-10000n);
+        assert.equal(cents(prepay.debt),145000n);
+        assert.equal(cents(prepay.net),-85000n);
+        for(const row of scoped.variants){
+            const events=row.account_forecasts.flatMap(account=>account.days.flatMap(day=>day.events));
+            assert.equal(events.filter(e=>e.label==="Расход со второго счёта").length,1);
+            assert.equal(events.filter(e=>e.label==="Платёж по кредиту").length,2);
+            assert.equal(cents(row.cash),row.account_forecasts.reduce((total,account)=>total+cents(account.closing.RUB),0n));
+        }
+        await assert.rejects(api("/object-strategies",{...scopedInput,extra_accounts:[]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...scopedInput,extra_accounts:[paymentAccount,funding]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...scopedInput,extra_accounts:[paymentAccount,randomUUID()]}),/HTTP 404/);
+        await assert.rejects(api("/object-strategies",{...scopedInput,extra_accounts:[paymentAccount,foreignCash]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...scopedInput,extra_accounts:[paymentAccount,otherCash]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...scopedInput,allocation:"1000.01"}),/HTTP 422/);
+        assert.deepEqual(await api("/export"),scopeBefore);
+
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Account-scoped strategy choices");
+        await run((primary,template,account)=>{
+            const f=document.querySelector("#object-strategy-form").elements;
+            f.loan.value=primary;f.loan.dispatchEvent(new Event("change",{bubbles:true}));
+            f.account.value=account;f.account.dispatchEvent(new Event("change",{bubbles:true}));
+            f.deposit.value=template;f.deposit.dispatchEvent(new Event("change",{bubbles:true}));
+        },fundingLoan,firstDeposit,funding);
+        await click("#object-strategy-alternatives > summary");
+        await click('input[name="extra_accounts"][value="'+paymentAccount+'"]');
+        await click('input[name="extra_loans"][value="'+paymentLoan+'"]');
+        await submit("#object-strategy-form",{horizon:firstPayment,allocation:"200",reserve:"50"});
+        await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-rows').rows.length===6","Account-scoped comparison");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('"+deadline+" · Счёт платежей')"));
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-message').textContent.includes('При дефиците')"));
+        await click("#object-strategy-account-details > summary");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-account-rows').rows.length"),12);
+        await audit("29-account-scoped-strategy");
+        assert.deepEqual(await api("/export"),scopeBefore);
+        await submit("#object-strategy-form",{save_label:"Раздельные счета"});
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Save account scope");
+        const savedScope=(await api("/object-strategies/saved")).find(row=>row.label==="Раздельные счета");
+        const storedScope=await api("/object-strategies/saved/"+savedScope.id);
+        assert.deepEqual(storedScope.selection.extra_accounts,[paymentAccount]);
+        assert.deepEqual(storedScope.result.variants,scoped.variants);
+        const exportedScope=(await api("/export")).object_strategies.find(row=>row.id===savedScope.id);
+        assert.deepEqual(exportedScope.snapshot.account_scope.loan_accounts,[0,1]);
+        assert.equal(cents(exportedScope.snapshot.account_scope.extra_accounts[0].opening),10000n);
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Reload account scope");
+        await click("#object-strategy-history > summary");
+        await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Раздельные счета'))","Account scope history");
+        await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Раздельные счета")).click());
+        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Раздельные счета')","Historical accounts open");
+        assert.equal(await b.evaluate("document.querySelector('input[name=extra_accounts]:checked').value"),paymentAccount);
+        assert.equal(await b.evaluate("document.querySelector('input[name=extra_loans]:checked').value"),paymentLoan);
+        await audit("30-account-scoped-history");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

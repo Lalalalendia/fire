@@ -10,6 +10,7 @@ const object="c841f81f-905c-45a5-aed4-1e4a062f3e07";
 const label="Поступление для проверки восстановления";
 const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
 const groupId="1dc83f99-4442-4c64-bfa7-888f3fea35ef";
+const scopeId="1dc83f99-4442-4c64-bfa7-888f3fea35f0";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
 const portfolioObject="b41865d3-df2a-4803-813d-e8f8a75048cd";
@@ -68,6 +69,13 @@ async function seed(){
         save_id:groupId,save_label:"Несколько договоров"}});
     assert.equal(grouped.data.saved_id,groupId);
     assert.equal(grouped.data.variants.length,7);
+    const secondary=(await call("/accounts",200,{cookie,body:{
+        kind:"cash",label:"Дополнительный счёт восстановления",currency:"RUB"}})).data.id;
+    await call("/plans",200,{cookie,body:{account_id:secondary,due_on:day(1),label:"Расход второго счёта",amount:"-150.00"}});
+    const scoped=await call(strategies,200,{cookie,body:{loan,deposit,account,horizon:day(1),
+        extra_accounts:[secondary],allocation:"1000",reserve:"0",save_id:scopeId,save_label:"Раздельные счета"}});
+    assert.equal(scoped.data.calculation_version,"saved-strategy-v3");
+    assert.equal(scoped.data.variants[0].account_forecasts[1].closing.RUB.amount,"-150.00");
     await seedValuations(cookie,account);
 }
 
@@ -100,13 +108,16 @@ async function verify(){
     const login=async name=>(await call("/login",200,{body:{login:name,password}})).cookie;
     const cookie=await login(owner);
     const accounts=(await call("/accounts",200,{cookie})).data.filter(row=>row.kind==="cash");
-    assert.equal(accounts.length,1);
-    assert.equal(accounts[0].balance,"12345.42");
+    assert.equal(accounts.length,2);
+    const primary=accounts.find(row=>row.label==="Счёт для восстановления");
+    const secondary=accounts.find(row=>row.label==="Дополнительный счёт восстановления");
+    assert.equal(primary.balance,"12345.42");
+    assert.equal(Number(secondary.balance),0);
     const objectPath="/objects/"+object+"/movements";
     const record=(await call(objectPath+"?from="+date+"&through="+date,200,{cookie})).data.rows[0];
     assert.equal(record.label,label);
     assert.equal(record.amount,"12345.67");
-    assert.equal(record.account_id,accounts[0].id);
+    assert.equal(record.account_id,primary.id);
     const saved=(await call("/export",200,{cookie})).data;
     assert.equal(saved.operations.length,6);
     assert.ok(saved.objects.some(item=>item.id===object));
@@ -135,6 +146,15 @@ async function verify(){
     assert.deepEqual(groupRecord.snapshot.object_revisions.extra_loans,[{id:group.selection.extra_loans[0],revision:2}]);
     assert.deepEqual(groupRecord.snapshot.object_revisions.extra_deposits,[{id:group.selection.extra_deposits[0],revision:2}]);
     await call(strategies+"/saved/"+groupId,404,{cookie:otherCookie});
+    const scoped=(await call(strategies+"/saved/"+scopeId,200,{cookie})).data;
+    assert.equal(scoped.result.calculation_version,"saved-strategy-v3");
+    assert.deepEqual(scoped.selection.extra_accounts,[secondary.id]);
+    assert.equal(scoped.result.variants[0].cash.amount,"12195.67");
+    assert.equal(scoped.result.variants[0].account_forecasts[1].closing.RUB.amount,"-150.00");
+    const recordScope=saved.object_strategies.find(row=>row.id===scopeId);
+    assert.deepEqual(recordScope.snapshot.account_scope.loan_accounts,[0]);
+    assert.equal(recordScope.snapshot.accounts[1].id,secondary.id);
+    await call(strategies+"/saved/"+scopeId,404,{cookie:otherCookie});
     const ledgerPath="/portfolios/"+portfolio+"/ledger";
     const portfolioLedger=(await call(ledgerPath,200,{cookie})).data;
     const [reconciled,posted]=portfolioLedger.trades;
@@ -144,10 +164,10 @@ async function verify(){
     assert.equal(posted.cash_change.amount,"-0.25");
     assert.equal(posted.linked.generated,true);
     assert.equal(posted.linked.operation_id,expense);
-    assert.equal(portfolioLedger.cash_bindings[0].cash_account_id,accounts[0].id);
+    assert.equal(portfolioLedger.cash_bindings[0].cash_account_id,primary.id);
     const reversed=saved.portfolio_trade_postings.find(row=>row.operation_id===payout);
     assert.equal(reversed.accounting.cash.amount,"2.50");
-    const payoutCash=saved.entries.filter(row=>row.account_id===accounts[0].id
+    const payoutCash=saved.entries.filter(row=>row.account_id===primary.id
         &&[payout,reversed.reversal_operation_id].includes(row.operation_id));
     assert.deepEqual(payoutCash.map(row=>row.amount).sort(),["-2.50","2.50"]);
     const report=async on=>(await call("/summary?date="+on,200,{cookie})).data;

@@ -38,7 +38,7 @@ fn oracle(input: &SavingsInput) -> SavingsValue {
         value / DIVISOR + i128::from(value % DIVISOR * 2 >= DIVISOR)
     };
     while day < input.through {
-        day += Days::new(1);
+        day = day.succ_opt().unwrap();
         let rate = input
             .rate_changes
             .iter()
@@ -184,14 +184,12 @@ fn published_daily_balance_examples_and_unrounded_month() {
     assert_eq!(value.credited_interest, money(180_328));
     assert_eq!(value.balance, money(11_180_328));
 
-    // 100 cents at 1.825%/365 earns exactly half a cent in a day.
+    // 10000 cents at 1.825%/365 earns exactly half a cent in a day.
     // Ten days produce five cents, not ten individually rounded cents.
-    terms = input(date("2023-01-21"), 10, 100, Decimal::new(1825, 3));
+    terms = input(date("2023-01-21"), 10, 10_000, Decimal::new(1825, 3));
     terms.movements.clear();
     terms.rate_changes.clear();
     terms.day_count = InterestDayCount::Actual365Fixed;
-    // 100 * 1.825% / 365 = 0.005 cents; choose 10000 cents for 0.5.
-    terms.opening = money(10_000);
     assert_eq!(calculate_savings(&terms).unwrap().credited_interest, money(5));
 }
 

@@ -16,8 +16,8 @@ mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
-mod savings;
 mod saved_strategy;
+mod savings;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};

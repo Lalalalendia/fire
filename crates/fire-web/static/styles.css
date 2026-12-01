@@ -112,7 +112,7 @@ button { border: 1px solid transparent; border-radius: var(--radius-control); }
 .details strong { display: block; font-size: var(--font-small); overflow-wrap: anywhere; }
 .table-panel { margin-top: var(--space-3); }
 summary { padding: 13px 16px; font-size: var(--font-small); font-weight: 700; }
-.scroll { overflow: auto; min-width: 0; max-width: 100%; max-height: 350px; }
+.scroll { overflow: auto; max-width: 100%; max-height: 350px; }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: var(--font-small); font-variant-numeric: tabular-nums; }
 td, th { padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: top; }
 th { position: sticky; top: 0; background: var(--table-head); font-size: var(--font-label); }
@@ -139,7 +139,6 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .workspace > * { min-width: 0; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
-.stack > * { min-width: 0; }
 .compact { max-width: 425px; }
 .cabinet-actions { margin-bottom: var(--space-4); }
 #cabinet-status:not(:empty) { margin-bottom: var(--space-3); }
@@ -277,7 +276,7 @@ textarea {
 .calendar-currency h4 { margin: 0; font-size: var(--font-small); }
 .calendar-risk { color: var(--error); font-size: var(--font-label); font-weight: 650; }
 #object-calendar-rows .scroll { max-width: 100%; }
-.capital-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 18px; }
+.capital-card { display: grid; gap: 10px; padding: 18px; }
 .capital-value { display: block; font-size: var(--font-total); font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .capital-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); border-top: 1px solid var(--line); padding-top: 12px; }
 .capital-metrics span, .capital-card small, .muted-copy, .explanation { color: var(--muted); font-size: var(--font-label); }
@@ -353,7 +352,7 @@ textarea {
 .loan-events, .loan-advanced fieldset { margin-top: 6px; }
 .loan-events .event-editor, .loan-advanced .event-editor { margin-bottom: 0; }
 .loan-editor > #object-form { border: 0; background: transparent; padding-top: 0; }
-@media (max-width: 620px) { .loan-metrics { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) { .loan-metrics { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { #object-fields .event-editor { grid-template-columns: 1fr; } }
 .loan-curve { display: block; width: 100%; height: auto; max-height: 210px; }
 .loan-curve-baseline { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }

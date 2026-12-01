@@ -1,7 +1,7 @@
 use chrono::{Days, NaiveDate, Utc};
 use fire_core::{
-    Currency, DatedLoanSchedule, DatedLoanTerms, DepositTerms, LoanTerms, MarginInput, Money, calculate_margin,
-    dated_loan_schedule, loan_schedule, value_deposit,
+    Currency, DatedLoanSchedule, DatedLoanTerms, DepositTerms, LoanTerms, MarginInput, Money,
+    calculate_margin, dated_loan_schedule, loan_schedule, value_deposit,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -64,7 +64,12 @@ pub(super) fn calculate(kind: &str, input: &Value) -> Result<Value, ApiError> {
     let settings = serde_json::from_value::<Settings>(input.clone())
         .map_err(|_| ApiError::Bad("Проверьте параметры финансового объекта.".into()))?;
     match (kind, settings) {
-        ("loan" | "mortgage", Settings::Loan { balance_on, terms, .. }) => {
+        (
+            "loan" | "mortgage",
+            Settings::Loan {
+                balance_on, terms, ..
+            },
+        ) => {
             if !(1..=31).contains(&(terms.first_payment - balance_on).num_days()) {
                 return Err(ApiError::Bad(
                     "Для месячной модели первый платёж должен быть через 1–31 день после даты остатка."
@@ -155,31 +160,48 @@ fn dated_result(
             "Дата исходного остатка должна совпадать с началом начисления.".into(),
         ));
     }
-    let metadata: Vec<ExtraMetadata> =
-        serde_json::from_value(input["terms"].get("prepayments").cloned().unwrap_or(json!([])))
-            .map_err(|_| ApiError::Bad("Проверьте статус досрочного взноса.".into()))?;
+    let metadata: Vec<ExtraMetadata> = serde_json::from_value(
+        input["terms"]
+            .get("prepayments")
+            .cloned()
+            .unwrap_or(json!([])),
+    )
+    .map_err(|_| ApiError::Bad("Проверьте статус досрочного взноса.".into()))?;
     let history_enabled = explicit_origin || metadata.iter().any(|entry| entry.status.is_some());
     let today = Utc::now().date_naive();
     let statuses: Vec<_> = metadata
         .iter()
         .map(|entry| entry.status.unwrap_or_default())
         .collect();
-    if terms.prepayments.iter().zip(&statuses).any(|(event, status)| {
-        *status == ExtraStatus::Recorded && event.date > today
-    }) {
-        return Err(ApiError::Bad("Внесённый платёж не может быть в будущем.".into()));
+    if terms
+        .prepayments
+        .iter()
+        .zip(&statuses)
+        .any(|(event, status)| *status == ExtraStatus::Recorded && event.date > today)
+    {
+        return Err(ApiError::Bad(
+            "Внесённый платёж не может быть в будущем.".into(),
+        ));
     }
     if history_enabled && terms.as_of.is_none() {
         // Use the current date without rewriting the saved contract or exceeding the core horizon.
-        let limit = balance_on.checked_add_days(Days::new(18_300)).unwrap_or(NaiveDate::MAX);
+        let limit = balance_on
+            .checked_add_days(Days::new(18_300))
+            .unwrap_or(NaiveDate::MAX);
         terms.as_of = Some(today.max(balance_on).min(limit));
     }
     let currency = terms.principal.currency;
     let result = schedule(terms.clone())?;
-    let regular: Decimal = result.payments.iter().map(|row| row.payment.payment.amount).sum();
-    let extra: Decimal = result.prepayments.iter().map(|row| {
-        row.allocation.amount.amount - row.allocation.excess.amount
-    }).sum();
+    let regular: Decimal = result
+        .payments
+        .iter()
+        .map(|row| row.payment.payment.amount)
+        .sum();
+    let extra: Decimal = result
+        .prepayments
+        .iter()
+        .map(|row| row.allocation.amount.amount - row.allocation.excess.amount)
+        .sum();
     let history = if history_enabled {
         Some(loan_history(terms, &statuses, &result, today)?)
     } else {
@@ -210,16 +232,26 @@ fn loan_history(
 ) -> Result<Value, ApiError> {
     let currency = terms.principal.currency;
     let money = |amount| Money::new(amount, currency);
-    let mut ordered: Vec<_> = terms.prepayments.iter().zip(statuses).map(|(event,status)| {
-        (event.date, *status)
-    }).collect();
+    let mut ordered: Vec<_> = terms
+        .prepayments
+        .iter()
+        .zip(statuses)
+        .map(|(event, status)| (event.date, *status))
+        .collect();
     ordered.sort_by_key(|(date, _)| *date);
-    let recorded_count = statuses.iter().filter(|&&s| s == ExtraStatus::Recorded).count();
-    let overdue_count = ordered.iter().filter(|(date, status)| {
-        *status == ExtraStatus::Planned && *date < today
-    }).count();
+    let recorded_count = statuses
+        .iter()
+        .filter(|&&s| s == ExtraStatus::Recorded)
+        .count();
+    let overdue_count = ordered
+        .iter()
+        .filter(|(date, status)| *status == ExtraStatus::Planned && *date < today)
+        .count();
     let mut recorded_terms = terms.clone();
-    recorded_terms.prepayments = terms.prepayments.iter().zip(statuses)
+    recorded_terms.prepayments = terms
+        .prepayments
+        .iter()
+        .zip(statuses)
         .filter_map(|(event, status)| (*status == ExtraStatus::Recorded).then_some(*event))
         .collect();
     let recorded = schedule(recorded_terms)?;
@@ -227,14 +259,31 @@ fn loan_history(
     let mut baseline_terms = terms;
     baseline_terms.prepayments.clear();
     let baseline = schedule(baseline_terms)?;
-    let future_interest: Decimal = forecast.payments.iter()
+    let future_interest: Decimal = forecast
+        .payments
+        .iter()
         .filter(|row| row.payment.date > forecast.as_of)
         .map(|row| row.payment.interest.amount)
-        .chain(forecast.prepayments.iter().filter(|row| row.allocation.date > forecast.as_of)
-            .map(|row| row.allocation.paid_interest.amount)).sum();
-    let payoff_on = forecast.payments.iter().map(|row| row.payment.date)
-        .chain(forecast.prepayments.iter().filter(|row| row.allocation.amount.amount > row.allocation.excess.amount)
-            .map(|row| row.allocation.date)).max();
+        .chain(
+            forecast
+                .prepayments
+                .iter()
+                .filter(|row| row.allocation.date > forecast.as_of)
+                .map(|row| row.allocation.paid_interest.amount),
+        )
+        .sum();
+    let payoff_on = forecast
+        .payments
+        .iter()
+        .map(|row| row.payment.date)
+        .chain(
+            forecast
+                .prepayments
+                .iter()
+                .filter(|row| row.allocation.amount.amount > row.allocation.excess.amount)
+                .map(|row| row.allocation.date),
+        )
+        .max();
     Ok(json!({
         "as_of":recorded.as_of,
         "estimated_principal":recorded.outstanding_principal,

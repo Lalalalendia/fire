@@ -252,6 +252,7 @@ $("object-logout").addEventListener("click",async()=>{
 $("new-object").addEventListener("click",()=>{
   createForm.reset();pendingId=null;suggestedName="";
   $("create-status").textContent="";syncCreateName();createDialog.showModal();
+  $("object-kind-scroll").scrollTop=0;
 });
 $("cancel-create").addEventListener("click",()=>createDialog.close());
 handle(createForm,async fields=>{

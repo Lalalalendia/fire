@@ -354,3 +354,10 @@ textarea {
 body { min-height: 100vh; display: flex; flex-direction: column; }
 body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 .build-info { flex: none; margin-top: auto; padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 16px; text-align: right; color: var(--muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Compact object overview: values retain their source and date. */
+.object-card-preview { display: grid; gap: var(--space-3); min-width: 0; }
+.object-card-fact { display: grid; gap: 2px; min-width: 0; }
+.object-card-fact > strong { font-size: var(--font-metric); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.object-card-fact > small { font-size: var(--font-label); }
+.object-card-footer { margin-top: auto; }

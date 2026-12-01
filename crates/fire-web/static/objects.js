@@ -219,13 +219,22 @@ async function loadDetail() {
   renderFields($("object-fields"),current);
   const result=$("object-result");
   renderResult(result,current.result,current);
-  if(current.result?.type==="loan") {
+  const contract=current.result?.type==="loan"||current.result?.type==="deposit";
+  const journal=["income","expense","other","property"].includes(current.kind);
+  if(contract||journal||current.kind==="portfolio") {
     let editor=$("loan-editor");
     if(!editor) {
       editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
-      objectForm.before(editor);editor.append(el("summary","Условия и настройки кредита"),objectForm);
+      const title=contract?(current.result.type==="loan"?"Условия и настройки кредита":"Условия вклада"):"Название и настройки объекта";
+      objectForm.before(editor);editor.append(el("summary",title),objectForm);
     }
-    editor.before(result);editor.open=false;
+    if(contract)editor.before(result);
+    else if(current.kind==="portfolio")editor.before($("object-portfolio"));
+    else {
+      if(current.kind==="property")editor.before($("property-bills"));
+      editor.before($("object-movements"));
+    }
+    editor.open=false;
   }
   showOwnership(current);
   await showMovements(current,people,api,report);

@@ -1,3 +1,4 @@
+mod cash;
 mod links;
 mod summary;
 mod valuations;
@@ -10,6 +11,7 @@ use super::Cabinet;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(cash::routes())
         .route("/api/v1/cabinet/summary", get(summary::report))
         .route(
             "/api/v1/cabinet/objects/{id}/portfolio",

@@ -158,6 +158,7 @@ export function renderFields(container, object) {
     return;
   }
   if(!loan&&!deposit) {
+    if(object.kind==="cash")return;
     container.append(element("p",["income","expense","property","other"].includes(object.kind)
       ?"Добавляйте фактические и плановые поступления и расходы ниже.":"Подключите соответствующий счёт или портфель ниже."));
     return;

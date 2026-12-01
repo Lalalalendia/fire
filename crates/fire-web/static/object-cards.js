@@ -32,7 +32,9 @@ export function renderCardPreview(container,object,portfolioRows=null) {
   const p=object.preview;
   if(!p||object.archived){container.hidden=true;return;}
   container.hidden=false;
-  if(p.portfolio_linked){
+  if(p.cash){
+    fact(container,"Остаток по журналу",formatMoney(p.cash));
+  }else if(p.portfolio_linked){
     const values=portfolioRows?.filter(row=>row.value)??[];
     if(values.length){
       for(const row of values)fact(container,row.partial?"Известная стоимость бумаг · неполная оценка":"Стоимость бумаг по котировкам",
@@ -61,7 +63,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
     const event=p.next_event, overdue=event.date<p.as_of, out=event.direction==="out";
     fact(container,overdue?(out?"Просроченный платёж":"Просроченное поступление"):(out?"Ближайший платёж":"Ближайшее поступление"),
       (out?"−":"+")+formatMoney(event.value),event.date+" · остаток плана");
-  }else if(object.configured||manual.has(object.kind)){
+  }else if(object.kind!=="cash"&&(object.configured||manual.has(object.kind))){
     container.append(el("small","Нет неисполненных планов"));
   }
   if(!container.children.length)container.hidden=true;

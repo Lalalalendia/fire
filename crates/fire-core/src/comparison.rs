@@ -4,11 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::money::check_horizon;
 use crate::{
-    CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestPayment, LoanPayment,
-    LoanTerms, Money, Prepayment, PrepaymentMode, forecast, loan_schedule, value_deposit,
+    BondInput, CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestPayment,
+    LoanPayment, LoanTerms, Money, Prepayment, PrepaymentMode, calculate_bond, forecast,
+    loan_schedule, value_deposit,
 };
 
-pub const CALCULATION_VERSION: &str = "2026-12-01.1";
+pub const CALCULATION_VERSION: &str = "2026-12-01.2";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ComparisonInput {
@@ -24,6 +25,8 @@ pub struct ComparisonInput {
     pub deposit_payment: InterestPayment,
     #[serde(default)]
     pub cash_events: Vec<CashEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bond: Option<BondInput>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +36,7 @@ pub enum Strategy {
     ReduceTerm,
     ReducePayment,
     Deposit,
+    Bond,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,15 +81,43 @@ pub fn compare(input: &ComparisonInput) -> Result<Comparison, CalculationError> 
         }
     }
 
-    let variants = [
+    let mut variants = [
         Strategy::Baseline,
         Strategy::ReduceTerm,
         Strategy::ReducePayment,
         Strategy::Deposit,
     ]
     .into_iter()
-    .map(|strategy| variant(input, strategy))
-    .collect::<Result<_, _>>()?;
+    .map(|strategy| variant(input, strategy, &[]))
+    .collect::<Result<Vec<_>, _>>()?;
+
+    if let Some(bond) = &input.bond {
+        let valuation = calculate_bond(bond)?;
+        if valuation.purchase_cost.currency != currency {
+            return Err(CalculationError::CurrencyMismatch);
+        }
+        if valuation.purchase_cost.amount != allocation {
+            return Err(CalculationError::InvalidAmount(
+                "сумма сравнения должна равняться стоимости облигаций с НКД и комиссией",
+            ));
+        }
+        if bond.settlement != input.start
+            || valuation
+                .cash_events
+                .iter()
+                .any(|event| event.date > input.horizon)
+        {
+            return Err(CalculationError::InvalidDate(
+                "горизонт должен включать покупку и погашение облигаций",
+            ));
+        }
+        if valuation.redemption_total.amount != bond.nominal.amount * Decimal::from(bond.quantity) {
+            return Err(CalculationError::InvalidAmount(
+                "график облигации должен включать полное погашение номинала",
+            ));
+        }
+        variants.push(variant(input, Strategy::Bond, &valuation.cash_events)?);
+    }
 
     Ok(Comparison {
         calculation_version: CALCULATION_VERSION.into(),
@@ -93,7 +125,11 @@ pub fn compare(input: &ComparisonInput) -> Result<Comparison, CalculationError> 
     })
 }
 
-fn variant(input: &ComparisonInput, strategy: Strategy) -> Result<Variant, CalculationError> {
+fn variant(
+    input: &ComparisonInput,
+    strategy: Strategy,
+    specific_events: &[CashEvent],
+) -> Result<Variant, CalculationError> {
     let currency = input.opening.currency;
     let prepayment = match strategy {
         Strategy::ReduceTerm => Some(PrepaymentMode::ReduceTerm),
@@ -112,6 +148,7 @@ fn variant(input: &ComparisonInput, strategy: Strategy) -> Result<Variant, Calcu
     let mut deposit_interest = Decimal::ZERO;
     let mut locked_assets = Decimal::ZERO;
     let mut events = input.cash_events.clone();
+    events.extend_from_slice(specific_events);
     if prepayment.is_some() {
         debt -= input.allocation.amount;
         events.push(CashEvent {

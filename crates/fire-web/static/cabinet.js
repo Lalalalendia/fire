@@ -11,6 +11,10 @@ const valuationForm = document.querySelector("#valuation-form");
 const rateForm = document.querySelector("#rate-form");
 const exchangeForm = document.querySelector("#exchange-form");
 let pendingExchange;
+const goalForm = document.querySelector("#goal-form");
+const importForm = document.querySelector("#import-form");
+const applyImport = document.querySelector("#apply-import");
+let previewed;
 let pendingOperation;
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
@@ -65,8 +69,8 @@ function choices(select, accounts) {
 
 async function refresh() {
   try {
-    const [accounts, operations, comparisons, plans] = await Promise.all([
-      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"),
+    const [accounts, operations, comparisons, plans, goals, portfolios, reminders] = await Promise.all([
+      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"), api("/portfolios"), api("/reminders"),
     ]);
     access.hidden = true;
     workspace.hidden = false;
@@ -80,10 +84,21 @@ async function refresh() {
     choices(exchangeForm.elements.pay_from, cashAccounts);
     choices(exchangeForm.elements.receive_to, cashAccounts);
     renderPlans(plans, operations);
+    followUps(plans);
+    showReminders(reminders);
+    document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
+      goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
+    ])));
     await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
       o.happened_on, o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
     ])));
+    document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
+      const link=document.createElement("a");
+      link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
+      link.textContent="Открыть портфель";
+      return row([portfolio.label,portfolio.updated_at.slice(0,10),link]);
+    }));
     document.querySelector("#comparison-rows").replaceChildren(...comparisons.map(c => {
       const link = document.createElement("a");
       link.textContent = "Открыть сравнение";
@@ -96,6 +111,7 @@ async function refresh() {
     access.hidden = false;
     pendingOperation = undefined;
     pendingExchange = undefined;
+    clearImport();
     hideCode();
   }
 }
@@ -284,6 +300,75 @@ handleSubmit(exchangeForm, async fields => {
   await refresh();
   report("Обмен записан.");
 });
+function showReminders(reminders) {
+  document.querySelector("#reminders").replaceChildren(...reminders.map(item=>{
+    const row=document.createElement("li");
+    const label=document.createElement("span");
+    label.textContent=(item.kind==="overdue"?"Просрочено: ":"К оплате: ")
+      +item.label+" · "+item.due_on+" · "+item.remaining+" "+item.currency;
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="secondary";
+    button.textContent="Прочитано";
+    button.addEventListener("click",async()=>{
+      button.disabled=true;
+      try {
+        await api("/reminders/"+encodeURIComponent(item.id)+"/"+item.kind,{});
+        row.remove();
+      } catch(error) {report(error.message,true);button.disabled=false;}
+    });
+    row.append(label,button);
+    return row;
+  }));
+}
+
+function followUps(plans) {
+  const max = date.format(Date.now()+7*86400000);
+  const transfers = plans.filter(plan=>plan.amount.startsWith("-") && Number(plan.remaining)>0 && plan.due_on<=max);
+  const text = transfers.length
+    ? "Ближайшие и просроченные платежи — " + transfers.length + "."
+    : "Платежи на ближайшие семь дней не запланированы.";
+  document.querySelector("#agenda-status").textContent=text;
+}
+
+handleSubmit(goalForm, async fields=>{
+  await api("/goals",{...fields,target:normalizedAmount(fields.target)});
+  goalForm.elements.label.value="";
+  goalForm.elements.target.value="";
+  await refresh();
+  report("Цель добавлена.");
+});
+
+function clearImport() {
+  previewed=undefined;
+  applyImport.hidden=true;
+  document.querySelector("#import-rows").replaceChildren();
+}
+importForm.addEventListener("input",clearImport);
+document.querySelector("#import-file").addEventListener("change", async event=>{
+  const file=event.target.files[0];
+  if (!file) return;
+  if (file.size>48*1024) {report("Файл CSV должен быть меньше 48 КиБ.",true);return;}
+  importForm.elements.csv.value=await file.text();
+  clearImport();
+});
+handleSubmit(importForm, async fields=>{
+  const result=await api("/import",{...fields,commit:false});
+  previewed=fields;
+  document.querySelector("#import-rows").replaceChildren(...result.operations.map(o=>row([o.date,o.label,o.from,o.to,o.amount])));
+  applyImport.hidden=false;
+});
+applyImport.addEventListener("click",async()=>{
+  if (!previewed) return;
+  applyImport.disabled=true;
+  try {
+    const result=await api("/import",{...previewed,commit:true});
+    clearImport();
+    await refresh();
+    report("Обработано операций — "+result.count+".");
+  } catch(error) {report(error.message,true);}
+  finally {applyImport.disabled=false;}
+});
 const today = date.format(new Date());
 operation.elements.happened_on.value = today;
 planForm.elements.due_on.value = today;
@@ -291,6 +376,8 @@ calendarForm.elements.as_of.value = today;
 valuationForm.elements.date.value = today;
 rateForm.elements.starts_on.value = today;
 rateForm.elements.ends_on.value = today;
+goalForm.elements.starts_on.value = today;
+goalForm.elements.ends_on.value = date.format(Date.now()+30*86400000);
 exchangeForm.elements.happened_on.value = today;
 calendarForm.elements.through.value = date.format(Date.now() + 90 * 86400000);
 refresh().catch(error => report(error.message, true));

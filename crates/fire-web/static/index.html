@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
+      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a> <a href="/tools">Расчёты</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
     </div>
   </header>
   <main id="comparison" class="page">
@@ -57,6 +57,10 @@
           <div id="events"></div>
           <button type="button" id="add-event" class="secondary">Добавить событие</button>
         </fieldset>
+        <div id="bond-comparison" hidden>
+          <p>В сравнении участвуют облигации из калькулятора. Сумма стратегии равна их полной стоимости.</p>
+          <button type="button" id="remove-bond" class="secondary">Убрать облигации</button>
+        </div>
         <div class="submit"><button type="submit" class="primary">Сравнить варианты</button></div>
       </form>
       <section class="results" aria-labelledby="results-heading">
@@ -82,6 +86,15 @@
           <details class="panel table-panel">
             <summary>График кредита</summary>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Платёж</th><th>Основной долг</th><th>Проценты</th><th>Остаток долга</th></tr></thead><tbody id="loan-rows"></tbody></table></div>
+          </details>
+          <details class="panel table-panel">
+            <summary>Подбор суммы</summary>
+            <form method="post" id="allocation-form" class="parameters grid">
+              <label class="span">Суммы для сравнения, через точку с запятой<input name="amounts" value="10000; 25000; 50000" required></label>
+              <button type="submit" class="secondary span">Сравнить суммы кредита и вклада</button>
+              <p id="allocation-status" role="status" class="span"></p>
+            </form>
+            <div class="scroll"><table><thead><tr><th>Стратегия</th><th>Сумма</th><th>Капитал</th><th>Дефицит</th><th>Ниже резерва</th></tr></thead><tbody id="allocation-rows"></tbody></table></div>
           </details>
           <details class="panel table-panel">
             <summary>Условия расчёта</summary>

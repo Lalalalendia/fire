@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 
 mod cabinet;
+mod tools;
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, Json, rejection::JsonRejection};
+use axum::extract::{DefaultBodyLimit, Json, RawQuery, rejection::JsonRejection};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -22,7 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 cabinet::Cabinet::connect(&database_url, &origin).await?,
             ))
         }
-        Err(std::env::VarError::NotPresent) => app(),
+        Err(std::env::VarError::NotPresent) => app().route("/ready", get(|| async { "ok" })),
         Err(error) => return Err(error.into()),
     };
     axum::serve(
@@ -36,11 +37,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn app() -> Router {
     Router::new()
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../static/index.html")) }),
-        )
+        .route("/", get(guest_page))
         .route("/health", get(|| async { "ok" }))
+        .route(
+            "/robots.txt",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    "User-agent: *\nDisallow: /cabinet\nDisallow: /api/\nDisallow: /*?saved=\n",
+                )
+            }),
+        )
         .route(
             "/styles.css",
             get(|| async {
@@ -60,6 +67,7 @@ fn app() -> Router {
             }),
         )
         .route("/api/v1/compare", post(comparison))
+        .merge(tools::routes())
 }
 
 async fn comparison(input: Result<Json<ComparisonInput>, JsonRejection>) -> Response {
@@ -100,5 +108,18 @@ async fn safety_headers(mut response: Response) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("same-origin"),
     );
+    response
+}
+
+async fn guest_page(RawQuery(query): RawQuery) -> Response {
+    let mut response = Html(include_str!("../static/index.html")).into_response();
+    if query.is_some_and(|query| {
+        url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "saved")
+    }) {
+        response.headers_mut().insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
     response
 }

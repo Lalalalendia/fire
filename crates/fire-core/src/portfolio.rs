@@ -1,0 +1,185 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::money::round_money;
+use crate::{CalculationError, Currency, Money};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TradeKind {
+    Buy,
+    Sell,
+    Income,
+    Expense,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Trade {
+    pub date: NaiveDate,
+    pub account: String,
+    pub instrument: String,
+    pub kind: TradeKind,
+    pub quantity: Decimal,
+    pub price: Money,
+    pub fee: Money,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Mark {
+    pub instrument: String,
+    pub date: NaiveDate,
+    pub price: Money,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PortfolioInput {
+    pub as_of: NaiveDate,
+    pub trades: Vec<Trade>,
+    #[serde(default)]
+    pub marks: Vec<Mark>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PositionValue {
+    pub account: String,
+    pub instrument: String,
+    pub quantity: Decimal,
+    pub cost: Money,
+    pub net_realized: Money,
+    pub mark_date: Option<NaiveDate>,
+    pub market_value: Option<Money>,
+    pub unrealized: Option<Money>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PortfolioValue {
+    pub positions: Vec<PositionValue>,
+    pub realized_by_currency: BTreeMap<Currency, Money>,
+    pub valued_market_by_currency: BTreeMap<Currency, Money>,
+    pub missing_marks: usize,
+}
+
+#[derive(Default)]
+struct Position {
+    quantity: Decimal,
+    basis: Decimal,
+    realized: Decimal,
+}
+
+pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, CalculationError> {
+    if input.trades.len() > 3_000 || input.marks.len() > 3_000 {
+        return Err(CalculationError::TooManyEvents);
+    }
+    let mut trades = input
+        .trades
+        .iter()
+        .filter(|trade| trade.date <= input.as_of)
+        .collect::<Vec<_>>();
+    trades.sort_by_key(|trade| trade.date);
+    let mut positions = BTreeMap::<_, Position>::new();
+    for trade in trades {
+        name(&trade.account)?;
+        name(&trade.instrument)?;
+        let c = trade.price.currency;
+        let price = trade.price.checked(c, "цена или денежный поток")?;
+        let fee = trade.fee.checked(c, "комиссия")?;
+        let quantity = trade.quantity;
+        if quantity.is_sign_negative()
+            || quantity > Decimal::from(1_000_000u32)
+            || quantity.normalize().scale() > 6
+        {
+            return Err(CalculationError::InvalidTerms("количество бумаг"));
+        }
+        let position = positions
+            .entry((trade.account.as_str(), trade.instrument.as_str(), c))
+            .or_default();
+        match trade.kind {
+            TradeKind::Buy if quantity > Decimal::ZERO => {
+                position.quantity += quantity;
+                position.basis += round_money(quantity * price) + fee;
+            }
+            TradeKind::Sell if quantity > Decimal::ZERO && quantity <= position.quantity => {
+                let sold_basis = if quantity == position.quantity {
+                    position.basis
+                } else {
+                    round_money(position.basis * (quantity / position.quantity))
+                };
+                position.basis -= sold_basis;
+                position.quantity -= quantity;
+                position.realized += round_money(quantity * price) - fee - sold_basis;
+            }
+            TradeKind::Income if quantity.is_zero() => position.realized += price - fee,
+            TradeKind::Expense if quantity.is_zero() => position.realized -= price + fee,
+            _ => {
+                return Err(CalculationError::InvalidTerms(
+                    "операция портфеля или доступная позиция",
+                ));
+            }
+        }
+    }
+    let mut marks = BTreeMap::new();
+    for mark in input.marks.iter().filter(|mark| mark.date <= input.as_of) {
+        name(&mark.instrument)?;
+        let c = mark.price.currency;
+        mark.price.checked(c, "рыночная оценка")?;
+        let key = (mark.instrument.as_str(), c);
+        if marks
+            .get(&key)
+            .is_none_or(|previous: &&Mark| mark.date >= previous.date)
+        {
+            marks.insert(key, mark);
+        }
+    }
+
+    let mut values = Vec::new();
+    let mut realized = BTreeMap::<Currency, Decimal>::new();
+    let mut market = BTreeMap::<Currency, Decimal>::new();
+    let mut missing_marks = 0;
+    for ((account, instrument, c), position) in positions {
+        let mark = marks.get(&(instrument, c));
+        let market_value = if position.quantity.is_zero() {
+            Some(Decimal::ZERO)
+        } else {
+            mark.map(|mark| round_money(mark.price.amount * position.quantity))
+        };
+        *realized.entry(c).or_default() += position.realized;
+        if let Some(amount) = market_value {
+            *market.entry(c).or_default() += amount;
+        } else {
+            missing_marks += 1;
+        }
+        values.push(PositionValue {
+            account: account.into(),
+            instrument: instrument.into(),
+            quantity: position.quantity,
+            cost: Money::new(position.basis, c),
+            net_realized: Money::new(position.realized, c),
+            mark_date: mark.map(|mark| mark.date),
+            market_value: market_value.map(|amount| Money::new(amount, c)),
+            unrealized: market_value.map(|amount| Money::new(amount - position.basis, c)),
+        });
+    }
+    Ok(PortfolioValue {
+        positions: values,
+        realized_by_currency: money(realized),
+        valued_market_by_currency: money(market),
+        missing_marks,
+    })
+}
+
+fn name(label: &str) -> Result<(), CalculationError> {
+    if label.trim().is_empty() || label.chars().count() > 80 {
+        return Err(CalculationError::InvalidTerms("название счёта или бумаги"));
+    }
+    Ok(())
+}
+
+fn money(amounts: BTreeMap<Currency, Decimal>) -> BTreeMap<Currency, Money> {
+    amounts
+        .into_iter()
+        .map(|(currency, amount)| (currency, Money::new(amount, currency)))
+        .collect()
+}

@@ -54,6 +54,15 @@ assert.equal(Number(forecast.closing.RUB.amount), 400);
 const accounts = (await call("/accounts", 200, {cookie:c})).result;
 assert.equal(accounts.find(a => a.id === cash).balance, "470.00");
 assert.equal((await call("/accounts", 200, {cookie:other.cookie})).result.length, 0);
+const notices=(await call("/reminders",200,{cookie:c})).result;
+assert.equal(notices[0].id,planId);
+assert.equal(notices[0].remaining,"70.00");
+const noticePath="/reminders/"+planId+"/upcoming";
+await call(noticePath,404,{cookie:other.cookie,body:{}});
+await call(noticePath,200,{cookie:c,body:{}});
+await call(noticePath,200,{cookie:c,body:{}});
+assert.deepEqual((await call("/reminders",200,{cookie:c})).result,[]);
+
 
 const money = amount => ({amount:String(amount), currency:"RUB"});
 const inputs = {start:"2026-12-01", horizon:"2027-01-31", opening:money(100000), reserve:money(1000),
@@ -103,6 +112,35 @@ if (process.env.FIRE_TEST_CBR_DATE) {
     console.log("Historical CBR XML fetched and cross-valuation verified.");
 }
 
+await add("income","Доход от работы");
+await call("/goals", 200, {cookie:c, body:{label:"Заработок",currency:"RUB",starts_on:date,ends_on:date,target:"1000"}});
+const bankImport={source:"test account export", currency:"RUB",
+    csv:"id;date;label;from;to;amount\nrow1;"+date+";Работа;Доход от работы;Денежный счёт;130,50"};
+const preview=await call("/import",200,{cookie:c,body:{...bankImport,commit:false}});
+assert.equal(preview.result.count,1);
+assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),0);
+await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
+await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
+await call("/import",409,{cookie:c,body:{...bankImport,csv:bankImport.csv.replace("130,50","131,50"),commit:true}});
+assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),130.50);
+assert.deepEqual((await call("/goals",200,{cookie:other.cookie})).result,[]);
+const portfolioInput={as_of:date,
+    trades:[{date,account:"Test broker",instrument:"TEST",kind:"buy",quantity:"2",price:money(80),fee:money(10)}],
+    marks:[{date,instrument:"TEST",price:money(90)}]};
+const portfolio={label:"Тестовый портфель", id:randomUUID(), input:portfolioInput};
+await call("/portfolios",200,{cookie:c,body:portfolio});
+await call("/portfolios",200,{cookie:c,body:portfolio});
+const portfolioPath="/portfolios/"+portfolio.id;
+const savedPortfolio=(await call(portfolioPath,200,{cookie:c})).result;
+assert.equal(Number(savedPortfolio.result.positions[0].unrealized.amount),10);
+await call(portfolioPath,404,{cookie:other.cookie});
+const updatedPortfolio={...portfolio,label:"Обновлённый портфель",revision:1};
+await call("/portfolios",200,{cookie:c,body:updatedPortfolio});
+await call("/portfolios",200,{cookie:c,body:updatedPortfolio});
+await call("/portfolios",409,{cookie:c,body:{...updatedPortfolio,label:"Устаревшая форма"}});
+assert.equal((await call(portfolioPath,200,{cookie:c})).result.revision,2);
+assert.equal((await call("/export",200,{cookie:c})).result.portfolios.length,1);
+assert.equal((await call("/portfolios",200,{cookie:other.cookie})).result.length,0);
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);

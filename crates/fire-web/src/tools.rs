@@ -1,0 +1,109 @@
+use axum::Router;
+use axum::extract::{Json, RawQuery, rejection::JsonRejection};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use fire_core::{
+    AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, MarginInput,
+    PortfolioInput, calculate_bond, calculate_credit_chain, calculate_margin, calculate_portfolio,
+    cash_ladder, search_allocations,
+};
+use serde::Serialize;
+use serde_json::json;
+
+pub(crate) fn routes() -> Router {
+    Router::new()
+        .route("/tools", get(tools_page))
+        .route(
+            "/tools.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/tools.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/tools/credit-chain",
+            post(
+                |input: Result<Json<CreditChainInput>, JsonRejection>| async move {
+                    calculation(input, |input| calculate_credit_chain(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond",
+            post(|input: Result<Json<BondInput>, JsonRejection>| async move {
+                calculation(input, |input| calculate_bond(&input))
+            }),
+        )
+        .route(
+            "/api/v1/tools/margin",
+            post(
+                |input: Result<Json<MarginInput>, JsonRejection>| async move {
+                    calculation(input, |input| calculate_margin(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/allocations",
+            post(
+                |input: Result<Json<AllocationSearch>, JsonRejection>| async move {
+                    calculation(input, |input| search_allocations(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/ladder",
+            post(
+                |input: Result<Json<CashLadder>, JsonRejection>| async move {
+                    calculation(input, |input| cash_ladder(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/portfolio",
+            post(
+                |input: Result<Json<PortfolioInput>, JsonRejection>| async move {
+                    calculation(input, |input| calculate_portfolio(&input))
+                },
+            ),
+        )
+}
+
+fn calculation<Input, Output: Serialize>(
+    input: Result<Json<Input>, JsonRejection>,
+    calculate: impl FnOnce(Input) -> Result<Output, CalculationError>,
+) -> Response {
+    let input = match input {
+        Ok(Json(input)) => input,
+        Err(error) => {
+            return (
+                error.status(),
+                Json(json!({"error":"Проверьте даты, числа и валюты."})),
+            )
+                .into_response();
+        }
+    };
+    match calculate(input) {
+        Ok(result) => Json(result).into_response(),
+        Err(error) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+async fn tools_page(RawQuery(query): RawQuery) -> Response {
+    let mut response = Html(include_str!("../static/tools.html")).into_response();
+    if query.is_some_and(|query| {
+        url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "portfolio")
+    }) {
+        response.headers_mut().insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
+    response
+}

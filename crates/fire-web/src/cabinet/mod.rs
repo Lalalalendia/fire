@@ -2,6 +2,8 @@ mod auth;
 mod fx;
 mod ledger;
 mod plan;
+mod planning;
+mod portfolio;
 
 use std::sync::Arc;
 
@@ -69,6 +71,9 @@ impl Cabinet {
                 .build()?,
         };
         auth::prepare(&cabinet).await?;
+        if std::env::var("FIRE_REFRESH_CBR").as_deref() == Ok("1") {
+            tokio::spawn(fx::sync_daily(cabinet.clone()));
+        }
         Ok(cabinet)
     }
 
@@ -84,6 +89,7 @@ impl Cabinet {
 
 pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
+        .route("/ready", get(readiness))
         .route(
             "/cabinet",
             get(|| async { axum::response::Html(include_str!("../../static/cabinet.html")) }),
@@ -120,11 +126,26 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
         .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
         .route("/api/v1/cabinet/calendar", get(plan::calendar))
+        .route("/api/v1/cabinet/reminders", get(plan::reminders))
+        .route(
+            "/api/v1/cabinet/reminders/{id}/{kind}",
+            post(plan::read_reminder),
+        )
         .route("/api/v1/cabinet/fx", get(fx::valuation))
         .route("/api/v1/cabinet/fx/manual", post(fx::save))
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
         .route("/api/v1/cabinet/fx/cbr", post(fx::fetch_cbr))
         .route("/api/v1/cabinet/fx/exchange", post(fx::exchange))
+        .route(
+            "/api/v1/cabinet/goals",
+            get(planning::goals).post(planning::add_goal),
+        )
+        .route("/api/v1/cabinet/import", post(planning::import_csv))
+        .route(
+            "/api/v1/cabinet/portfolios",
+            get(portfolio::list).post(portfolio::save),
+        )
+        .route("/api/v1/cabinet/portfolios/{id}", get(portfolio::load))
         .route("/api/v1/cabinet/export", get(export))
         .with_state(cabinet)
 }
@@ -260,7 +281,10 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
             'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
             'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
-            'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1)
+            'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
+            'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
+            'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
+            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;
@@ -272,4 +296,16 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
         Json(content),
     )
         .into_response())
+}
+
+async fn readiness(State(cabinet): State<Cabinet>) -> StatusCode {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        sqlx::query("SELECT 1").execute(&cabinet.pool),
+    )
+    .await
+    {
+        Ok(Ok(_)) => StatusCode::OK,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
 }

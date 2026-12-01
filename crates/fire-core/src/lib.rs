@@ -1,13 +1,35 @@
 #![forbid(unsafe_code)]
 
+mod bond;
 mod cashflow;
 mod comparison;
+mod credit_chain;
 mod deposit;
 mod loan;
+mod margin;
 mod money;
+mod portfolio;
 
+pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
+pub use credit_chain::{
+    CardBill, CardMinimum, ChainBalance, CreditChain, CreditChainInput, Installment,
+    calculate_credit_chain,
+};
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use money::{CalculationError, Currency, Money};
+
+pub use margin::{
+    Charge, Collateral, DebtAt, MarginDay, MarginInput, MarginResult, MarginTariff, Tier,
+    calculate_margin,
+};
+pub use portfolio::{
+    Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeKind, calculate_portfolio,
+};
+
+mod strategy;
+pub use strategy::{
+    AllocationSearch, Candidate, CashLadder, Ladder, cash_ladder, search_allocations,
+};

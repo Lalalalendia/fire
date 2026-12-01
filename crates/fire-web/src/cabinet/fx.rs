@@ -152,6 +152,52 @@ pub(super) async fn fetch_cbr(
             "Исторический курс загружается на прошедшую дату или сегодня.".into(),
         ));
     }
+    let (date, currencies) = store_cbr(&cabinet, input.date).await?;
+    Ok(Json(
+        json!({"source": "cbr", "effective_on": date, "currencies": currencies}),
+    ))
+}
+
+pub(super) async fn sync_daily(cabinet: Cabinet) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+    while let Some(day) = next_missing_day(&cabinet, &mut interval).await {
+        match store_cbr(&cabinet, day).await {
+            Ok((actual, count)) => {
+                eprintln!("FIRE rates: loaded {count} currency rates effective {actual}");
+                // The official source may return the preceding rate on a non-publication day.
+                // Recheck it on the next interval so a publication later today is picked up.
+            }
+            Err(_) => eprintln!("FIRE rates: official daily update failed for {day}"),
+        }
+    }
+}
+
+async fn next_missing_day(
+    cabinet: &Cabinet,
+    interval: &mut tokio::time::Interval,
+) -> Option<NaiveDate> {
+    loop {
+        interval.tick().await;
+        let today = (Utc::now() + chrono::Duration::hours(3)).date_naive();
+        match sqlx::query_scalar::<_, i64>(
+            "SELECT count(DISTINCT currency) FROM cbr_exchange_rates WHERE effective_on=$1",
+        )
+        .bind(today)
+        .fetch_one(&cabinet.pool)
+        .await
+        {
+            Ok(4..) => (),
+            Ok(_) => return Some(today),
+            Err(sqlx::Error::PoolClosed) => return None,
+            Err(_) => eprintln!("FIRE rates: could not check the currency reference"),
+        }
+    }
+}
+
+async fn store_cbr(
+    cabinet: &Cabinet,
+    requested: NaiveDate,
+) -> Result<(NaiveDate, usize), ApiError> {
     let _permit = cabinet
         .source_slots
         .try_acquire()
@@ -159,7 +205,7 @@ pub(super) async fn fetch_cbr(
     let mut response = cabinet
         .http
         .get("https://www.cbr.ru/scripts/XML_daily.asp")
-        .query(&[("date_req", input.date.format("%d/%m/%Y").to_string())])
+        .query(&[("date_req", requested.format("%d/%m/%Y").to_string())])
         .send()
         .await
         .map_err(|_| ApiError::Source)?
@@ -173,7 +219,7 @@ pub(super) async fn fetch_cbr(
         body.extend_from_slice(&chunk);
     }
     let (date, rates) = parse(&body)?;
-    if date > input.date {
+    if date > requested {
         return Err(ApiError::Source);
     }
     let mut tx = cabinet.pool.begin().await?;
@@ -182,9 +228,7 @@ pub(super) async fn fetch_cbr(
             .bind(date).bind(code(rate.currency)).bind(rate.nominal).bind(rate.value).execute(&mut *tx).await?;
     }
     tx.commit().await?;
-    Ok(Json(
-        json!({"source": "cbr", "effective_on": date, "currencies": rates.len()}),
-    ))
+    Ok((date, rates.len()))
 }
 
 pub(super) async fn valuation(

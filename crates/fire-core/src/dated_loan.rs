@@ -3,15 +3,19 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::loan::annuity;
-use crate::money::{check_amount, check_horizon, check_rate, round_money};
+use crate::loan_rates::LoanRateHistory;
+use crate::money::{check_amount, check_horizon, round_money};
 use crate::{
-    CalculationError, InterestDayCount, LoanKind, LoanPayment, LoanPaymentCalendar, Money,
+    CalculationError, InterestDayCount, LoanKind, LoanPayment, LoanPaymentCalendar, LoanRateChange,
+    Money,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DatedLoanTerms {
     pub principal: Money,
     pub annual_percent: Decimal,
+    #[serde(default)]
+    pub rate_changes: Vec<LoanRateChange>,
     pub issued_on: NaiveDate,
     pub first_payment: NaiveDate,
     /// Explicit monthly day after the first scheduled payment.
@@ -32,6 +36,7 @@ pub struct DatedLoanPayment {
     pub scheduled_on: NaiveDate,
     pub accrual_start: NaiveDate,
     pub accrual_through: NaiveDate,
+    pub annual_percent_at_cutoff: Decimal,
     pub opening_principal: Money,
 }
 
@@ -45,14 +50,14 @@ pub struct DatedLoanSchedule {
     pub accrued_interest: Money,
 }
 
-/// Projects a fixed-rate schedule with interest on the selected accrual dates.
-/// The equal payment is determined by discounting each scheduled period.
-/// Period interest is posted to cents and the final installment clears the debt.
+/// Projects a schedule with interest on the selected accrual dates. A change
+/// in APR reprices the annuity from its first affected installment using the
+/// actual mixed-rate period and the latest APR for the remaining projections.
 pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, CalculationError> {
     let currency = terms.principal.currency;
     let money = |amount| Money::new(amount, currency);
     let principal = terms.principal.checked(currency, "сумма кредита")?;
-    check_rate(terms.annual_percent, 200, "ставка кредита")?;
+    let rates = LoanRateHistory::new(terms.annual_percent, terms.rate_changes, terms.issued_on)?;
     let as_of = terms.as_of.unwrap_or(terms.issued_on);
     check_horizon(terms.issued_on, as_of)?;
 
@@ -62,13 +67,14 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
         terms.payment_day,
         terms.months,
     )?;
-    let periods = std::iter::once(terms.issued_on)
+    let periods: Vec<_> = std::iter::once(terms.issued_on)
         .chain(dates.iter().map(|date| date.accrual_through))
-        .zip(dates.iter().copied());
-    let scheduled = match terms.kind {
+        .zip(dates.iter().copied())
+        .collect();
+    let mut scheduled = match terms.kind {
         LoanKind::Annuity => annuity(
             principal,
-            periods.clone().map(|(from, dates)| {
+            periods.iter().map(|&(from, dates)| {
                 terms
                     .day_count
                     .period_rate(terms.annual_percent, from, dates.accrual_through)
@@ -85,16 +91,25 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
     let mut accrual_balance = principal;
     let mut last_accrual_date = terms.issued_on;
     let mut payments = Vec::new();
-    for (index, (from, dates_for_row)) in periods.enumerate() {
+    for (index, &(from, dates_for_row)) in periods.iter().enumerate() {
         if remaining.is_zero() {
             break;
         }
-        let interest = terms.day_count.interest(
-            remaining,
-            terms.annual_percent,
-            from,
-            dates_for_row.accrual_through,
-        );
+        let period = rates.period(terms.day_count, from, dates_for_row.accrual_through);
+        if terms.kind == LoanKind::Annuity && period.changed && index + 1 < periods.len() {
+            let projected = periods[index + 1..].iter().map(|&(from, dates)| {
+                terms.day_count.period_rate(
+                    period.annual_percent_at_cutoff,
+                    from,
+                    dates.accrual_through,
+                )
+            });
+            scheduled = annuity(
+                remaining,
+                std::iter::once(period.factor.period_rate()).chain(projected),
+            );
+        }
+        let interest = period.factor.interest(remaining);
         let principal_due = if index + 1 == dates.len() {
             remaining
         } else {
@@ -117,6 +132,7 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
             scheduled_on: dates_for_row.scheduled,
             accrual_start: from,
             accrual_through: dates_for_row.accrual_through,
+            annual_percent_at_cutoff: period.annual_percent_at_cutoff,
             opening_principal,
             payment: LoanPayment {
                 date: dates_for_row.debit,
@@ -136,14 +152,12 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
             booked_interest += interest;
         }
     }
-    let since_last_accrual = terms.day_count.interest(
-        accrual_balance,
-        terms.annual_percent,
-        last_accrual_date,
-        as_of,
-    );
+    let since_last_accrual = rates
+        .period(terms.day_count, last_accrual_date, as_of)
+        .factor
+        .interest(accrual_balance);
     Ok(DatedLoanSchedule {
-        calculation_version: "dated-loan-v2",
+        calculation_version: "dated-loan-v3",
         payments,
         total_interest: money(total_interest),
         as_of,

@@ -108,4 +108,22 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
         }
     }
 }
-console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export and routes passed.");
+// The same navigation is server-rendered, without a late authentication
+// request changing the order, labels or positions of its links.
+let canonicalHeader;
+for(const [path,active] of [["/cabinet","/cabinet"],["/cabinet/objects/"+loan,"/cabinet"],
+    ["/cabinet/ledger","/cabinet/ledger"],["/","/"],["/tools","/tools"]]){
+    const response=await fetch(origin+path);
+    assert.equal(response.status,200,path);
+    const html=await response.text();
+    const header=html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header,path);
+    assert.ok(header.includes('href="'+active+'" aria-current="page"'),path);
+    assert.equal((header.match(/aria-current="page"/g)||[]).length,1,path);
+    assert.deepEqual([...header.matchAll(/<a href="([^"]+)"/g)].map(m=>m[1]),
+        ["/cabinet","/cabinet/ledger","/","/tools"],path);
+    const normalized=header.replace(' aria-current="page"',"");
+    canonicalHeader??=normalized;
+    assert.equal(normalized,canonicalHeader,path);
+}
+console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export, routes and shared navigation passed.");

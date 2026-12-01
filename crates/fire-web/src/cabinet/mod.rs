@@ -93,10 +93,6 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
         .route("/ready", get(readiness))
         .route(
-            "/cabinet/ledger",
-            get(|| async { axum::response::Html(include_str!("../../static/cabinet.html")) }),
-        )
-        .route(
             "/cabinet.js",
             get(|| async {
                 (

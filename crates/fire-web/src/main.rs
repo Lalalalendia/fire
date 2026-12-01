@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 
 mod cabinet;
+mod navigation;
 mod tools;
 
-use axum::Router;
 use axum::extract::{DefaultBodyLimit, Json, RawQuery, rejection::JsonRejection};
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use fire_core::{ComparisonInput, compare};
 use serde_json::json;
 
@@ -19,11 +20,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = match std::env::var("FIRE_DATABASE_URL") {
         Ok(database_url) => {
             let origin = std::env::var("FIRE_PUBLIC_ORIGIN")?;
-            app().merge(cabinet::routes(
-                cabinet::Cabinet::connect(&database_url, &origin).await?,
-            ))
+            app(true)
+                .merge(navigation::cabinet_pages())
+                .merge(cabinet::routes(
+                    cabinet::Cabinet::connect(&database_url, &origin).await?,
+                ))
         }
-        Err(std::env::VarError::NotPresent) => app().route("/ready", get(|| async { "ok" })),
+        Err(std::env::VarError::NotPresent) => app(false).route("/ready", get(|| async { "ok" })),
         Err(error) => return Err(error.into()),
     };
     axum::serve(
@@ -35,7 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn app() -> Router {
+fn app(cabinet_available: bool) -> Router {
     Router::new()
         .route("/", get(guest_page))
         .route("/health", get(|| async { "ok" }))
@@ -77,6 +80,7 @@ fn app() -> Router {
         )
         .route("/api/v1/compare", post(comparison))
         .merge(tools::routes())
+        .layer(Extension(navigation::CabinetAvailable(cabinet_available)))
 }
 
 async fn comparison(input: Result<Json<ComparisonInput>, JsonRejection>) -> Response {
@@ -120,8 +124,16 @@ async fn safety_headers(mut response: Response) -> Response {
     response
 }
 
-async fn guest_page(RawQuery(query): RawQuery) -> Response {
-    let mut response = Html(include_str!("../static/index.html")).into_response();
+async fn guest_page(
+    Extension(available): Extension<navigation::CabinetAvailable>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let mut response = navigation::page(
+        include_str!("../static/index.html"),
+        navigation::Section::Strategies,
+        available.0,
+    )
+    .into_response();
     if query.is_some_and(|query| {
         url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "saved")
     }) {

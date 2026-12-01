@@ -123,9 +123,10 @@ export async function showBills(object,people,api,report,refreshMovements) {
       row.append(details);
     }
     if(!object.archived){
+      const planLink=b.plan_id?el("a",b.locked?"Связанная оплата в журнале":"Сопоставить оплату"):null;
+      if(planLink)planLink.href="/cabinet/ledger#plan-"+encodeURIComponent(b.plan_id);
       if(b.locked){
-        const link=el("a","Связанная оплата в журнале");link.href="/cabinet/ledger";
-        row.append(el("small","Изменение защищено: есть сопоставленная оплата."),link);
+        row.append(el("small","Изменение защищено: есть сопоставленная оплата."));
       }else{
         const actions=el("div");actions.className="loan-actions";
         const change=el("button","Изменить"),remove=el("button","Удалить");
@@ -141,6 +142,7 @@ export async function showBills(object,people,api,report,refreshMovements) {
         });
         actions.append(change,remove);row.append(actions);
       }
+      if(planLink)row.append(planLink);
     }
     return row;
   }

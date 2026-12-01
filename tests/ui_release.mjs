@@ -145,7 +145,8 @@ for(const width of [375,1440]){
         await api("/objects/"+deposit+"/schedule",{revision:2,account_id:cash,starts_on:today});
         const property=await create("property","Квартира");
         await api("/objects/"+property+"/valuations",{valued_on:today,value:money("8500000.01")});
-        await api("/objects/"+property+"/bills",{id:randomUUID(),service:"Электричество",
+        const billId=randomUUID();
+        await api("/objects/"+property+"/bills",{id:billId,service:"Электричество",
             period_on:date(0,1),due_on:date(1,10),payer:"owner",account_id:cash,amount:money("1200.01")});
         const income=await create("income","Зарплата"),expense=await create("expense","Повседневные расходы");
         for(const [id,label,amount] of [[income,"Зарплата","95000.01"],[expense,"Продукты","-2500.02"]]){
@@ -166,9 +167,33 @@ for(const width of [375,1440]){
             annual_percent:"20",minimum_payment:"1000",due_on:date(1)});
         const installment=await create("installment","Рассрочка",{type:"manual_debt",currency:"RUB",limit:"50000",minimum_payment:"5000",due_on:date(1)});
         const cashObject=await create("cash","Наличные");
-        await api("/people",{label:"Член семьи"});
+        const family=(await api("/people",{label:"Член семьи"})).id;
+        const self=(await api("/people")).find(person=>person.is_self).id;
+        await api("/objects/"+property+"/ownership",{revision:(await api("/objects/"+property)).revision,
+            effective_on:today,contract_person_id:self,flow_person_id:self,
+            shares:[{person_id:self,share_bps:5000},{person_id:family,share_bps:5000}]});
         await b.navigate(origin+"/cabinet",workspace);
         await audit("08-object-list");
+        await detail(expense,"Повседневные расходы",visible("object-movements"));
+        await submit("#object-movement-form",{date:today,direction:"out",kind:"actual",account_id:cash,
+            amount:"300.01",label:"Частичная оплата электричества"});
+        await status("Движение записано.");
+        const payment=(await api("/operations")).find(row=>row.label==="Частичная оплата электричества");
+        const bill=(await api("/objects/"+property+"/bills")).find(row=>row.id===billId);
+        const planSelector="#plan-"+bill.plan_id;
+        const billPaymentLink='#property-bill-rows a[href="/cabinet/ledger'+planSelector+'"]';
+        await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
+        await click(billPaymentLink);
+        await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
+        await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});
+        await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция связана с планом.')","Partial payment matched");
+        assert.equal(await b.evaluate("document.querySelector("+JSON.stringify(planSelector)+").cells[1].textContent"),"900.00 RUB");
+        const partial=(await api("/plans")).find(row=>row.id===bill.plan_id);
+        assert.equal(partial.matched,"300.01");
+        assert.equal(partial.remaining,"900.00");
+        await audit("08-bill-partial-payment");
+        await b.capture(join(folder,width+"-08-linked-plan.png"),planSelector);
+        await b.navigate(origin+"/cabinet",workspace);
         for(const view of ["summary","calendar","settings"]){
             await click('#cabinet-views [data-view="'+view+'"]');
             await b.wait(visible("cabinet-view-"+view),view);
@@ -177,10 +202,16 @@ for(const width of [375,1440]){
                 await submit("#object-summary-form",{currency:"RUB"});
                 await b.wait("document.querySelector('#object-capital-totals h3')?.textContent==='Сводка в RUB'","Reporting currency");
                 await audit("09-summary-currency");
+                const share=async id=>(await api("/summary?date="+today+"&person_id="+id)).details
+                    .find(item=>item.id===property).allocated.amount;
+                assert.deepEqual([await share(self),await share(family)].sort(),["4250000.00","4250000.01"]);
+                await submit("#object-summary-form",{person_id:family});
+                await b.wait("document.querySelector('#object-capital-rows').textContent.includes('4\u00a0250\u00a0000,0')","Family's allocated property");
+                await audit("09-summary-family-member");
             }
             if(view==="calendar"){
                 await click("#calendar-actual > summary");
-                await b.wait("document.querySelector('#calendar-actual-rows').rows.length===3","Load actual calendar entries");
+                await b.wait("document.querySelector('#calendar-actual-rows').rows.length===4","Load actual calendar entries");
                 await click("#calendar-actual-add");
                 await b.wait(visible("calendar-actual-editor"),"Open activity editor");
                 await submit("#calendar-actual-editor",{object_id:income,account_id:cash,date:today,amount:"2",label:"Запись через календарь"});
@@ -192,31 +223,54 @@ for(const width of [375,1440]){
                 await b.wait(visible("calendar-actual-editor"),"Open correction from calendar");
                 await submit("#calendar-actual-editor",{amount:"7"});
                 await status("Исправление сохранено.");
+                const forecast=(await api("/calendar?as_of="+today+"&through="+date(2))).forecast;
+                assert.equal(forecast.days.flatMap(day=>day.events).find(event=>event.label.includes("Электричество")).amount.amount,"900.00");
                 await audit("09-calendar-actual");
             }
         }
         const strategySettings=await api("/objects/"+loan);
         const existingCash=await api("/accounts");
-        const planCount=(await api("/plans")).length;
+        const financialExport=await api("/export");
+        const strategyInput={loan,deposit,account:cash,horizon:date(2),allocation:"15000",reserve:"100000"};
         await click('#cabinet-views [data-view="scenarios"]');
         await b.wait(visible("object-strategy-form"),"Saved object scenario options");
-        await submit("#object-strategy-form",{loan,deposit,account:cash,horizon:date(2),allocation:"15000",reserve:"100000"});
+        await submit("#object-strategy-form",strategyInput);
         await b.wait(visible("object-strategy-result"),"Saved object comparison");
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),4);
         assert.deepEqual(await api("/objects/"+loan),strategySettings);
         assert.deepEqual(await api("/accounts"),existingCash);
-        assert.equal((await api("/plans")).length,planCount);
+        assert.deepEqual(await api("/export"),financialExport);
         await submit("#object-strategy-form",{save_label:"Ипотека или вклад"});
         await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Save scenario snapshot");
         const savedComparison=(await api("/object-strategies/saved"))[0];
         earlierSavedComparison=savedComparison.id;
         assert.equal(savedComparison.label,"Ипотека или вклад");
-        const replay=await api("/object-strategies",{loan,deposit,account:cash,horizon:date(2),allocation:"15000",
-            reserve:"100000",save_id:savedComparison.id,save_label:savedComparison.label});
+        const replay=await api("/object-strategies",{...strategyInput,save_id:savedComparison.id,save_label:savedComparison.label});
         assert.equal(replay.saved_id,savedComparison.id);
         assert.equal((await api("/object-strategies/saved")).length,1);
         const stored=await api("/object-strategies/saved/"+savedComparison.id);
         assert.deepEqual(stored.result.variants,replay.variants);
+        assert.equal(stored.result.opening.amount,"242206.99");
+        const payments=new Set(financialExport.object_plans.filter(row=>row.object_id===loan&&row.generated).map(row=>row.plan_id));
+        const installments=financialExport.plans.filter(row=>payments.has(row.id)
+            &&row.due_on>today&&row.due_on<=strategyInput.horizon).sort((a,b)=>a.due_on.localeCompare(b.due_on));
+        assert.ok(installments.length>0);
+        const scheduled=stored.result.variants.find(row=>row.strategy==="baseline").forecast.days.flatMap(day=>day.events);
+        assert.deepEqual(scheduled.filter(event=>event.label==="Платёж по кредиту").map(event=>[event.date,event.amount.amount]),
+            installments.map(row=>[row.due_on,row.amount.slice(1)]));
+        for(const row of stored.result.variants){
+            const events=row.forecast.days.flatMap(day=>day.events);
+            assert.deepEqual(events.filter(event=>event.label.includes("Электричество")).map(event=>event.amount.amount),["900.00"]);
+        }
+        await assert.rejects(api("/object-strategies",{...strategyInput,loan:randomUUID()}),/HTTP 404/);
+        await assert.rejects(api("/object-strategies",{...strategyInput,account:equity}),/HTTP 422/);
+        const depositBefore=await api("/objects/"+deposit);
+        await api("/objects/"+deposit,{revision:depositBefore.revision,label:depositBefore.label,archived:false,
+            settings:{...depositBefore.settings,terms:{...depositBefore.settings.terms,annual_percent:"24"}}});
+        const recalculated=await api("/object-strategies",strategyInput);
+        assert.equal(recalculated.opening.amount,stored.result.opening.amount);
+        assert.notDeepEqual(recalculated.variants,stored.result.variants);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
         await click("#object-strategy-history > summary");
         await b.wait("document.querySelector('#object-strategy-history-list button')!==null","List saved scenarios");
         await click("#object-strategy-history-list button");
@@ -243,14 +297,16 @@ for(const width of [375,1440]){
                 await b.capture(join(folder,width+"-12-positions.png"),"#object-portfolio-value details");
             }
             if(id===property){
+                await b.wait("document.querySelector('#property-bill-rows').textContent.includes('900,00')","Remaining amount on the receipt");
+                assert.ok(await b.evaluate("document.querySelector('#property-bill-rows').textContent.includes('Изменение защищено')"));
                 await click("#bill-add");await audit("14-property-bill-editor");
                 await b.capture(join(folder,width+"-14-bill-entry-fields.png"),"#bill-editor");
             }
             if(id===cashObject){
                 await submit("#cash-account-connect",{account_id:cash});
                 await status("Счёт подключён");
-                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0507,00 ₽");
-                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),4);
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0206,99 ₽");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),5);
                 await audit("19-cash-linked");
             }
             if(id===income){
@@ -270,6 +326,14 @@ for(const width of [375,1440]){
             }
         }
         await b.navigate(origin+"/cabinet/ledger",visible("workspace"));
+        const exported=await b.evaluate(`(async()=>{
+            const link=document.querySelector('#workspace a[href$="/export"]');
+            const response=await fetch(link.href);
+            if(!response.ok)throw Error("Export HTTP "+response.status);
+            return response.json();
+        })()`);
+        assert.equal(exported.plan_matches.filter(row=>row.plan_id===bill.plan_id&&row.operation_id===payment.id).length,1);
+        assert.ok(exported.object_strategies.some(row=>row.id===savedComparison.id));
         await audit("20-ledger");
         await b.navigate(origin+"/");await audit("21-strategies");
         await b.navigate(origin+"/tools");await audit("22-calculators");
@@ -279,7 +343,14 @@ for(const width of [375,1440]){
         await audit("23-logout");
         await submit("#object-access",{mode:"login",login,password});
         await b.wait(workspace+" && document.querySelector('#object-list').children.length>=10","Login again");
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        assert.equal((await api("/accounts")).find(row=>row.id===cash).balance,"242206.99");
         await audit("24-returning-user");
+        const loanPayment=(await api("/objects/"+expense+"/movements",{id:randomUUID(),account_id:cash,date:today,
+            amount:"-0.01",kind:"actual",label:"Ранняя выплата по кредиту"})).ids[0];
+        await api("/plans/"+installments[0].id+"/match",{operation_id:loanPayment,amount:"0.01"});
+        await assert.rejects(api("/object-strategies",strategyInput),/HTTP 422 .*сопоставленные платежи/);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

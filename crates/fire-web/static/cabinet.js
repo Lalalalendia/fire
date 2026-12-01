@@ -16,6 +16,7 @@ const importForm = document.querySelector("#import-form");
 const applyImport = document.querySelector("#apply-import");
 let previewed;
 let pendingOperation;
+let openedPlan;
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
 const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
@@ -105,6 +106,14 @@ async function refresh() {
       link.href = "/?saved=" + encodeURIComponent(c.id);
       return row([c.label, c.calculation_version, link]);
     }));
+    const anchor = location.hash.slice(1);
+    if (anchor.startsWith("plan-") && anchor !== openedPlan) {
+      const target = document.getElementById(anchor) ?? document.getElementById("plan-heading");
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"start"});
+      openedPlan = anchor;
+    }
   } catch (error) {
     if (!error.unauthorized) throw error;
     workspace.hidden = true;
@@ -190,8 +199,10 @@ function renderPlans(plans, operations) {
     if (Number(plan.remaining) > 0) {
       match = candidates.length ? makeMatchForm(plan, candidates) : "Проведите операцию по этому счёту";
     }
-    return row([plan.due_on + " · " + plan.label + " · " + plan.amount + " " + plan.currency,
+    const item = row([plan.due_on + " · " + plan.label + " · " + plan.amount + " " + plan.currency,
       plan.remaining + " " + plan.currency, match]);
+    item.id = "plan-" + plan.id;
+    return item;
   }));
 }
 

@@ -149,16 +149,18 @@
           <form method="post" id="object-strategy-form" class="panel parameters grid" hidden>
             <label>Кредит или ипотека<select name="loan" required></select></label>
             <label>Условия нового вклада<select name="deposit" required></select></label>
-            <label>Денежный счёт<select name="account" required></select></label>
+            <label>Счёт для решения<select name="account" required></select></label>
             <label>Горизонт<input type="date" name="horizon" required></label>
             <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
             <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
             <details class="span" id="object-strategy-alternatives">
-              <summary>Добавить другие кредиты и вклады</summary>
-              <p class="muted-copy">Все выбранные кредиты входят в исходный график. Варианты используют одну сумму на одном счёте, по одному изменению за раз.</p>
+              <summary>Добавить счета, кредиты и вклады</summary>
+              <p class="muted-copy">Счета одного человека и валюты. Все выбранные кредиты входят в исходный график, новое решение финансирует только выбранный счёт. Брокерские счета в совместном сравнении не поддерживаются.</p>
+              <div id="object-strategy-extra-accounts" class="stack"></div>
               <div id="object-strategy-extra-loans" class="stack"></div>
               <div id="object-strategy-extra-deposits" class="stack"></div>
             </details>
+            <p id="object-strategy-account-note" class="muted-copy span"></p>
             <label class="span">Название для сохранения<input name="save_label" maxlength="120"></label>
             <button type="submit" class="primary span">Сравнить варианты</button>
           </form>
@@ -167,10 +169,17 @@
             <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
             <p id="object-strategy-period"></p>
             <div class="scroll"><table>
-              <thead><tr><th>Вариант</th><th>Доступные деньги</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+              <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
               <tbody id="object-strategy-rows"></tbody>
             </table></div>
-            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельные долги всех выбранных кредитов и новый вклад. Существующие вклады служат шаблонами условий, а не новым бюджетом. Неиспользованная часть суммы остаётся на счёте.</p>
+            <details id="object-strategy-account-details" hidden>
+              <summary>Остатки и дефицит по каждому счёту</summary>
+              <div class="scroll"><table>
+                <thead><tr><th>Вариант</th><th>Счёт</th><th>Начало</th><th>Конец</th><th>Минимум</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+                <tbody id="object-strategy-account-rows"></tbody>
+              </table></div>
+            </details>
+            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранные счета, модельные долги всех выбранных кредитов и новый вклад. Общий остаток не гарантирует доступность денег для платежа на другом счёте. Существующие вклады служат шаблонами условий, а не новым бюджетом. Неиспользованная часть суммы остаётся на счёте.</p>
           </section>
           <details id="object-strategy-history" class="panel parameters">
             <summary>Сохранённые сравнения</summary>

@@ -137,10 +137,12 @@ async fn list(
             ORDER BY o.id LIMIT 101
          )
          SELECT jsonb_build_object('id',o.id,'kind',o.kind,'label',o.label,'archived',o.archived,
-            'configured',o.settings IS NOT NULL OR o.portfolio_linked,'revision',o.revision,
+            'configured',o.settings IS NOT NULL OR o.portfolio_linked OR a.id IS NOT NULL,'revision',o.revision,
             'preview',jsonb_build_object(
                 'as_of',$3::date,'portfolio_linked',o.portfolio_linked,
                 'valuation',v.snapshot,'next_event',n.event,
+                'cash',CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
+                    'amount',b.balance,'currency',a.currency) ELSE NULL END,
                 'initial',CASE WHEN o.kind IN ('loan','mortgage','deposit','savings')
                     AND o.settings IS NOT NULL THEN jsonb_build_object(
                     'date',coalesce(o.settings->>'balance_on',o.settings#>>'{terms,start}'),
@@ -148,6 +150,12 @@ async fn list(
                     'currency',o.settings#>>'{terms,principal,currency}')) ELSE NULL END,
                 'monthly_actuals',coalesce(t.totals,'[]'::jsonb)))
          FROM page o
+         LEFT JOIN financial_cash_objects c ON c.profile_id=o.profile_id AND c.object_id=o.id
+         LEFT JOIN ledger_accounts a ON a.profile_id=c.profile_id AND a.id=c.account_id
+         LEFT JOIN LATERAL (
+            SELECT coalesce(sum(e.amount),0)::text AS balance FROM ledger_entries e
+            WHERE e.profile_id=a.profile_id AND e.account_id=a.id
+         ) b ON a.id IS NOT NULL
          LEFT JOIN LATERAL (
             SELECT jsonb_build_object('date',v.valued_on,'value',
                 jsonb_build_object('amount',v.amount::text,'currency',v.currency)) AS snapshot

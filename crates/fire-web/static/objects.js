@@ -5,6 +5,7 @@ import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
 import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
+import {showCash, clearCash} from "/object-cash.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -94,6 +95,7 @@ function hidePrivate() {
   $("object-movement-totals").replaceChildren();
   $("object-movement-form").reset();
   $("object-cash-form").reset();
+  clearCash();
   $("object-movement-form").elements.account_id.replaceChildren();
   $("share-fields").replaceChildren();
   objectForm.reset();
@@ -188,6 +190,9 @@ function showOwnership(object) {
   const panel=$("ownership-panel");
   panel.hidden=people.length<=1||Boolean(object.margin_link);
   if(panel.hidden||!latest)return;
+  $("ownership-note").textContent=object.kind==="cash"
+    ?"Сумма долей — 100%. Доли распределяют капитал, а доступные деньги и операции в календаре относятся к владельцу счёта в журнале."
+    :"Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.";
   const active=people.filter(p=>!p.archived);
   const names=new Map(people.map(p=>[p.id,p.label]));
   const shares=new Map(latest.shares.map(s=>[s.person_id,s.share_bps]));
@@ -226,7 +231,7 @@ async function loadDetail() {
   renderResult(result,current.result,current);
   const contract=current.result?.type==="loan"||current.result?.type==="deposit";
   const journal=["income","expense","other","property"].includes(current.kind);
-  if(contract||journal||current.kind==="portfolio") {
+  if(contract||journal||["portfolio","cash"].includes(current.kind)) {
     let editor=$("loan-editor");
     if(!editor) {
       editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
@@ -235,6 +240,7 @@ async function loadDetail() {
     }
     if(contract)editor.before(result);
     else if(current.kind==="portfolio")editor.before($("object-portfolio"));
+    else if(current.kind==="cash")editor.before($("cash-account"));
     else {
       if(current.kind==="property")editor.before($("property-bills"));
       editor.before($("object-movements"));
@@ -242,6 +248,9 @@ async function loadDetail() {
     editor.open=false;
   }
   showOwnership(current);
+  if(current.kind==="cash"&&await showCash(current,people,api,report,loadDetail)&&!current.archived) {
+    $("object-state").textContent="Настроен";
+  }
   await showMovements(current,people,api,report);
   await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
   const linked=await showPortfolio(current,api,report);

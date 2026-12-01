@@ -7,14 +7,14 @@ use fire_core::Currency;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Postgres, Transaction, types::Json as DbJson};
+use sqlx::{PgConnection, Postgres, Transaction, types::Json as DbJson};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth, label};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(super) enum Kind {
     Cash,
     Asset,
     Debt,
@@ -25,10 +25,10 @@ enum Kind {
 
 #[derive(Deserialize)]
 pub(super) struct NewAccount {
-    label: String,
-    currency: Currency,
-    kind: Kind,
-    person_id: Option<Uuid>,
+    pub(super) label: String,
+    pub(super) currency: Currency,
+    pub(super) kind: Kind,
+    pub(super) person_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -73,27 +73,36 @@ pub(super) async fn create_account(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let account = insert_account(&mut tx, owner, request).await?;
+    tx.commit().await?;
+    Ok(Json(account))
+}
+
+pub(super) async fn insert_account(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    request: NewAccount,
+) -> Result<Value, ApiError> {
     let label = label(&request.label)?;
     let currency = json!(request.currency);
     let kind = json!(request.kind);
     let id = Uuid::new_v4();
     let person = request.person_id.unwrap_or(owner);
-    let mut tx = cabinet.pool.begin().await?;
     sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM financial_people WHERE profile_id=$1 AND id=$2 AND NOT archived FOR SHARE",
     )
     .bind(owner)
     .bind(person)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?
     .ok_or(ApiError::NotFound)?;
     sqlx::query("INSERT INTO ledger_accounts (profile_id, id, label, currency, kind, person_id) VALUES ($1,$2,$3,$4,$5,$6)")
         .bind(owner).bind(id).bind(label).bind(currency.as_str()).bind(kind.as_str()).bind(person)
-        .execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(Json(
+        .execute(conn).await?;
+    Ok(
         json!({"id": id, "label": label, "currency": currency, "kind": kind, "balance": "0", "person_id":person}),
-    ))
+    )
 }
 
 pub(super) async fn operations(

@@ -49,7 +49,9 @@ pub(super) async fn create(
         .bind(name)
         .execute(&cabinet.pool)
         .await?;
-    Ok(Json(json!({"id":id,"label":name,"archived":false,"is_self":false})))
+    Ok(Json(
+        json!({"id":id,"label":name,"archived":false,"is_self":false}),
+    ))
 }
 
 pub(super) async fn change(
@@ -61,7 +63,9 @@ pub(super) async fn change(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     if id == owner {
-        return Err(ApiError::Bad("Нельзя изменить основной профиль «Я».".into()));
+        return Err(ApiError::Bad(
+            "Нельзя изменить основной профиль «Я».".into(),
+        ));
     }
     let name = label(&request.label)?;
     let changed = sqlx::query(
@@ -76,7 +80,9 @@ pub(super) async fn change(
     if changed.rows_affected() != 1 {
         return Err(ApiError::NotFound);
     }
-    Ok(Json(json!({"id":id,"label":name,"archived":request.archived,"is_self":false})))
+    Ok(Json(
+        json!({"id":id,"label":name,"archived":request.archived,"is_self":false}),
+    ))
 }
 
 pub(super) async fn require_active(

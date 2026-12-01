@@ -54,9 +54,9 @@ await call("/objects/"+loan,409,{cookie,body:{revision:1,label:"Старое и�
 const depositSettings={type:"deposit",terms:{principal:money(100000),annual_percent:"4",start:"2020-01-01",
     maturity:"2020-02-01",payment:"at_maturity",day_count:"actual_by_calendar_year"}};
 await update(deposit,1,"Вклад",depositSettings);
-await update(deposit2,1,"Второй вклад",{...depositSettings,terms:{...depositSettings.terms,principal:money(200000)}});
+await update(deposit2,1,"Второй вклад",{...depositSettings,terms:{...depositSettings.terms,principal:money(200000),day_count:"actual_365_fixed"}});
 assert.equal((await call("/objects/"+deposit,200,{cookie})).data.result.value.interest_earned.amount,"338.80");
-assert.equal((await call("/objects/"+deposit2,200,{cookie})).data.result.value.interest_earned.amount,"677.60");
+assert.equal((await call("/objects/"+deposit2,200,{cookie})).data.result.value.interest_earned.amount,"679.45");
 const assign=(id,body,status=200)=>call("/objects/"+id+"/ownership",status,{cookie,body});
 const assignment={revision:1,effective_on:"2026-12-01",contract_person_id:me,flow_person_id:mom,
     shares:[{person_id:me,share_bps:5000},{person_id:mom,share_bps:5000}]};

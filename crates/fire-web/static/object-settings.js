@@ -44,7 +44,7 @@ export function renderFields(container, object) {
     field(container,"start","Начало вклада",terms.start,null,"date");
     field(container,"maturity","Окончание вклада",terms.maturity,null,"date");
     field(container,"payment","Выплата процентов",terms.payment??"at_maturity",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячная выплата"],["monthly_capitalization","Ежемесячная капитализация"]]);
-    field(container,"day_count","База дней",terms.day_count??"actual365_fixed",[["actual365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
+    field(container,"day_count","База дней",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
     if(object.kind==="savings") container.append(element("p","Пока поддерживается модель фиксированной суммы и ставки до выбранной даты, без пополнений и снятий."));
   }
 }

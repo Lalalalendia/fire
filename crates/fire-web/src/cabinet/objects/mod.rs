@@ -55,7 +55,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/people",
             get(people::list).post(people::create),
         )
-        .route("/api/v1/cabinet/people/{id}", axum::routing::post(people::change))
+        .route(
+            "/api/v1/cabinet/people/{id}",
+            axum::routing::post(people::change),
+        )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))
         .route(
@@ -117,15 +120,13 @@ async fn create(
         return Err(ApiError::Bad("Выберите тип финансового объекта.".into()));
     }
     let mut tx = cabinet.pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO financial_objects (profile_id,id,kind,label) VALUES ($1,$2,$3,$4)",
-    )
-    .bind(owner)
-    .bind(request.id)
-    .bind(&request.kind)
-    .bind(name)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("INSERT INTO financial_objects (profile_id,id,kind,label) VALUES ($1,$2,$3,$4)")
+        .bind(owner)
+        .bind(request.id)
+        .bind(&request.kind)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
     ownership::initial(&mut tx, owner, request.id).await?;
     tx.commit().await?;
     Ok(Json(json!({"id":request.id,"revision":1})))
@@ -152,10 +153,9 @@ async fn load(
     let history = ownership::history(&mut tx, owner, id).await?;
     tx.commit().await?;
     let result = match row.get("settings").filter(|value| !value.is_null()) {
-        Some(settings) => calculations::calculate(
-            row["kind"].as_str().ok_or(ApiError::Internal)?,
-            settings,
-        )?,
+        Some(settings) => {
+            calculations::calculate(row["kind"].as_str().ok_or(ApiError::Internal)?, settings)?
+        }
         None => Value::Null,
     };
     row["ownership"] = json!(history);

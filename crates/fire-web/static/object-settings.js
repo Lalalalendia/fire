@@ -300,8 +300,8 @@ function loanCurve(container,history) {
 }
 export function renderResult(container,result,object=null) {
   container.replaceChildren();
-  container.hidden=!result;
-  if(!result) return;
+  container.hidden=!result||result.type==="daily_savings";
+  if(container.hidden) return;
   if(result.type==="loan") {
     const dated=result.calculation_model!=="monthly_rate";
     const terms=object?.settings?.terms??{};

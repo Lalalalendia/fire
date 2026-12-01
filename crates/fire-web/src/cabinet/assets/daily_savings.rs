@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::super::{ApiError, Cabinet, auth};
+use super::super::{ApiError, Cabinet, auth, ledger};
 use super::cash;
 
 pub(super) fn routes() -> Router<Cabinet> {
@@ -43,8 +43,15 @@ struct Terms {
 #[derive(Deserialize)]
 struct Configure {
     revision: i64,
-    account_id: Uuid,
+    account_id: Option<Uuid>,
+    new_account: Option<NewAccount>,
     terms: Terms,
+}
+
+#[derive(Deserialize)]
+struct NewAccount {
+    currency: Currency,
+    person_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -136,8 +143,8 @@ async fn configure(
     let owner = auth::profile(&cabinet, &headers).await?;
     let today = Utc::now().date_naive();
     let mut tx = cabinet.pool.begin().await?;
-    let (revision, archived, previous): (i64, bool, Option<Value>) = sqlx::query_as(
-        "SELECT revision,archived,settings FROM financial_objects
+    let (name, revision, archived, previous): (String, i64, bool, Option<Value>) = sqlx::query_as(
+        "SELECT label,revision,archived,settings FROM financial_objects
          WHERE profile_id=$1 AND id=$2 AND kind='savings' FOR UPDATE",
     ).bind(owner).bind(object).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     if archived || request.revision != revision {
@@ -149,7 +156,7 @@ async fn configure(
     let current: Option<Uuid> = sqlx::query_scalar(
         "SELECT account_id FROM financial_cash_objects WHERE profile_id=$1 AND object_id=$2",
     ).bind(owner).bind(object).fetch_optional(&mut *tx).await?;
-    if current.is_some_and(|id| id != request.account_id) {
+    if current.is_some_and(|id| Some(id) != request.account_id || request.new_account.is_some()) {
         return Err(ApiError::Bad("Подключённый счёт менять нельзя.".into()));
     }
     if current.is_none() {
@@ -163,9 +170,20 @@ async fn configure(
             return Err(ApiError::Bad("У объекта уже есть оценки или платежи. Создайте отдельную карточку для денежного счёта.".into()));
         }
     }
+    let account_id = match (request.account_id, request.new_account) {
+        (Some(id), None) => id,
+        (None, Some(new)) => {
+            let created = ledger::insert_account(&mut tx, owner, ledger::NewAccount {
+                label: name, currency: new.currency, person_id: new.person_id,
+                kind: ledger::Kind::Cash,
+            }).await?;
+            serde_json::from_value(created["id"].clone()).map_err(|_| ApiError::Internal)?
+        }
+        _ => return Err(ApiError::Bad("Подключите или создайте один счёт.".into())),
+    };
     sqlx::query("SELECT id FROM ledger_accounts WHERE profile_id=$1 AND id=$2 FOR UPDATE")
-        .bind(owner).bind(request.account_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
-    let account = account(&mut tx, owner, request.account_id).await?;
+        .bind(owner).bind(account_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    let account = account(&mut tx, owner, account_id).await?;
     if !account.eligible {
         return Err(ApiError::Bad("Выберите действующий неброкерский денежный счёт.".into()));
     }

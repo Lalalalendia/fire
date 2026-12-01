@@ -203,19 +203,20 @@
           <h2>Накопительный счёт</h2>
           <div id="savings-metrics" class="stack"></div>
           <p id="savings-note" class="muted-copy"></p>
-          <div id="savings-no-account" class="stack" hidden>
-            <p>Создайте денежный счёт в журнале или подключите свободный существующий счёт.</p>
-            <a href="/cabinet/ledger">Открыть журнал операций</a>
-          </div>
+          <p id="savings-no-account" class="muted-copy" hidden>Создайте новый денежный счёт или подключите существующий.</p>
           <details id="savings-editor" class="stack">
             <summary>Условия начисления</summary>
             <form method="post" id="savings-form" class="grid">
               <label class="span">Денежный счёт<select name="account_id" required></select></label>
+              <fieldset id="savings-new-account" class="grid span" hidden disabled>
+                <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+                <label id="savings-new-person">Владелец<select name="person_id"></select></label>
+              </fieldset>
               <label>Начало учёта<input name="balance_on" type="date" required></label>
               <label>Годовая ставка, %<input name="annual_percent" inputmode="decimal" required></label>
               <label>Начисление<select name="payment"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select></label>
               <label>Дней в году<select name="day_count"><option value="actual_365_fixed">365</option><option value="actual_by_calendar_year">365/366</option></select></label>
-              <label class="span inline-field"><input name="confirmed" type="checkbox" required> На конец даты начала учёта нет неперенесённых процентов</label>
+              <label class="span inline-field"><input name="confirmed" type="checkbox" required> На конец даты начала учёта нет ранее начисленных, но не выплаченных процентов</label>
               <details class="span" id="savings-advanced">
                 <summary>Ограничения и изменения ставки</summary>
                 <div class="grid">

@@ -16,7 +16,7 @@ function addRate(change={},max="") {
   const line=document.createElement("div");line.className="event-editor grid";
   for(const [name,title,type,value] of [["effective_on","Дата","date",change.effective_on],["annual_percent","Ставка, %","text",change.annual_percent]]){
     const label=document.createElement("label");label.textContent=title;
-    const input=document.createElement("input");input.name=name;input.type=type;input.required=true;
+    const input=document.createElement("input");input.dataset.field=name;input.type=type;input.required=true;
     input.value=value??"";if(type==="date"&&max)input.max=max;else input.inputMode="decimal";
     label.append(input);line.append(label);
   }
@@ -46,12 +46,22 @@ export async function showSavings(object,people,api,report,reload) {
   const names=new Map(people.map(person=>[person.id,person.label]));
   const select=form.elements.account_id;
   const account=data.account;
-  select.replaceChildren(new Option("Выбрать счёт",""),...(account?[account]:data.available).map(a=>
+  select.replaceChildren(...(account?[]:[new Option("Создать новый счёт","new")]),...(account?[account]:data.available).map(a=>
     new Option([a.label,a.currency,names.get(a.person_id)].filter(Boolean).join(" · "),a.id)));
-  select.value=account?.id??"";
+  select.value=account?.id??"new";
   select.disabled=Boolean(account);
+  const activePeople=people.filter(person=>!person.archived);
+  form.elements.person_id.replaceChildren(...activePeople.map(person=>new Option(person.label,person.id)));
+  form.elements.person_id.value=activePeople.find(person=>person.is_self)?.id??activePeople[0]?.id??"";
+  $("savings-new-person").hidden=activePeople.length<=1;
+  function showNew(){
+    const create=select.value==="new";
+    $("savings-new-account").hidden=!create;
+    $("savings-new-account").disabled=!create;
+  }
+  select.onchange=showNew;showNew();
   $("savings-no-account").hidden=Boolean(account)||data.available?.length>0;
-  editor.hidden=object.archived||Boolean(account&&!account.eligible)||(!account&&!data.available?.length);
+  editor.hidden=object.archived||Boolean(account&&!account.eligible);
   editor.open=!account;
   form.elements.balance_on.max=data.as_of;
   const terms=data.terms??{};
@@ -93,10 +103,11 @@ export async function showSavings(object,people,api,report,reload) {
     const button=form.querySelector('button[type="submit"]');button.disabled=true;
     try{
       const fields=form.elements;
-      const rate_changes=[...rates.children].map(line=>({effective_on:line.querySelector('[name="effective_on"]').value,
-        annual_percent:decimal(line.querySelector('[name="annual_percent"]').value)}));
+      const rate_changes=[...rates.children].map(line=>({effective_on:line.querySelector('[data-field="effective_on"]').value,
+        annual_percent:decimal(line.querySelector('[data-field="annual_percent"]').value)}));
       const optional=name=>fields[name].value.trim()?decimal(fields[name].value):null;
-      await api(path,{revision:object.revision,account_id:select.value,terms:{
+      const selection=select.value==="new"?{new_account:{currency:fields.currency.value,person_id:fields.person_id.value||null}}:{account_id:select.value};
+      await api(path,{revision:object.revision,...selection,terms:{
         balance_on:fields.balance_on.value,annual_percent:decimal(fields.annual_percent.value),payment:fields.payment.value,
         day_count:fields.day_count.value,minimum_balance:optional("minimum_balance"),maximum_eligible:optional("maximum_eligible"),rate_changes}});
       if(active()){await reload();report("Условия накопительного счёта сохранены.");}

@@ -55,7 +55,8 @@ export async function showMovements(object,people,api,report) {
         try{await api(path+"/"+item.kind+"/"+item.id+"/remove",{});await loadRows();report("Запись удалена.");}
         catch(e){report(e.message,true);}finally{button.disabled=false;}
       });
-      cell.append(button);row.append(cell);
+      if(!item.generated)cell.append(button);else cell.textContent="Автоматический план";
+      row.append(cell);
       return row;
     }));
   }

@@ -98,6 +98,37 @@
           </details>
           <a href="/cabinet/ledger">Операции и сопоставление исполнения</a>
         </section>
+        <section id="property-bills" class="panel parameters stack" hidden>
+          <h2>Квитанции и ЖКХ</h2>
+          <form method="post" id="property-bill-form" class="grid">
+            <label class="span">Услуга<input name="service" maxlength="120" list="property-services" required><datalist id="property-services"></datalist></label>
+            <label>Расчётный месяц<input name="period" type="month" required></label>
+            <label>Срок оплаты<input name="due_on" type="date" required></label>
+            <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <label>Сумма по квитанции<input name="amount" inputmode="decimal"></label>
+            <label>Кто оплачивает<select name="payer"><option value="unknown">Не указано</option><option value="owner">Собственник / семья</option><option value="tenant">Арендатор напрямую</option></select></label>
+            <label id="bill-account-label">Денежный счёт (необязательно)<select name="account_id"></select></label>
+            <label id="bill-paid-label" hidden>Оплачено арендатором<input name="paid_on" type="date"></label>
+            <details class="span" id="bill-details">
+              <summary>Расширенный расчёт по тарифу</summary>
+              <div class="grid">
+                <label class="inline-field span"><input name="calculate" type="checkbox"> Рассчитать начисление</label>
+                <label>Режим<select name="quantity_kind"><option value="meter">По показаниям</option><option value="direct">По объёму / площади</option></select></label>
+                <label>Единицы<input name="unit" maxlength="40" placeholder="м³, кВт·ч, м²"></label>
+                <label id="bill-previous-label">Предыдущие показания<input name="previous" inputmode="decimal"></label>
+                <label id="bill-current-label">Текущие показания<input name="current" inputmode="decimal"></label>
+                <label id="bill-quantity-label" hidden>Объём<input name="quantity" inputmode="decimal"></label>
+                <label>Тариф за единицу<input name="unit_price" inputmode="decimal"></label>
+                <label>Фиксированная плата<input name="fixed" inputmode="decimal"></label>
+                <button type="button" class="secondary span" id="bill-use-history">Подставить предыдущие показания и тариф</button>
+              </div>
+            </details>
+            <p class="span">Можно указать только сумму. Если внесены показания, сумма квитанции имеет приоритет над расчётной. Без денежного счёта квитанция не создаёт план. Платёж арендатора напрямую не уменьшает ваши деньги.</p>
+            <button type="submit" class="primary span">Сохранить квитанцию</button>
+            <button type="button" class="secondary span" id="bill-cancel-edit" hidden>Отменить редактирование</button>
+          </form>
+          <div class="scroll"><table><thead><tr><th>Месяц / услуга</th><th>Начислено</th><th>Детализация</th><th>Плательщик / исполнение</th><th></th></tr></thead><tbody id="property-bill-rows"></tbody></table></div>
+        </section>
         <section id="object-movements" class="panel parameters stack" hidden>
           <h2>Доходы и расходы</h2>
           <form method="post" id="object-movement-form" class="grid">

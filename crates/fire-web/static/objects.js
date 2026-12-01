@@ -1,5 +1,6 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
 import {showMovements} from "/object-movements.js";
+import {showBills, clearBills} from "/object-bills.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
 
 const $=id=>document.getElementById(id);
@@ -59,6 +60,7 @@ function hidePrivate() {
   objectForm.reset();
   ownershipForm.reset();
   if(createDialog.open)createDialog.close();
+  clearBills();
   clearCalendar();
   hideCode();
 }
@@ -141,6 +143,7 @@ async function loadDetail() {
   renderResult($("object-result"),current.result);
   showOwnership(current);
   await showMovements(current,people,api,report);
+  await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
   await showSchedule(current,people,api,report,loadDetail);
 }
 async function refresh() {

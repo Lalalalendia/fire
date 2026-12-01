@@ -54,6 +54,8 @@ jobs:
           node tests/object_movements.mjs
           node --check crates/fire-web/static/object-calendar.js
           node tests/object_schedules.mjs
+          node --check crates/fire-web/static/object-bills.js
+          node tests/property_bills.mjs
 
   container:
     runs-on: ubuntu-latest

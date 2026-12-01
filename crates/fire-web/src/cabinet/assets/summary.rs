@@ -147,7 +147,9 @@ pub(super) async fn report(
     .await?;
     tx.commit().await?;
     if rows.len() > 1000 {
-        return Err(ApiError::Bad("Слишком много объектов для одной сводки.".into()));
+        return Err(ApiError::Bad(
+            "Слишком много объектов для одной сводки.".into(),
+        ));
     }
     let mut totals: BTreeMap<Currency, Totals> = BTreeMap::new();
     for (code, amount) in cash {
@@ -166,9 +168,9 @@ pub(super) async fn report(
         let debt = asset_kind(&row.kind).ok_or(ApiError::Internal)?;
         let shares: Vec<Share> =
             serde_json::from_value(row.shares.clone()).map_err(|_| ApiError::Internal)?;
-        let in_share = query.person_id.is_none_or(|person| {
-            shares.iter().any(|share| share.person_id == person)
-        });
+        let in_share = query
+            .person_id
+            .is_none_or(|person| shares.iter().any(|share| share.person_id == person));
         let contract = debt
             && query
                 .person_id
@@ -179,21 +181,25 @@ pub(super) async fn report(
         let value = value_at(&row, query.date)?;
         let Some((date, value)) = value else {
             missing += 1;
-            details.push(json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
-                "allocated":null,"contract_debt":null,"valued_on":null}));
+            details.push(
+                json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
+                "allocated":null,"contract_debt":null,"valued_on":null}),
+            );
             continue;
         };
         if date < query.date {
             stale += 1;
         }
         let weights: Vec<_> = shares.iter().map(|share| share.share_bps).collect();
-        let parts = allocate_money(value, &weights)
-            .map_err(|error| ApiError::Bad(error.to_string()))?;
+        let parts =
+            allocate_money(value, &weights).map_err(|error| ApiError::Bad(error.to_string()))?;
         let amount: Decimal = shares
             .iter()
             .zip(parts)
             .filter(|(share, _)| {
-                query.person_id.is_none_or(|person| share.person_id == person)
+                query
+                    .person_id
+                    .is_none_or(|person| share.person_id == person)
             })
             .map(|(_, part)| part.amount)
             .sum();
@@ -206,9 +212,11 @@ pub(super) async fn report(
         if contract {
             entry.contract_debt += value.amount;
         }
-        details.push(json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
+        details.push(
+            json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
             "allocated":Money::new(amount,value.currency),"valued_on":date,
-            "contract_debt":contract.then_some(value)}));
+            "contract_debt":contract.then_some(value)}),
+        );
     }
     let totals: Vec<_> = totals
         .into_iter()
@@ -217,6 +225,8 @@ pub(super) async fn report(
                 "debt":total.debt,"net":total.assets-total.debt,"contract_debt":total.contract_debt})
         })
         .collect();
-    Ok(Json(json!({"date":query.date,"person_id":query.person_id,"totals":totals,
-        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy})))
+    Ok(Json(
+        json!({"date":query.date,"person_id":query.person_id,"totals":totals,
+        "details":details,"missing":missing,"stale":stale,"legacy_non_cash_accounts":legacy}),
+    ))
 }

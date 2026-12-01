@@ -1,6 +1,7 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
 import {showMovements} from "/object-movements.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
+import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -60,6 +61,7 @@ function hidePrivate() {
   ownershipForm.reset();
   if(createDialog.open)createDialog.close();
   clearAssets();
+  clearCalendar();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -142,6 +144,7 @@ async function loadDetail() {
   showOwnership(current);
   await showMovements(current,people,api,report);
   await showAssetValuation(current,api,report);
+  await showSchedule(current,people,api,report,loadDetail);
 }
 async function refresh() {
   const seq=++loadSequence;
@@ -151,7 +154,7 @@ async function refresh() {
     people=result;
     $("object-overview").hidden=Boolean(path);
     $("object-detail").hidden=!path;
-    if(path)await loadDetail();else{renderPeople();await loadList();await showAssetsOverview(people,api,report);}
+    if(path)await loadDetail();else{renderPeople();await loadList();await showAssetsOverview(people,api,report);await showCalendar(people,api,report);}
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;
   } catch(error) {

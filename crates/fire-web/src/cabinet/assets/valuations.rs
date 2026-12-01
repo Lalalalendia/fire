@@ -59,7 +59,9 @@ pub(super) async fn save(
         || amount.scale() > 2
         || input.valued_on > Utc::now().date_naive()
     {
-        return Err(ApiError::Bad("Проверьте сумму, валюту и дату оценки.".into()));
+        return Err(ApiError::Bad(
+            "Проверьте сумму, валюту и дату оценки.".into(),
+        ));
     }
     let mut tx = cabinet.pool.begin().await?;
     let (kind, archived): (String, bool) = sqlx::query_as(
@@ -89,5 +91,7 @@ pub(super) async fn save(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(json!({"valued_on":input.valued_on,"value":input.value})))
+    Ok(Json(
+        json!({"valued_on":input.valued_on,"value":input.value}),
+    ))
 }

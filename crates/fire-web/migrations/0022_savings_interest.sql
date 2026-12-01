@@ -7,7 +7,7 @@ CREATE TABLE savings_interest_links (
     period_end date NOT NULL,
     linked_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (profile_id, operation_id),
-    FOREIGN KEY (profile_id, object_id) REFERENCES financial_objects(profile_id,id),
+    FOREIGN KEY (profile_id, object_id) REFERENCES financial_objects(profile_id,id) ON DELETE CASCADE,
     FOREIGN KEY (profile_id, operation_id, account_id)
         REFERENCES ledger_entries(profile_id,operation_id,account_id),
     CHECK (period_end = (date_trunc('month', period_end::timestamp) + interval '1 month - 1 day')::date)

@@ -370,22 +370,25 @@ async fn describe(
     let projection = calculate_savings_from_ledger(&input, today);
     input.through = today;
     let actual = calculate_savings_from_ledger(&input, today);
-    match (actual, projection) {
-        (Ok(actual), Ok(projection)) => {
+    match actual {
+        Ok(actual) => {
             if actual.balance.amount != balance {
                 return Err(ApiError::Internal);
             }
             result["reconciliation"] = json!(reconciliation::summarize(&actual.credits, &payments));
             result["past_expected"] = json!(actual.credits);
             result["pending_interest"] = json!(actual.pending_interest);
-            result["forecast"] = json!({
-                "balance":projection.balance,
-                "pending_interest":projection.pending_interest,
-                "credits":projection.credits.into_iter().filter(|row| row.date>today).collect::<Vec<_>>(),
-                "calculation_version":projection.calculation_version,
-            });
+            match projection {
+                Ok(projection) => result["forecast"] = json!({
+                    "balance":projection.balance,
+                    "pending_interest":projection.pending_interest,
+                    "credits":projection.credits.into_iter().filter(|row| row.date>today).collect::<Vec<_>>(),
+                    "calculation_version":projection.calculation_version,
+                }),
+                Err(error) => result["forecast_error"] = json!(error.to_string()),
+            }
         }
-        (Err(error), _) | (_, Err(error)) => result["calculation_error"] = json!(error.to_string()),
+        Err(error) => result["calculation_error"] = json!(error.to_string()),
     }
     Ok(Json(result))
 }

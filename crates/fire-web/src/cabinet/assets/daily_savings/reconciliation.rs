@@ -1,5 +1,5 @@
 use axum::Router;
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use chrono::{Datelike, NaiveDate, Utc};
@@ -27,14 +27,16 @@ pub(super) struct Payment {
     label: String,
     amount: Decimal,
     account_id: Uuid,
+    account_label: String,
 }
 
 pub(super) async fn payments(conn: &mut PgConnection, owner: Uuid, object: Uuid) -> Result<Vec<Payment>, ApiError> {
     let rows = sqlx::query_as(
-        "SELECT s.operation_id,s.period_end,o.happened_on,o.label,e.amount,s.account_id
+        "SELECT s.operation_id,s.period_end,o.happened_on,o.label,e.amount,s.account_id,a.label AS account_label
          FROM savings_interest_links s
          JOIN ledger_operations o ON o.profile_id=s.profile_id AND o.id=s.operation_id
          JOIN ledger_entries e ON e.profile_id=s.profile_id AND e.operation_id=s.operation_id AND e.account_id=s.account_id
+         JOIN ledger_accounts a ON a.profile_id=e.profile_id AND a.id=e.account_id
          WHERE s.profile_id=$1 AND s.object_id=$2 ORDER BY s.period_end,o.happened_on,o.id LIMIT 4097"
     ).bind(owner).bind(object).fetch_all(conn).await?;
     if rows.len() > 4096 {
@@ -48,22 +50,27 @@ pub(super) fn summarize(expected: &[SavingsCredit], payments: &[Payment]) -> Vec
         let receipts: Vec<_> = payments.iter().filter(|row| row.period_end == credit.date).collect();
         let paid: Decimal = receipts.iter().map(|row| row.amount).sum();
         let currency = credit.interest.currency;
-        let status = if receipts.is_empty() { "unconfirmed" } else if paid == credit.interest.amount {
+        let status = if receipts.is_empty() {
+            if credit.interest.amount.is_zero() { "no_accrual" } else { "unconfirmed" }
+        } else if paid == credit.interest.amount {
             "matched"
         } else if paid < credit.interest.amount { "under" } else { "over" };
         json!({"period_end":credit.date,"expected":credit.interest,
-            "paid":Money::new(paid,currency),"difference":Money::new(paid-credit.interest.amount,currency),
+            "paid":Money::new(paid,currency),"difference":(!receipts.is_empty()).then(|| Money::new(paid-credit.interest.amount,currency)),
             "status":status,"receipts":receipts})
     }).collect()
 }
 
 pub(super) async fn guard_terms(conn: &mut PgConnection, owner: Uuid, object: Uuid, terms: &Terms) -> Result<(), ApiError> {
     let incompatible: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM savings_interest_links WHERE profile_id=$1 AND object_id=$2
-          AND period_end <= $3)"
-    ).bind(owner).bind(object).bind(terms.balance_on).fetch_one(conn).await?;
+        "SELECT EXISTS(SELECT 1 FROM savings_interest_links s
+          JOIN financial_cash_objects c ON c.profile_id=s.profile_id AND c.object_id=s.object_id
+          WHERE s.profile_id=$1 AND s.object_id=$2
+          AND (s.period_end <= $3 OR ($4 AND s.account_id<>c.account_id)))"
+    ).bind(owner).bind(object).bind(terms.balance_on)
+        .bind(terms.payment==SavingsPayment::MonthlyCapitalization).fetch_one(conn).await?;
     if incompatible {
-        return Err(ApiError::Bad("Дата начала учёта исключает уже сверенный период.".into()));
+        return Err(ApiError::Bad("Новые условия исключают уже сверенный период или счёт выплаты. Сначала уточните сверку.".into()));
     }
     Ok(())
 }
@@ -90,7 +97,8 @@ async fn scope(conn: &mut PgConnection, owner: Uuid, object: Uuid, lock: bool) -
 
 // Receipts must be real income (two legs), not cash transfers, opening
 // balances, securities sales, FX conversions or a second use of a receipt.
-const RECEIPT_FILTER: &str = "e.amount>0 AND a.kind='cash' AND a.currency=$4
+const RECEIPT_FILTER: &str = "e.amount>0 AND a.kind='cash' AND a.system_key IS NULL AND a.currency=$4
+    AND NOT EXISTS(SELECT 1 FROM portfolio_cash_accounts b WHERE b.profile_id=a.profile_id AND b.cash_account_id=a.id)
     AND coalesce(a.person_id,a.profile_id)=$5
     AND (SELECT count(*) FROM ledger_entries x WHERE x.profile_id=e.profile_id AND x.operation_id=e.operation_id)=2
     AND EXISTS(SELECT 1 FROM ledger_entries x JOIN ledger_accounts i
@@ -113,26 +121,44 @@ async fn account(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> Result<Accou
         .bind(owner).bind(id).fetch_one(conn).await.map_err(ApiError::from)
 }
 
-async fn candidates(State(cabinet): State<Cabinet>, headers: HeaderMap, Path(object): Path<Uuid>) -> Result<Json<Value>, ApiError> {
+#[derive(Deserialize)]
+struct Filter {
+    period_end: NaiveDate,
+    received_on: Option<NaiveDate>,
+}
+
+fn valid_period(date: NaiveDate, start: NaiveDate) -> bool {
+    date > start && date <= Utc::now().date_naive()
+        && date.succ_opt().is_some_and(|next| next.day() == 1)
+}
+
+async fn candidates(State(cabinet): State<Cabinet>, headers: HeaderMap, Path(object): Path<Uuid>, Query(filter): Query<Filter>) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet,&headers).await?;
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
     let scope = scope(&mut tx,owner,object,false).await?;
     let terms = settings_terms(scope.settings)?;
     let account = account(&mut tx,owner,scope.account_id).await?;
+    if !valid_period(filter.period_end, terms.balance_on)
+        || filter.received_on.is_some_and(|date|date<filter.period_end || date>Utc::now().date_naive()) {
+        return Err(ApiError::Bad("Проверьте месяц начисления и дату поступления.".into()));
+    }
     let query = format!("SELECT jsonb_build_object('operation_id',o.id,'date',o.happened_on,'label',o.label,
             'account_id',a.id,'account',a.label,'value',jsonb_build_object('amount',e.amount::text,'currency',e.currency))
         FROM ledger_entries e JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
         JOIN ledger_accounts a ON a.profile_id=e.profile_id AND a.id=e.account_id
-        WHERE e.profile_id=$1 AND o.happened_on>$2 AND ($3::uuid IS NULL OR a.id=$3)
+        WHERE e.profile_id=$1 AND o.happened_on>=$2 AND ($3::uuid IS NULL OR a.id=$3)
+          AND ($6::date IS NULL OR o.happened_on=$6)
           AND {RECEIPT_FILTER}
           AND NOT EXISTS(SELECT 1 FROM savings_interest_links s WHERE s.profile_id=e.profile_id AND s.operation_id=e.operation_id)
-        ORDER BY o.happened_on DESC,o.id LIMIT 200");
+        ORDER BY o.happened_on,o.id LIMIT 201");
     let restrict = (terms.payment == SavingsPayment::MonthlyCapitalization).then_some(scope.account_id);
-    let rows: Vec<Value> = sqlx::query_scalar(&query).bind(owner).bind(terms.balance_on).bind(restrict)
-        .bind(account.currency).bind(account.person_id).fetch_all(&mut *tx).await?;
+    let mut rows: Vec<Value> = sqlx::query_scalar(&query).bind(owner).bind(filter.period_end).bind(restrict)
+        .bind(account.currency).bind(account.person_id).bind(filter.received_on).fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({"available":if scope.archived { vec![] } else { rows }})))
+    let truncated = rows.len()>200;
+    rows.truncate(200);
+    Ok(Json(json!({"available":if scope.archived { vec![] } else { rows },"truncated":truncated})))
 }
 
 #[derive(Deserialize)]
@@ -157,8 +183,7 @@ async fn link(State(cabinet): State<Cabinet>,headers: HeaderMap,Path(object):Pat
     if scope.archived { return Err(ApiError::Conflict); }
     let happened_on = lock_operation(&mut tx,owner,request.operation_id).await?;
     let date = request.period_end;
-    if date<=terms.balance_on || date>Utc::now().date_naive() || happened_on<date
-        || !date.succ_opt().is_some_and(|next|next.day()==1)
+    if !valid_period(date,terms.balance_on) || happened_on<date || happened_on>Utc::now().date_naive()
         || (terms.payment==SavingsPayment::MonthlyCapitalization && request.account_id!=scope.account_id) {
         return Err(ApiError::Bad("Проверьте месяц начисления, дату выплаты и счёт зачисления.".into()));
     }
@@ -176,6 +201,9 @@ async fn link(State(cabinet): State<Cabinet>,headers: HeaderMap,Path(object):Pat
     let eligible: bool = sqlx::query_scalar(&query).bind(owner).bind(request.operation_id).bind(request.account_id)
         .bind(account.currency).bind(account.person_id).fetch_one(&mut *tx).await?;
     if !eligible { return Err(ApiError::Bad("Выберите отдельное поступление процентов в той же валюте и у того же владельца.".into())); }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM savings_interest_links WHERE profile_id=$1 AND object_id=$2")
+        .bind(owner).bind(object).fetch_one(&mut *tx).await?;
+    if count>=4096 { return Err(ApiError::Bad("Слишком много подтверждённых выплат.".into())); }
     sqlx::query("INSERT INTO savings_interest_links(profile_id,object_id,operation_id,account_id,period_end) VALUES($1,$2,$3,$4,$5)")
         .bind(owner).bind(object).bind(request.operation_id).bind(request.account_id).bind(date).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -189,6 +217,9 @@ async fn unlink(State(cabinet):State<Cabinet>,headers:HeaderMap,Path((object,ope
     let scope = scope(&mut tx,owner,object,true).await?;
     if scope.archived { return Err(ApiError::Conflict); }
     lock_operation(&mut tx,owner,operation).await?;
+    let linked: Option<Uuid> = sqlx::query_scalar("SELECT object_id FROM savings_interest_links WHERE profile_id=$1 AND operation_id=$2")
+        .bind(owner).bind(operation).fetch_optional(&mut *tx).await?;
+    if linked.is_some_and(|id| id!=object) { return Err(ApiError::NotFound); }
     sqlx::query("DELETE FROM savings_interest_links WHERE profile_id=$1 AND object_id=$2 AND operation_id=$3")
         .bind(owner).bind(object).bind(operation).execute(&mut *tx).await?;
     tx.commit().await?;

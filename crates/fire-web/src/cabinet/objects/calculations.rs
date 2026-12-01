@@ -149,6 +149,27 @@ fn schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, ApiError> {
     dated_loan_schedule(terms).map_err(|error| ApiError::Bad(error.to_string()))
 }
 
+fn extra_metadata(input: &Value) -> Result<Vec<ExtraMetadata>, ApiError> {
+    serde_json::from_value(
+        input["terms"]
+            .get("prepayments")
+            .cloned()
+            .unwrap_or(json!([])),
+    )
+    .map_err(|_| ApiError::Bad("Проверьте статус досрочного взноса.".into()))
+}
+
+fn recorded_terms(terms: &DatedLoanTerms, statuses: &[ExtraStatus]) -> DatedLoanTerms {
+    let mut recorded = terms.clone();
+    recorded.prepayments = terms
+        .prepayments
+        .iter()
+        .zip(statuses)
+        .filter_map(|(event, status)| (*status == ExtraStatus::Recorded).then_some(*event))
+        .collect();
+    recorded
+}
+
 fn dated_result(
     balance_on: NaiveDate,
     mut terms: DatedLoanTerms,
@@ -160,13 +181,7 @@ fn dated_result(
             "Дата исходного остатка должна совпадать с началом начисления.".into(),
         ));
     }
-    let metadata: Vec<ExtraMetadata> = serde_json::from_value(
-        input["terms"]
-            .get("prepayments")
-            .cloned()
-            .unwrap_or(json!([])),
-    )
-    .map_err(|_| ApiError::Bad("Проверьте статус досрочного взноса.".into()))?;
+    let metadata = extra_metadata(input)?;
     let history_enabled = explicit_origin || metadata.iter().any(|entry| entry.status.is_some());
     let today = Utc::now().date_naive();
     let statuses: Vec<_> = metadata
@@ -247,14 +262,7 @@ fn loan_history(
         .iter()
         .filter(|(date, status)| *status == ExtraStatus::Planned && *date < today)
         .count();
-    let mut recorded_terms = terms.clone();
-    recorded_terms.prepayments = terms
-        .prepayments
-        .iter()
-        .zip(statuses)
-        .filter_map(|(event, status)| (*status == ExtraStatus::Recorded).then_some(*event))
-        .collect();
-    let recorded = schedule(recorded_terms)?;
+    let recorded = schedule(recorded_terms(&terms, statuses))?;
     let initial = (terms.issued_on, terms.principal);
     let mut baseline_terms = terms;
     baseline_terms.prepayments.clear();
@@ -322,4 +330,72 @@ fn balance_curve(
     // Stable ordering retains regular settlement before extras on the same day.
     curve.sort_by_key(|(date, _)| *date);
     curve
+}
+
+pub(in crate::cabinet) fn reconcile_loan(
+    kind: &str,
+    input: &Value,
+    date: NaiveDate,
+    reported: Money,
+) -> Result<Value, ApiError> {
+    if !matches!(kind, "loan" | "mortgage") {
+        return Err(ApiError::Bad("Сверка доступна для кредитов и ипотеки.".into()));
+    }
+    let settings = serde_json::from_value::<Settings>(input.clone())
+        .map_err(|_| ApiError::Bad("Сначала настройте договор.".into()))?;
+    let (balance_on, principal) = match &settings {
+        Settings::Loan {
+            balance_on, terms, ..
+        } => (*balance_on, terms.principal),
+        Settings::DatedLoan {
+            balance_on, terms, ..
+        } => (*balance_on, terms.principal),
+        _ => return Err(ApiError::Bad("Сначала настройте договор.".into())),
+    };
+    if date < balance_on || date > Utc::now().date_naive() {
+        return Err(ApiError::Bad("Дата выписки вне периода учёта договора.".into()));
+    }
+    if principal.currency != reported.currency {
+        return Err(ApiError::Bad("Для сверки нужна валюта договора.".into()));
+    }
+    let (expected, unconfirmed, model) = match settings {
+        Settings::Loan { terms, .. } => {
+            let rows = loan_schedule(terms, None)
+                .map_err(|error| ApiError::Bad(error.to_string()))?;
+            let balance = rows
+                .iter()
+                .rfind(|row| row.date <= date)
+                .map_or(principal, |row| row.remaining);
+            (balance, 0, "monthly_rate")
+        }
+        Settings::DatedLoan { terms, .. } => {
+            let metadata = extra_metadata(input)?;
+            let statuses: Vec<_> = metadata
+                .iter()
+                .map(|entry| entry.status.unwrap_or_default())
+                .collect();
+            let unconfirmed = terms
+                .prepayments
+                .iter()
+                .zip(&statuses)
+                .filter(|(event, status)| event.date <= date && **status != ExtraStatus::Recorded)
+                .count();
+            let mut recorded = recorded_terms(&terms, &statuses);
+            recorded.prepayments.retain(|event| event.date <= date);
+            recorded.as_of = Some(date);
+            let result = schedule(recorded)?;
+            (result.outstanding_principal, unconfirmed, result.calculation_version)
+        }
+        _ => return Err(ApiError::Bad("Сначала настройте договор.".into())),
+    };
+    let difference = reported.amount - expected.amount;
+    Ok(json!({
+        "valued_on":date,
+        "reported_principal":reported,
+        "estimated_principal":expected,
+        "difference":Money::new(difference,reported.currency),
+        "matches":difference.is_zero(),
+        "unconfirmed_count":unconfirmed,
+        "calculation_model":model
+    }))
 }

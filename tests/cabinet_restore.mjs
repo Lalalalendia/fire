@@ -103,6 +103,7 @@ async function verify(){
     assert.equal(strategy.result.variants[3].cash.amount,"11345.67");
     assert.equal(Number(strategy.result.variants[3].locked_deposit.amount),1000);
     assert.equal(saved.object_strategies[0].id,strategyId);
+    assert.deepEqual(saved.object_strategies[0].snapshot.object_revisions,{loan:2,deposit:2});
     await call(strategyPath,404,{cookie:otherCookie});
     const ledgerPath="/portfolios/"+portfolio+"/ledger";
     const reconciled=(await call(ledgerPath,200,{cookie})).data.trades[0];

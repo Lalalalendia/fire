@@ -334,7 +334,9 @@ for(const width of [375,1440]){
             return response.json();
         })()`);
         assert.equal(exported.plan_matches.filter(row=>row.plan_id===bill.plan_id&&row.operation_id===payment.id).length,1);
-        assert.ok(exported.object_strategies.some(row=>row.id===savedComparison.id));
+        const exportedStrategy=exported.object_strategies.find(row=>row.id===savedComparison.id);
+        assert.deepEqual(exportedStrategy.snapshot.object_revisions,{loan:strategySettings.revision,deposit:depositBefore.revision});
+        assert.equal(exportedStrategy.snapshot.deposit_template.annual_percent,"15");
         await audit("20-ledger");
         await b.navigate(origin+"/");await audit("21-strategies");
         await b.navigate(origin+"/tools");await audit("22-calculators");

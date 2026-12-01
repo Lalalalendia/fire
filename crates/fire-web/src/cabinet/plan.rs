@@ -1,3 +1,5 @@
+mod months;
+
 use std::collections::BTreeMap;
 
 use axum::extract::{Json, Path, Query, State};
@@ -269,8 +271,9 @@ pub(super) async fn calendar(
     }
     let forecast =
         forecast(&opening, &[], &events).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let months = months::summarize(&forecast, range.as_of, range.through);
     Ok(Json(
-        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast}),
+        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast, "months": months}),
     ))
 }
 

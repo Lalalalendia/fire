@@ -203,7 +203,16 @@ async function loadDetail() {
   $("save-object").disabled=current.archived;
   $("archive-object").textContent=current.archived?"Восстановить":"Архивировать";
   renderFields($("object-fields"),current);
-  renderResult($("object-result"),current.result);
+  const result=$("object-result");
+  renderResult(result,current.result,current);
+  if(current.result?.type==="loan") {
+    let editor=$("loan-editor");
+    if(!editor) {
+      editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
+      objectForm.before(editor);editor.append(el("summary","Условия и настройки кредита"),objectForm);
+    }
+    editor.before(result);editor.open=false;
+  }
   showOwnership(current);
   await showMovements(current,people,api,report);
   await showBills(current,people,api,report,()=>showMovements(current,people,api,report));

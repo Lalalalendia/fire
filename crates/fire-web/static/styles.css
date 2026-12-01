@@ -297,3 +297,23 @@ textarea {
   #create-object-form { max-height: none; }
   .create-scroll { flex: none; overflow: visible; }
 }
+
+/* Loan overview uses the same compact panels and controls as the cabinet. */
+.loan-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.loan-metric { display: grid; align-content: start; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; min-width: 0; }
+.loan-metric small { color: var(--muted); font-size: 13px; }
+.loan-metric strong { font-size: clamp(17px,2.4vw,25px); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.loan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.loan-actions a { border-radius: 7px; text-decoration: none; }
+.loan-disclosure, .loan-advanced { border-top: 1px solid var(--line); }
+.loan-disclosure > summary, .loan-advanced > summary { padding-inline: 0; }
+.loan-disclosure > p { color: var(--muted); font-size: 13px; }
+.loan-events, .loan-advanced fieldset { margin-top: 6px; }
+.loan-events .event-editor, .loan-advanced .event-editor { margin-bottom: 0; }
+.loan-editor > #object-form { border: 0; background: transparent; padding-top: 0; }
+@media (max-width: 620px) { .loan-metrics { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { #object-fields .event-editor { grid-template-columns: 1fr; } }
+.loan-curve { display: block; width: 100%; height: auto; max-height: 210px; }
+.loan-curve-baseline { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.loan-curve-forecast { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.loan-curve-range { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }

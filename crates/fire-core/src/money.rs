@@ -86,3 +86,52 @@ pub(crate) fn check_horizon(start: NaiveDate, end: NaiveDate) -> Result<(), Calc
     }
     Ok(())
 }
+
+
+/// Distribute signed money by positive shares in basis points (10_000 = 100%).
+/// The largest-remainder rule assigns leftover minor units by descending
+/// remainder, then by input order. Callers must provide a stable owner order.
+pub fn allocate_money(total: Money, shares_bps: &[u32]) -> Result<Vec<Money>, CalculationError> {
+    if shares_bps.is_empty()
+        || shares_bps.len() > 100
+        || shares_bps.iter().any(|share| !(1..=10_000).contains(share))
+        || shares_bps
+            .iter()
+            .map(|&share| u64::from(share))
+            .sum::<u64>()
+            != 10_000
+    {
+        return Err(CalculationError::InvalidTerms("доли (сумма 100%)"));
+    }
+    let mut absolute = total.amount.abs();
+    check_amount(absolute, "распределяемая сумма")?;
+    absolute.rescale(2);
+    let cents = absolute.mantissa();
+    let mut parts: Vec<_> = shares_bps
+        .iter()
+        .enumerate()
+        .map(|(index, &share)| {
+            let weighted = cents * i128::from(share);
+            (index, weighted / 10_000, weighted % 10_000)
+        })
+        .collect();
+    let leftover = cents - parts.iter().map(|part| part.1).sum::<i128>();
+    parts.sort_unstable_by_key(|&(index, _, remainder)| (std::cmp::Reverse(remainder), index));
+    let leftover = usize::try_from(leftover)
+        .map_err(|_| CalculationError::InvalidAmount("распределяемая сумма"))?;
+    for part in parts.iter_mut().take(leftover) {
+        part.1 += 1;
+    }
+    parts.sort_unstable_by_key(|part| part.0);
+    Ok(parts
+        .into_iter()
+        .map(|(_, cents, _)| {
+            let signed = if total.amount < Decimal::ZERO {
+                -cents
+            } else {
+                cents
+            };
+            Money::new(Decimal::from_i128_with_scale(signed, 2), total.currency)
+        })
+        .collect())
+}

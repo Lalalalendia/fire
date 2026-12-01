@@ -7,7 +7,7 @@ use fire_core::Currency;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::types::Json as DbJson;
+use sqlx::{Postgres, Transaction, types::Json as DbJson};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth, label};
@@ -32,16 +32,16 @@ pub(super) struct NewAccount {
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Entry {
-    account_id: Uuid,
-    amount: Decimal,
+    pub(super) account_id: Uuid,
+    pub(super) amount: Decimal,
 }
 
 #[derive(Deserialize)]
 pub(super) struct NewOperation {
-    id: Uuid,
-    happened_on: NaiveDate,
-    label: String,
-    entries: Vec<Entry>,
+    pub(super) id: Uuid,
+    pub(super) happened_on: NaiveDate,
+    pub(super) label: String,
+    pub(super) entries: Vec<Entry>,
 }
 
 pub(super) async fn accounts(
@@ -54,7 +54,7 @@ pub(super) async fn accounts(
             SELECT a.id, a.label, a.kind, a.currency, coalesce(sum(e.amount), 0)::text AS balance
             FROM ledger_accounts a
             LEFT JOIN ledger_entries e ON e.profile_id = a.profile_id AND e.account_id = a.id
-            WHERE a.profile_id = $1 GROUP BY a.id, a.profile_id
+            WHERE a.profile_id = $1 AND a.system_key IS NULL GROUP BY a.id, a.profile_id
             ORDER BY a.kind, a.label, a.id
         ) row",
     )
@@ -102,10 +102,22 @@ pub(super) async fn operations(
 pub(super) async fn post_operation(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Json(mut request): Json<NewOperation>,
+    Json(request): Json<NewOperation>,
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
+    let id = request.id;
+    let mut tx = cabinet.pool.begin().await?;
+    write_operation(&mut tx, owner, request).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id": id})))
+}
+
+pub(super) async fn write_operation(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    mut request: NewOperation,
+) -> Result<(), ApiError> {
     let label = label(&request.label)?;
     if request.happened_on > Utc::now().date_naive() {
         return Err(ApiError::Bad(
@@ -134,23 +146,21 @@ pub(super) async fn post_operation(
     let canonical =
         json!({"label": label, "happened_on": request.happened_on, "entries": request.entries});
     let id = request.id;
-    let mut tx = cabinet.pool.begin().await?;
     let updated = sqlx::query("INSERT INTO ledger_operations (profile_id, id, happened_on, label, request) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
         .bind(owner).bind(id).bind(request.happened_on).bind(label).bind(DbJson(&canonical))
-        .execute(&mut *tx).await?.rows_affected();
+        .execute(&mut **tx).await?.rows_affected();
     if updated == 0 {
         let saved: Value = sqlx::query_scalar(
             "SELECT request FROM ledger_operations WHERE profile_id = $1 AND id = $2",
         )
         .bind(owner)
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if saved != canonical {
             return Err(ApiError::Conflict);
         }
-        tx.commit().await?;
-        return Ok(Json(json!({"id": id})));
+        return Ok(());
     }
     let ids = ids.into_iter().collect::<Vec<_>>();
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
@@ -158,7 +168,7 @@ pub(super) async fn post_operation(
     )
     .bind(owner)
     .bind(&ids)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     if rows.len() != ids.len() {
         return Err(ApiError::NotFound);
@@ -170,13 +180,12 @@ pub(super) async fn post_operation(
         *totals.entry(currency).or_default() += entry.amount;
         sqlx::query("INSERT INTO ledger_entries (profile_id, operation_id, account_id, currency, amount) VALUES ($1,$2,$3,$4,$5)")
             .bind(owner).bind(id).bind(entry.account_id).bind(currency).bind(entry.amount)
-            .execute(&mut *tx).await?;
+            .execute(&mut **tx).await?;
     }
     if totals.values().any(|total| !total.is_zero()) {
         return Err(ApiError::Bad(
             "Сумма проводок по каждой валюте должна равняться нулю.".into(),
         ));
     }
-    tx.commit().await?;
-    Ok(Json(json!({"id": id})))
+    Ok(())
 }

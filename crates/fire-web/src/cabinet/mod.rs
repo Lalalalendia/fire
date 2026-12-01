@@ -1,4 +1,5 @@
 mod auth;
+mod fx;
 mod ledger;
 mod plan;
 
@@ -23,6 +24,8 @@ pub(crate) struct Cabinet {
     origin: String,
     secure: bool,
     auth_slots: Arc<Semaphore>,
+    source_slots: Arc<Semaphore>,
+    http: reqwest::Client,
 }
 
 impl Cabinet {
@@ -59,6 +62,11 @@ impl Cabinet {
             origin: url.origin().ascii_serialization(),
             secure,
             auth_slots: Arc::new(Semaphore::new(4)),
+            source_slots: Arc::new(Semaphore::new(2)),
+            http: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(8))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
         };
         auth::prepare(&cabinet).await?;
         Ok(cabinet)
@@ -112,6 +120,11 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
         .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
         .route("/api/v1/cabinet/calendar", get(plan::calendar))
+        .route("/api/v1/cabinet/fx", get(fx::valuation))
+        .route("/api/v1/cabinet/fx/manual", post(fx::save))
+        .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
+        .route("/api/v1/cabinet/fx/cbr", post(fx::fetch_cbr))
+        .route("/api/v1/cabinet/fx/exchange", post(fx::exchange))
         .route("/api/v1/cabinet/export", get(export))
         .with_state(cabinet)
 }
@@ -124,6 +137,7 @@ pub(super) enum ApiError {
     Conflict,
     NotFound,
     Busy,
+    Source,
     Internal,
 }
 
@@ -154,6 +168,10 @@ impl IntoResponse for ApiError {
             Self::Busy => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Повторите вход позже.".into(),
+            ),
+            Self::Source => (
+                StatusCode::BAD_GATEWAY,
+                "Банк России не вернул курс на выбранную дату.".into(),
             ),
             Self::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -240,7 +258,9 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM ledger_entries e WHERE profile_id = $1),
             'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_comparisons s WHERE profile_id = $1),
             'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
-            'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1)
+            'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
+            'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
+            'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

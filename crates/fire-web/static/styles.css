@@ -118,3 +118,6 @@ nav a + a { margin-left: 18px; }
 #plan-heading h2 { font-size: 17px; }
 .plan-match { display: flex; flex-wrap: wrap; gap: 7px; align-items: end; }
 .plan-match label { min-width: 100px; flex: 1; }
+.inline-field { display: flex; align-items: center; gap: 8px; }
+.inline-field input[type="checkbox"] { width: auto; min-height: auto; }
+#capital-total { padding-block: 0 12px; }

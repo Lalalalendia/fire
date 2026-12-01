@@ -7,6 +7,10 @@ const credit = operation.elements.credit;
 const debit = operation.elements.debit;
 const planForm = document.querySelector("#plan-form");
 const calendarForm = document.querySelector("#calendar-form");
+const valuationForm = document.querySelector("#valuation-form");
+const rateForm = document.querySelector("#rate-form");
+const exchangeForm = document.querySelector("#exchange-form");
+let pendingExchange;
 let pendingOperation;
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
@@ -71,9 +75,12 @@ async function refresh() {
     ])));
     choices(credit, accounts);
     choices(debit, accounts);
-    choices(planForm.elements.account_id, accounts.filter(account => account.kind === "cash"));
+    const cashAccounts = accounts.filter(account => account.kind === "cash");
+    choices(planForm.elements.account_id, cashAccounts);
+    choices(exchangeForm.elements.pay_from, cashAccounts);
+    choices(exchangeForm.elements.receive_to, cashAccounts);
     renderPlans(plans, operations);
-    await showCalendar(Object.fromEntries(new FormData(calendarForm)));
+    await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
       o.happened_on, o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
     ])));
@@ -88,6 +95,7 @@ async function refresh() {
     workspace.hidden = true;
     access.hidden = false;
     pendingOperation = undefined;
+    pendingExchange = undefined;
     hideCode();
   }
 }
@@ -212,9 +220,77 @@ handleSubmit(planForm, async ({direction, ...fields}) => {
   report("План добавлен.");
 });
 handleSubmit(calendarForm, showCalendar);
+
+async function showValuation() {
+  const values = valuationForm.elements;
+  const query = new URLSearchParams({date:values.date.value, currency:values.currency.value,
+    allow_older:String(values.allow_older.checked)});
+  const result = await api("/fx?" + query);
+  const number = new Intl.NumberFormat("ru", {style:"currency", currency:result.currency});
+  document.querySelector("#capital-total").textContent = result.complete
+    ? "Капитал на выбранную дату — " + number.format(result.total)
+    : "Для части остатков не хватает курса. Оценённая сумма — " + number.format(result.valued_subtotal);
+  document.querySelector("#capital-rows").replaceChildren(...result.balances.map(balance => {
+    const source = document.createElement("span");
+    const provenance = balance.provenance;
+    if (provenance?.source === "manual") {
+      source.append(balance.rate + " · личный курс ");
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "secondary";
+      reset.textContent = "Сбросить";
+      reset.addEventListener("click", async () => {
+        reset.disabled = true;
+        try { await api("/fx/manual/" + provenance.id + "/reset", {}); await showValuation(); }
+        catch (error) { report(error.message, true); reset.disabled = false; }
+      });
+      source.append(reset);
+    } else if (provenance?.source === "cbr") {
+      const rateText = new Intl.NumberFormat("ru",{maximumFractionDigits:8}).format(balance.rate);
+      source.textContent = rateText + " · Банк России, " + provenance.effective_on;
+    } else {
+      source.textContent = provenance ? "Та же валюта" : "Нет курса";
+    }
+    return row([balance.currency, balance.amount, balance.converted ?? "—", source]);
+  }));
+}
+
+handleSubmit(valuationForm, showValuation);
+handleSubmit(rateForm, async fields => {
+  const rate = fields.rate.trim().replace(/\s/g,"").replace(",", ".");
+  await api("/fx/manual", {...fields, rate});
+  rateForm.elements.rate.value = "";
+  await showValuation();
+  report("Личный курс сохранён.");
+});
+document.querySelector("#load-cbr").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await api("/fx/cbr", {date:valuationForm.elements.date.value});
+    await showValuation();
+    report("Загружены курсы на " + result.effective_on + ".");
+  } catch (error) { report(error.message, true); }
+  finally {button.disabled = false;}
+});
+handleSubmit(exchangeForm, async fields => {
+  const request = {...fields, paid:normalizedAmount(fields.paid), received:normalizedAmount(fields.received), fee:normalizedAmount(fields.fee)};
+  const key = JSON.stringify(request);
+  if (pendingExchange?.key !== key) pendingExchange = {key, id:crypto.randomUUID()};
+  await api("/fx/exchange", {id:pendingExchange.id, ...request});
+  pendingExchange = undefined;
+  exchangeForm.reset();
+  exchangeForm.elements.happened_on.value = date.format(new Date());
+  await refresh();
+  report("Обмен записан.");
+});
 const today = date.format(new Date());
 operation.elements.happened_on.value = today;
 planForm.elements.due_on.value = today;
 calendarForm.elements.as_of.value = today;
+valuationForm.elements.date.value = today;
+rateForm.elements.starts_on.value = today;
+rateForm.elements.ends_on.value = today;
+exchangeForm.elements.happened_on.value = today;
 calendarForm.elements.through.value = date.format(Date.now() + 90 * 86400000);
 refresh().catch(error => report(error.message, true));

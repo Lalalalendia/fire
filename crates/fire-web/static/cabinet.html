@@ -94,6 +94,39 @@
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
           </section>
           <section class="panel table-panel">
+            <h2>Валюты и оценка капитала</h2>
+            <form method="post" id="valuation-form" class="parameters grid">
+              <label>Дата оценки<input name="date" type="date" required></label>
+              <label>Валюта отчёта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label class="inline-field span"><input name="allow_older" type="checkbox"> Показать последний доступный курс при пропуске даты</label>
+              <button type="submit" class="secondary">Оценить</button>
+              <button id="load-cbr" type="button" class="secondary">Загрузить курсы ЦБ</button>
+            </form>
+            <p id="capital-total" class="parameters" role="status"></p>
+            <div class="scroll"><table><thead><tr><th>Валюта</th><th>Исходная сумма</th><th>Оценка</th><th>Курс и источник</th></tr></thead><tbody id="capital-rows"></tbody></table></div>
+            <details class="parameters"><summary>Задать свой курс</summary>
+              <form method="post" id="rate-form" class="grid">
+                <label>Исходная валюта<select name="base"><option>USD</option><option>RUB</option><option>BYN</option><option>KZT</option><option>EUR</option></select></label>
+                <label>Валюта оценки<select name="quote"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+                <label>Начало действия<input name="starts_on" type="date" required></label>
+                <label>Конец действия<input name="ends_on" type="date" required></label>
+                <label class="span">Сколько единиц валюты оценки за одну исходную<input name="rate" inputmode="decimal" required></label>
+                <button type="submit" class="secondary span">Сохранить курс</button>
+              </form>
+            </details>
+            <details class="parameters"><summary>Записать обмен валюты</summary>
+              <form method="post" id="exchange-form" class="grid">
+                <label>Списать со счёта<select name="pay_from" required></select></label>
+                <label>Зачислить на счёт<select name="receive_to" required></select></label>
+                <label>Списано за обмен<input name="paid" inputmode="decimal" required></label>
+                <label>Получено<input name="received" inputmode="decimal" required></label>
+                <label>Комиссия в валюте списания<input name="fee" inputmode="decimal" value="0" required></label>
+                <label>Дата обмена<input name="happened_on" type="date" required></label>
+                <button type="submit" class="secondary span">Записать обмен</button>
+              </form>
+            </details>
+          </section>
+          <section class="panel table-panel">
             <h2>Сохранённые расчёты</h2>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Версия расчёта</th><th>Результат</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
           </section>

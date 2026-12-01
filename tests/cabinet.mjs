@@ -69,6 +69,40 @@ assert.equal(data.plan_matches.length, 1);
 assert.equal(data.comparisons.length, 1);
 assert.equal((await call("/export", 200, {cookie:other.cookie})).result.operations.length, 0);
 
+const usd = (await call("/accounts", 200, {cookie:c, body:{kind:"cash", label:"Доллары", currency:"USD"}})).result.id;
+const fxMovement = {id:randomUUID(), happened_on:date, pay_from:cash, receive_to:usd, paid:"90", received:"1", fee:"2"};
+await call("/fx/exchange", 200, {cookie:c, body:fxMovement});
+await call("/fx/exchange", 200, {cookie:c, body:fxMovement});
+await call("/fx/exchange", 409, {cookie:c, body:{...fxMovement, paid:"89"}});
+const fxQuery = "/fx?currency=RUB&date=" + date;
+const valuation = async () => (await call(fxQuery, 200, {cookie:c})).result;
+let value = await valuation();
+assert.equal(value.complete, false);
+assert.equal(Number(value.valued_subtotal), 378);
+const preferred = {base:"USD", quote:"RUB", starts_on:date, ends_on:date, rate:"93.50"};
+const rangeRate = {...preferred, starts_on:"1900-01-01", ends_on:"2200-01-01", rate:"80"};
+const personal = await call("/fx/manual", 200, {cookie:c, body:preferred});
+await call("/fx/manual", 200, {cookie:c, body:rangeRate});
+await call("/fx/manual/" + personal.result.id + "/reset", 404, {cookie:other.cookie, body:{}});
+value = await valuation();
+assert.equal(Number(value.total), 471.50);
+assert.equal(value.balances.find(b => b.currency === "USD").provenance.id, personal.result.id);
+await call("/fx/manual/" + personal.result.id + "/reset", 200, {cookie:c, body:{}});
+assert.equal(Number((await valuation()).total), 458);
+const fxHistory = (await call("/export", 200, {cookie:c})).result.exchange_operations;
+assert.equal(fxHistory.length, 1);
+assert.equal(fxHistory[0].paid_amount, "90.00");
+assert.equal(fxHistory[0].fee, "2.00");
+if (process.env.FIRE_TEST_CBR_DATE) {
+    const response = await call("/fx/cbr", 200, {cookie:c, body:{date:process.env.FIRE_TEST_CBR_DATE}});
+    assert.equal(response.result.source, "cbr");
+    assert.ok(response.result.currencies >= 3);
+    const official = (await call("/fx?currency=BYN&date=" + date + "&allow_older=true", 200, {cookie:c})).result;
+    assert.equal(official.complete, true);
+    assert.ok(official.balances.find(b => b.currency === "USD").provenance.ids.length >= 2);
+    console.log("Historical CBR XML fetched and cross-valuation verified.");
+}
+
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);

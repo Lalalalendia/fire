@@ -147,7 +147,10 @@ pub fn calculate_savings(input: &SavingsInput) -> Result<SavingsValue, Calculati
             check_amount(balance, "остаток после движения")?;
         }
         day = next;
-        if day.succ_opt().is_none_or(|next| next.month() != day.month()) {
+        if day
+            .succ_opt()
+            .is_none_or(|next| next.month() != day.month())
+        {
             let interest = accrued.rounded();
             credited += interest;
             check_amount(credited, "выплаченные проценты")?;

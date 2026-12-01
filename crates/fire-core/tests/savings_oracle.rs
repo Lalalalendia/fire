@@ -34,9 +34,7 @@ fn oracle(input: &SavingsInput) -> SavingsValue {
     let mut numerator = 0_i128;
     let mut credited = 0_i128;
     let mut credits = Vec::new();
-    let rounded = |value: i128| {
-        value / DIVISOR + i128::from(value % DIVISOR * 2 >= DIVISOR)
-    };
+    let rounded = |value: i128| value / DIVISOR + i128::from(value % DIVISOR * 2 >= DIVISOR);
     while day < input.through {
         day = day.succ_opt().unwrap();
         let rate = input
@@ -56,7 +54,9 @@ fn oracle(input: &SavingsInput) -> SavingsValue {
         let base = if balance < minimum {
             0
         } else {
-            input.maximum_eligible.map_or(balance, |cap| balance.min(cents(cap)))
+            input
+                .maximum_eligible
+                .map_or(balance, |cap| balance.min(cents(cap)))
         };
         numerator += base * rate_units(rate) * weight;
         for movement in input.movements.iter().filter(|row| row.date == day) {
@@ -66,12 +66,13 @@ fn oracle(input: &SavingsInput) -> SavingsValue {
                 -cents(movement.amount)
             };
         }
-        let month_end = day.day() == match day.month() {
-            2 if leap => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
+        let month_end = day.day()
+            == match day.month() {
+                2 if leap => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
         if month_end {
             let interest = rounded(numerator);
             credited += interest;
@@ -136,19 +137,41 @@ fn input(start: NaiveDate, days: u64, opening: i128, rate: Decimal) -> SavingsIn
 #[test]
 fn variable_balances_match_independent_integer_reference() {
     let mut count = 0;
-    for start in ["1900-02-28", "2000-02-28", "2023-12-30", "2024-01-31", "2024-02-28"] {
+    for start in [
+        "1900-02-28",
+        "2000-02-28",
+        "2023-12-30",
+        "2024-01-31",
+        "2024-02-28",
+    ] {
         for days in [0, 1, 2, 31, 32, 93] {
             for opening in [0, 10_000, 1_000_001] {
-                for rate in [Decimal::ZERO, Decimal::new(15, 0), Decimal::new(9999999999, 8)] {
-                    for payment in [SavingsPayment::MonthlyCapitalization, SavingsPayment::MonthlyPayout] {
-                        for basis in [InterestDayCount::ActualByCalendarYear, InterestDayCount::Actual365Fixed] {
-                            for (min, cap) in [(None, None), (Some(money(10_000)), Some(money(200_000)))] {
+                for rate in [
+                    Decimal::ZERO,
+                    Decimal::new(15, 0),
+                    Decimal::new(9999999999, 8),
+                ] {
+                    for payment in [
+                        SavingsPayment::MonthlyCapitalization,
+                        SavingsPayment::MonthlyPayout,
+                    ] {
+                        for basis in [
+                            InterestDayCount::ActualByCalendarYear,
+                            InterestDayCount::Actual365Fixed,
+                        ] {
+                            for (min, cap) in
+                                [(None, None), (Some(money(10_000)), Some(money(200_000)))]
+                            {
                                 let mut terms = input(date(start), days, opening, rate);
                                 terms.payment = payment;
                                 terms.day_count = basis;
                                 terms.minimum_balance = min;
                                 terms.maximum_eligible = cap;
-                                assert_eq!(calculate_savings(&terms).unwrap(), oracle(&terms), "{terms:?}");
+                                assert_eq!(
+                                    calculate_savings(&terms).unwrap(),
+                                    oracle(&terms),
+                                    "{terms:?}"
+                                );
                                 count += 1;
                             }
                         }
@@ -177,8 +200,16 @@ fn published_daily_balance_examples_and_unrounded_month() {
     terms.balance_on = date("2024-11-30");
     terms.opening = money(13_000_000);
     terms.movements = vec![
-        SavingsMovement { date: date("2024-12-11"), direction: Flow::In, amount: money(5_000_000) },
-        SavingsMovement { date: date("2024-12-22"), direction: Flow::Out, amount: money(7_000_000) },
+        SavingsMovement {
+            date: date("2024-12-11"),
+            direction: Flow::In,
+            amount: money(5_000_000),
+        },
+        SavingsMovement {
+            date: date("2024-12-22"),
+            direction: Flow::Out,
+            amount: money(7_000_000),
+        },
     ];
     let value = calculate_savings(&terms).unwrap();
     assert_eq!(value.credited_interest, money(180_328));
@@ -190,7 +221,10 @@ fn published_daily_balance_examples_and_unrounded_month() {
     terms.movements.clear();
     terms.rate_changes.clear();
     terms.day_count = InterestDayCount::Actual365Fixed;
-    assert_eq!(calculate_savings(&terms).unwrap().credited_interest, money(5));
+    assert_eq!(
+        calculate_savings(&terms).unwrap().credited_interest,
+        money(5)
+    );
 }
 
 #[test]

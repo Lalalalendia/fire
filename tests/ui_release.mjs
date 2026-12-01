@@ -168,6 +168,11 @@ for(const width of [375,1440]){
             await click('#cabinet-views [data-view="'+view+'"]');
             await b.wait(visible("cabinet-view-"+view),view);
             await audit("09-"+view);
+            if(view==="summary"){
+                await submit("#object-summary-form",{currency:"RUB"});
+                await b.wait("document.querySelector('#object-capital-totals h3')?.textContent==='Сводка в RUB'","Reporting currency");
+                await audit("09-summary-currency");
+            }
         }
         for(const [id,label,name,ready] of [
             [deposit,"Вклад","10-deposit",visible("object-result")],

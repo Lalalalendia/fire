@@ -1,4 +1,4 @@
-import {formatMoney} from "/object-cards.js";
+import {formatMoney, metricGrid} from "/object-cards.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -19,6 +19,36 @@ export function clearAssets() {
   $("object-valuation-form").reset();
   const editor=$("property-valuation-editor");if(editor)editor.open=false;
 }
+function convertedCard(report) {
+  const card=el("section");
+  card.className="panel parameters stack";
+  card.append(el("h3","Сводка в "+report.currency));
+  if(report.complete||report.rates.length){
+    const amounts=report.valued_subtotal;
+    const money=amount=>formatMoney({amount,currency:report.currency});
+    metricGrid(card,[
+      [report.complete?"Известный чистый капитал":"Чистый капитал по доступным курсам",money(amounts.net)],
+      ["Доступные деньги",money(amounts.cash)],
+      ["Активы",money(amounts.assets)],
+      ["Обязательства",money(amounts.debt)],
+      ["Договорный долг · справочно",money(amounts.contract_debt)]
+    ]);
+  }
+  if(!report.complete)card.append(el("p","Нет курса для "+report.missing_rates.join(", ")+". Полная сумма в "+report.currency+" недоступна."));
+  if(report.rates.length){
+    const applied=el("details");
+    applied.append(el("summary","Курсы для сводки"));
+    for(const row of report.rates){
+      if(row.provenance.source==="same_currency")continue;
+      const source=row.provenance.source==="manual"
+        ?"ручной курс, "+row.provenance.starts_on+" — "+row.provenance.ends_on
+        :"курс ЦБ на "+row.provenance.effective_on;
+      applied.append(el("p",row.currency+" → "+report.currency+" · "+row.rate+" · "+source));
+    }
+    if(applied.children.length>1)card.append(applied);
+  }
+  return card;
+}
 export async function showAssetsOverview(people,api,report) {
   const form=$("object-summary-form"), select=form.elements.person_id, previous=select.value;
   select.replaceChildren(new Option("Все",""),...people.map(p=>new Option(p.label+(p.archived?" · Архив":""),p.id)));
@@ -26,10 +56,15 @@ export async function showAssetsOverview(people,api,report) {
   $("summary-person-label").hidden=people.length<=1;
   if(!form.elements.date.value)form.elements.date.value=today();
   form.elements.date.max=today();
+  const showOlder=()=>{$("summary-older-label").hidden=!form.elements.currency.value;};
+  form.elements.currency.onchange=showOlder;
+  showOlder();
   async function load(fields) {
     if(!fields.person_id)delete fields.person_id;
+    if(!fields.currency){delete fields.currency;delete fields.allow_older;}
     const data=await api("/summary?"+new URLSearchParams(fields));
     const cards=[];
+    if(data.report_currency&&data.totals.length)cards.push(convertedCard(data.report_currency));
     for(const t of data.totals) {
       const card=el("div");card.className="panel capital-card";
       const caption=el("span","Известный чистый капитал · "+t.currency);caption.className="muted-copy";

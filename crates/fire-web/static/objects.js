@@ -11,14 +11,47 @@ const access=$("object-access"), workspace=$("object-workspace"), status=$("obje
 const createDialog=$("object-create"), createForm=$("create-object-form");
 const objectForm=$("object-form"), ownershipForm=$("ownership-form");
 const path=location.pathname.match(/^\/cabinet\/objects\/([^/]+)$/);
-const types={cash:"Деньги и счета",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
-  credit_card:"Кредитная карта",installment:"Рассрочка",portfolio:"Инвестиционный портфель",
-  margin:"Маржинальное кредитование",property:"Недвижимость / аренда",income:"Доход",expense:"Расход",other:"Другой объект"};
+const types={mortgage:"Ипотека",loan:"Кредит",deposit:"Вклад",portfolio:"Инвестиционный портфель",
+  credit_card:"Кредитная карта",installment:"Рассрочка",property:"Недвижимость / аренда",
+  income:"Доход",expense:"Расход",cash:"Деньги и счета",savings:"Накопительный счёт",
+  margin:"Маржинальное кредитование",other:"Другой объект"};
+const createTitles={...types,income:"Доход / зарплата / фриланс",expense:"Регулярные и разовые расходы"};
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 let people=[], current=null, nextCursor=null, pendingId=null;
 let loadSequence=0;
-for(const [kind,title] of Object.entries(types)) createForm.elements.kind.append(new Option(title,kind));
+function objectIcon(kind) {
+  const ns="http://www.w3.org/2000/svg";
+  const icon=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
+  icon.setAttribute("class","object-icon");
+  icon.setAttribute("viewBox","0 0 24 24");
+  icon.setAttribute("aria-hidden","true");
+  icon.setAttribute("focusable","false");
+  use.setAttribute("href","#object-icon-"+(Object.hasOwn(types,kind)?kind:"other"));
+  icon.append(use);
+  return icon;
+}
+for(const [kind,title] of Object.entries(createTitles)){
+  const tile=el("label");tile.className="object-kind";
+  const radio=el("input");radio.type="radio";radio.name="kind";radio.value=kind;radio.required=true;
+  const content=el("span");content.className="object-kind-content";
+  content.append(objectIcon(kind),el("span",title));tile.append(radio,content);
+  $("object-kinds").append(tile);
+}
+function syncCreateName() {
+  const selected=createForm.elements.kind.value;
+  $("create-name").hidden=!selected;
+  createForm.querySelector('button[type="submit"]').disabled=!selected||!createForm.elements.label.value.trim();
+}
+let suggestedName="";
+$("object-kinds").addEventListener("change",()=>{
+  const selected=createForm.elements.kind.value;
+  const input=createForm.elements.label;
+  if(!input.value.trim()||input.value===suggestedName)input.value=types[selected]??"";
+  suggestedName=types[selected]??"";
+  syncCreateName();
+});
+createForm.elements.label.addEventListener("input",syncCreateName);
 
 async function api(path, body) {
   const options=body===undefined?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
@@ -48,6 +81,7 @@ function hidePrivate() {
   loadSequence++;
   people=[];current=null;nextCursor=null;pendingId=null;
   workspace.hidden=true;
+  $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
   $("people-list").replaceChildren();
   $("object-fields").replaceChildren();
@@ -96,11 +130,30 @@ function renderPeople() {
     return row;
   }));
 }
+const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
+function showOverviewView() {
+  const view=location.hash.slice(1);
+  const selected=viewLinks.some(link=>link.dataset.view===view)?view:"objects";
+  for(const link of viewLinks) {
+    const active=link.dataset.view===selected;
+    $("cabinet-view-"+link.dataset.view).hidden=!active;
+    if(active)link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange",()=>{
+  if(!path&&!workspace.hidden)showOverviewView();
+});
 function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
-    link.append(el("strong",object.label),el("span",types[object.kind]),
-      el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен"));
+    const type=el("span");type.className="object-card-type";
+    type.append(objectIcon(object.kind),el("span",types[object.kind]));
+    const title=el("strong",object.label);
+    const footer=el("div");footer.className="object-card-footer";
+    const state=el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен");
+    const arrow=el("span","›");arrow.setAttribute("aria-hidden","true");footer.append(state,arrow);
+    link.append(type,title,footer);
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
@@ -163,7 +216,15 @@ async function refresh() {
     people=result;
     $("object-overview").hidden=Boolean(path);
     $("object-detail").hidden=!path;
-    if(path)await loadDetail();else{renderPeople();await loadList();await showAssetsOverview(people,api,report);await showCalendar(people,api,report);}
+    $("cabinet-views").hidden=Boolean(path);
+    $("object-back").hidden=!path;
+    if(path)await loadDetail();else{
+      showOverviewView();
+      renderPeople();
+      await loadList();
+      await showAssetsOverview(people,api,report);
+      await showCalendar(people,api,report);
+    }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;
   } catch(error) {
@@ -189,7 +250,8 @@ $("object-logout").addEventListener("click",async()=>{
   catch(e){report(e.message,true);}
 });
 $("new-object").addEventListener("click",()=>{
-  createForm.reset();pendingId=null;$("create-status").textContent="";createDialog.showModal();
+  createForm.reset();pendingId=null;suggestedName="";
+  $("create-status").textContent="";syncCreateName();createDialog.showModal();
 });
 $("cancel-create").addEventListener("click",()=>createDialog.close());
 handle(createForm,async fields=>{

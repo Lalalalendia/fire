@@ -5,18 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Мои финансы — FIRE</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/objects.js"></script>
 </head>
-<body>
+<body class="cabinet-layout">
   <header class="topbar"><div class="topbar-inner">
     <a class="brand" href="/cabinet">FIRE<span aria-hidden="true">.</span></a>
     <nav aria-label="Разделы"><a aria-current="page" href="/cabinet">Мои объекты</a> <a href="/cabinet/ledger">Операции и календарь</a> <a href="/">Стратегии</a> <a href="/tools">Расчёты</a></nav>
   </div></header>
-  <main class="page">
+  <main class="page cabinet-page">
     <div class="title"><h1 id="page-title">Мои финансы</h1></div>
     <p id="objects-status" role="status" aria-live="polite"></p>
-    <form method="post" id="object-access" class="panel parameters compact" hidden>
+    <form method="post" id="object-access" class="panel parameters compact auth-card" hidden>
       <h2>Личный кабинет</h2>
       <fieldset class="stack">
         <label>Действие<select name="mode"><option value="login">Войти</option><option value="register">Регистрация</option><option value="recover">Восстановить доступ</option></select></label>
@@ -27,8 +28,14 @@
       </fieldset>
     </form>
     <section id="object-workspace" hidden>
-      <div class="panel-heading cabinet-actions">
-        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+      <div class="cabinet-toolbar">
+        <nav id="cabinet-views" aria-label="Личный кабинет">
+          <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
+          <a href="#summary" data-view="summary">Сводка</a>
+          <a href="#calendar" data-view="calendar">Календарь</a>
+          <a href="#settings" data-view="settings">Настройки</a>
+        </nav>
+        <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
         <button id="object-logout" type="button" class="secondary">Выйти</button>
       </div>
       <div id="object-recovery-result" class="panel parameters stack" hidden>
@@ -37,58 +44,78 @@
         <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
       </div>
       <section id="object-overview">
-        <section class="panel parameters stack">
-          <h2>Финансовая сводка</h2>
-          <form method="post" id="object-summary-form" class="grid">
+        <section id="cabinet-view-objects" class="cabinet-view stack">
+          <div class="panel-heading view-heading">
+            <h2>Мои объекты</h2>
+            <button class="primary action-button" id="new-object" type="button">+ Добавить</button>
+          </div>
+          <div id="empty-objects" class="panel empty-state">
+            <strong>Добавьте первый объект</strong>
+            <p>Кредит, вклад, квартира, инвестиции или другой финансовый инструмент.</p>
+          </div>
+          <div id="object-list" class="object-grid"></div>
+          <button type="button" class="secondary action-button" id="more-objects" hidden>Показать ещё</button>
+        </section>
+        <section id="cabinet-view-summary" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Финансовая сводка</h2></div>
+          <form method="post" id="object-summary-form" class="compact-filters">
             <label id="summary-person-label">Человек<select name="person_id"></select></label>
             <label>Дата оценки<input name="date" type="date" required></label>
-            <button type="submit" class="secondary span">Обновить</button>
+            <button type="submit" class="secondary">Обновить</button>
           </form>
           <div id="object-capital-totals" class="stack"></div>
-          <p>Остатки денежных счетов и последние введённые оценки текущих объектов. Договорный долг показан отдельно, не прибавляется повторно. Валюты не суммируются без курсов.</p>
-          <details>
+          <details class="panel">
             <summary>Состав капитала</summary>
             <div class="scroll"><table><thead><tr><th>Объект</th><th>Оценка объекта</th><th>Ваша доля / сумма</th><th>Договорный долг</th></tr></thead><tbody id="object-capital-rows"></tbody></table></div>
           </details>
-        </section>        <div class="panel parameters stack">
-          <div class="panel-heading"><h2>Финансовые объекты</h2><button class="secondary" id="new-object" type="button">+ Добавить</button></div>
-          <p id="empty-objects">У вас пока нет объектов. Добавьте первый кредит, вклад или другой финансовый инструмент.</p>
-          <div id="object-list" class="object-grid"></div>
-          <button type="button" class="secondary" id="more-objects" hidden>Показать ещё</button>
-        </div>
-        <section class="panel parameters table-panel stack">
-          <h2>Общий финансовый календарь</h2>
-          <form method="post" id="object-calendar-form" class="grid">
+          <details class="explanation">
+            <summary>Как считается капитал</summary>
+            <p>Остатки денежных счетов и последние введённые оценки текущих объектов. Договорный долг показан отдельно, не прибавляется повторно. Валюты не суммируются без курсов.</p>
+          </details>
+        </section>
+        <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Финансовый календарь</h2></div>
+          <form method="post" id="object-calendar-form" class="compact-filters">
             <label id="calendar-person-label">Человек<select name="person_id"></select></label>
             <label>Дата остатка<input name="as_of" type="date" required></label>
             <label>Горизонт<input name="through" type="date" required></label>
-            <button type="submit" class="secondary span">Обновить</button>
+            <button type="submit" class="secondary">Обновить</button>
           </form>
-          <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
           <div id="object-calendar-totals" class="stack"></div>
-          <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <div id="object-calendar-table" class="panel scroll" hidden><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <details class="explanation">
+            <summary>Как работает календарь</summary>
+            <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
+            <p><a href="/cabinet/ledger">Операции и сопоставление исполнения</a></p>
+          </details>
         </section>
-        <details class="panel table-panel">
-          <summary>Настройки · Люди</summary>
-          <div class="parameters stack">
-            <p>Люди — записи вашего кабинета, а не отдельные аккаунты. После добавления доступны доли и принадлежность.</p>
+        <section id="cabinet-view-settings" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Настройки</h2></div>
+          <section class="panel parameters stack">
+            <h3>Люди</h3>
             <div id="people-list" class="stack"></div>
-            <form method="post" id="add-person" class="stack">
+            <form method="post" id="add-person" class="compact-filters">
               <label>Имя или псевдоним<input name="label" maxlength="120" required></label>
               <button type="submit" class="secondary">Добавить человека</button>
             </form>
-          </div>
-        </details>
+            <p class="muted-copy">После добавления людей в объектах становятся доступны принадлежность и доли. Это не отдельные аккаунты.</p>
+          </section>
+          <section class="panel parameters stack">
+            <h3>Мои данные</h3>
+            <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+          </section>
+        </section>
       </section>
       <section id="object-detail" class="stack" hidden>
-        <a href="/cabinet">← Все объекты</a>
         <form method="post" id="object-form" class="panel parameters stack">
           <h2 id="object-type"></h2>
           <label>Название<input name="label" maxlength="120" required></label>
           <p id="object-state"></p>
           <div id="object-fields" class="grid"></div>
-          <button id="save-object" type="submit" class="primary">Сохранить</button>
-          <button id="archive-object" type="button" class="secondary">Архивировать</button>
+          <div class="object-form-actions">
+            <button id="save-object" type="submit" class="primary action-button">Сохранить</button>
+            <button id="archive-object" type="button" class="secondary action-button">Архивировать</button>
+          </div>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
         <section id="object-portfolio" class="panel parameters stack" hidden>
@@ -207,14 +234,32 @@
         </details>
       </section>
     </section>
-    <dialog id="object-create" class="panel parameters">
+    <svg class="object-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="0" height="0">
+      <defs>
+        <symbol id="object-icon-mortgage" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7M5 9v12h14V9M9 21v-7h6v7"/></symbol>
+        <symbol id="object-icon-loan" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5H3Zm0 13h18M5 18h14M7 10v8M12 10v8M17 10v8"/></symbol>
+        <symbol id="object-icon-deposit" viewBox="0 0 24 24"><path d="M5 10c0-3 3-5 7-5l4-2v4l3 2 2 1v5h-3l-2 4h-3l-1-2H8l-1 2H4l1-4-2-2V9m11 1h.01"/></symbol>
+        <symbol id="object-icon-portfolio" viewBox="0 0 24 24"><path d="M3 20h18M5 16v-4m5 4V9m5 7v-5m5 5V5M3 9l6-5 5 3 6-5"/></symbol>
+        <symbol id="object-icon-credit_card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-14 5h4"/></symbol>
+        <symbol id="object-icon-installment" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h2m4 0h4m-10 3h2"/></symbol>
+        <symbol id="object-icon-property" viewBox="0 0 24 24"><path d="M15.5 3a5.5 5.5 0 0 0-5.3 7l-7.2 7.2V21h4v-3h3v-3l2.2-2.2A5.5 5.5 0 1 0 15.5 3ZM16 7h.01"/></symbol>
+        <symbol id="object-icon-income" viewBox="0 0 24 24"><path d="M19 8V5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14v-4M3 8h16a2 2 0 0 1 2 2v7h-5a3 3 0 0 1 0-6h5"/></symbol>
+        <symbol id="object-icon-expense" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3"/></symbol>
+        <symbol id="object-icon-cash" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01m12 0h.01"/></symbol>
+        <symbol id="object-icon-savings" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 5V3m8 2V3M4 10h16m-8 3v4m-2-2h4"/></symbol>
+        <symbol id="object-icon-margin" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M7 16l5-6 4 3 5-9m-4 0h4v4"/></symbol>
+        <symbol id="object-icon-other" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 9 9-4m-9 4L3 8m9 4v9"/></symbol>
+      </defs>
+    </svg>
+    <dialog id="object-create" class="panel parameters" aria-labelledby="create-title">
       <form method="post" id="create-object-form" class="stack">
-        <h2>Создать объект</h2>
-        <label>Тип<select name="kind" required></select></label>
-        <label>Название<input name="label" maxlength="120" required></label>
-        <p>Сначала создаётся пустой объект. Условия можно заполнить после открытия.</p>
-        <button type="submit" class="primary">Создать</button>
-        <button type="button" class="secondary" id="cancel-create">Отмена</button>
+        <div class="panel-heading create-heading">
+          <h2 id="create-title">Создать объект</h2>
+          <button type="button" class="secondary close-create" id="cancel-create" aria-label="Закрыть окно">×</button>
+        </div>
+        <fieldset id="object-kinds" class="object-kind-grid" aria-label="Тип объекта"></fieldset>
+        <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
+        <button type="submit" class="primary" disabled>Создать объект</button>
         <p id="create-status" role="status"></p>
       </form>
     </dialog>

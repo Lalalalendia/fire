@@ -84,6 +84,25 @@ assert.ok(data.ownership_sets.length>=8);assert.ok(data.object_shares.length>=10
 assert.deepEqual((await call("/export",200,{cookie:other})).data.objects,[]);
 for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objects.js","/object-settings.js"]){
     const response=await fetch(origin+path);assert.equal(response.status,200,path);
-    assert.ok((await response.text()).length>100,path);
+    const body=await response.text();
+    assert.ok(body.length>100,path);
+    if(path.startsWith("/cabinet")){
+        assert.ok(body.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'),path);
+        assert.ok(body.includes('class="page cabinet-page"'),path);
+        assert.ok(body.includes('class="panel parameters compact auth-card"'),path);
+        if(path!=="/cabinet/ledger"){
+            for(const view of ["objects","summary","calendar","settings"]){
+                assert.ok(body.includes('data-view="'+view+'"'),view);
+                assert.ok(body.includes('id="cabinet-view-'+view+'"'),view);
+            }
+            assert.ok(body.indexOf('id="cabinet-view-objects"')<body.indexOf('id="cabinet-view-summary"'));
+            assert.ok(body.includes('id="object-kinds" class="object-kind-grid"'));
+            assert.ok(!body.includes('<select name="kind" required></select>'));
+            assert.ok(body.includes('aria-labelledby="create-title"'));
+            for(const kind of ["mortgage","loan","deposit","portfolio","credit_card","installment","property","income","expense","cash","savings","margin","other"]){
+                assert.ok(body.includes('id="object-icon-'+kind+'"'),kind);
+            }
+        }
+    }
 }
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export and routes passed.");

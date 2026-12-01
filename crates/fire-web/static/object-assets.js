@@ -28,13 +28,21 @@ export async function showAssetsOverview(people,api,report) {
     const data=await api("/summary?"+new URLSearchParams(fields));
     const cards=[];
     for(const t of data.totals) {
-      const card=el("div");card.className="panel parameters stack";
-      card.append(el("h3",t.currency+" · известный капитал "+t.net),
-        el("p","Деньги: "+t.cash+" · активы: "+t.assets+" · обязательства: "+t.debt),
-        el("small","Договорный долг (справочно): "+t.contract_debt));
+      const card=el("div");card.className="panel capital-card";
+      const caption=el("span","Известный чистый капитал · "+t.currency);caption.className="muted-copy";
+      const value=el("strong",t.net+" "+t.currency);value.className="capital-value";
+      const metrics=el("div");metrics.className="capital-metrics";
+      for(const [label,amount] of [["Деньги",t.cash],["Активы",t.assets],["Обязательства",t.debt]]) {
+        const metric=el("div");metric.append(el("span",label),el("strong",amount+" "+t.currency));metrics.append(metric);
+      }
+      card.append(caption,value,metrics,el("small","Договорный долг (справочно): "+t.contract_debt+" "+t.currency));
       cards.push(card);
     }
-    if(!cards.length)cards.push(el("p","Нет известных сумм. Добавьте объекты или денежные счета."));
+    if(!cards.length){
+      const empty=el("div");empty.className="panel empty-state";
+      empty.append(el("strong","Пока нет данных о капитале"),el("p","Добавьте объекты или денежные счета."));
+      cards.push(empty);
+    }
     if(data.missing||data.stale||data.legacy_non_cash_accounts){
       cards.push(el("p","Сводка неполная или требует актуализации: без оценки — "+data.missing+
         "; оценка на более раннюю дату — "+data.stale+

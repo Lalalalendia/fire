@@ -142,12 +142,12 @@ pub(super) fn calculate(kind: &str, input: &Value) -> Result<Value, ApiError> {
 }
 
 fn deposit_result(terms: DepositTerms) -> Result<Value, ApiError> {
-    let result = value_deposit(terms, terms.maturity)
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
+    let result =
+        value_deposit(terms, terms.maturity).map_err(|error| ApiError::Bad(error.to_string()))?;
     let today = Utc::now().date_naive();
     let current = if today >= terms.start {
-        let value = value_deposit(terms, today)
-            .map_err(|error| ApiError::Bad(error.to_string()))?;
+        let value =
+            value_deposit(terms, today).map_err(|error| ApiError::Bad(error.to_string()))?;
         Some(json!({
             "locked_value":value.locked_value,
             "interest_earned":value.interest_earned

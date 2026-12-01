@@ -1,4 +1,5 @@
 import {formatMoney,metricGrid} from "/object-cards.js";
+import {clearInterest, renderInterest} from "/object-savings-interest.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("daily-savings"),form=$("savings-form"),editor=$("savings-editor"),period=$("savings-period");
@@ -26,6 +27,7 @@ function addRate(change={},max="") {
 
 export function clearSavings() {
   generation++;
+  clearInterest();
   panel.hidden=true;form.onsubmit=null;period.onsubmit=null;
   form.reset();period.reset();editor.open=false;rates.replaceChildren();
   form.elements.account_id.replaceChildren();
@@ -87,13 +89,18 @@ export async function showSavings(object,people,api,report,reload) {
       ?"Расчёт недоступен: "+model.calculation_error
       :"История процентов расчётная. Подтверждённые поступления уже входят в остаток журнала; повторной капитализации факта нет.";
     $("savings-journal").hidden=false;
-    $("savings-history").hidden=!model.past_expected?.length;
-    $("savings-past-rows").replaceChildren(...(model.past_expected??[]).map(credit=>row([credit.date,formatMoney(credit.interest)])));
+    renderInterest(model,object,api,report,active,async()=>{
+      const next=await api(path+"?through="+encodeURIComponent(model.through));
+      if(active()){data=next;render(data);}
+    });
     $("savings-forecast").hidden=false;
     period.elements.through.min=model.as_of;period.elements.through.value=model.through;
     const preview=$("savings-forecast-metrics");preview.replaceChildren();
     $("savings-future-rows").replaceChildren();
-    if(!model.forecast)return;
+    if(!model.forecast){
+      if(model.forecast_error)preview.textContent="Прогноз недоступен: "+model.forecast_error;
+      return;
+    }
     metricGrid(preview,[["Остаток на конец прогноза",formatMoney(model.forecast.balance)],["Начислено к концу прогноза",formatMoney(model.forecast.pending_interest)]]);
     $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>row([credit.date,formatMoney(credit.interest),credit.capitalized?"Капитализация":"Отдельная выплата"])));
   }

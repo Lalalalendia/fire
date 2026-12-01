@@ -21,6 +21,10 @@ use super::cash;
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(reconciliation::routes())
+        .route("/object-savings-interest.js",get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                include_str!("../../../static/object-savings-interest.js"))
+        }))
         .route(
             "/api/v1/cabinet/objects/{id}/daily-savings",
             get(describe).post(configure),

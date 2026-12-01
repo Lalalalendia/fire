@@ -65,7 +65,8 @@ export async function showAssetsOverview(people,api,report) {
     const data=await api("/summary?"+new URLSearchParams(fields));
     const cards=[];
     if(data.report_currency&&data.totals.length)cards.push(convertedCard(data.report_currency));
-    for(const t of data.totals) {
+    const sameCurrency=data.totals.length===1&&data.report_currency?.currency===data.totals[0].currency;
+    for(const t of sameCurrency?[]:data.totals) {
       const card=el("div");card.className="panel capital-card";
       const caption=el("span","Известный чистый капитал · "+t.currency);caption.className="muted-copy";
       const value=el("strong",fmt({amount:t.net,currency:t.currency}));value.className="capital-value";

@@ -19,26 +19,35 @@ impl InterestDayCount {
         from: NaiveDate,
         through: NaiveDate,
     ) -> Decimal {
-        let (days, basis) = self.fraction(from, through);
-        annual_percent * Decimal::from(days) / Decimal::from(basis * 100)
+        self.factor(annual_percent, from, through).period_rate()
     }
 
     /// Accrues simple interest over (from, through], rounded once for the period.
     pub(crate) fn interest(
         self,
-        mut principal: Decimal,
+        principal: Decimal,
         annual_percent: Decimal,
         from: NaiveDate,
         through: NaiveDate,
     ) -> Decimal {
-        let (weighted_days, denominator) = self.fraction(from, through);
-        // Validated amounts have at most two decimal places. Exact integer
-        // division keeps the half-cent boundary even with an eight-place rate.
-        principal.rescale(2);
-        let rate = annual_percent.normalize();
-        let numerator = principal.mantissa() * rate.mantissa() * i128::from(weighted_days);
-        let divisor = i128::from(denominator) * 100 * 10_i128.pow(rate.scale());
-        Decimal::from_i128_with_scale((numerator + divisor / 2) / divisor, 2)
+        self.factor(annual_percent, from, through)
+            .interest(principal)
+    }
+
+    pub(crate) fn factor(
+        self,
+        mut annual_percent: Decimal,
+        from: NaiveDate,
+        through: NaiveDate,
+    ) -> InterestFactor {
+        let (days, basis) = self.fraction(from, through);
+        // All validated APRs fit in eight places. A common denominator lets
+        // us add segments without rounding when the APR changes mid-period.
+        annual_percent.rescale(8);
+        InterestFactor {
+            numerator: annual_percent.mantissa() * i128::from(days),
+            divisor: i128::from(basis) * 100 * 100_000_000,
+        }
     }
 
     fn fraction(self, from: NaiveDate, through: NaiveDate) -> (i64, i32) {
@@ -50,6 +59,32 @@ impl InterestDayCount {
                 ((days - leap_days) * 366 + leap_days * 365, 365 * 366)
             }
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InterestFactor {
+    numerator: i128,
+    divisor: i128,
+}
+
+impl InterestFactor {
+    pub(crate) fn add(self, other: Self) -> Self {
+        debug_assert_eq!(self.divisor, other.divisor);
+        Self {
+            numerator: self.numerator + other.numerator,
+            divisor: self.divisor,
+        }
+    }
+
+    pub(crate) fn period_rate(self) -> Decimal {
+        Decimal::from(self.numerator) / Decimal::from(self.divisor)
+    }
+
+    pub(crate) fn interest(self, mut principal: Decimal) -> Decimal {
+        principal.rescale(2);
+        let cent_numerator = principal.mantissa() * self.numerator;
+        Decimal::from_i128_with_scale((cent_numerator + self.divisor / 2) / self.divisor, 2)
     }
 }
 

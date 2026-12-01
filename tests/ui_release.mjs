@@ -48,7 +48,11 @@ for(const width of [375,1440]){
         const path=join(folder,width+"-"+name+".png");
         await b.capture(path);
         const info=await run(()=>{
-            const rect=element=>{const r=element.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(n=>Math.round(n*10)/10);};
+            // Mortgage links intentionally scroll. Compare the header in document coordinates.
+            const rect=element=>{
+                const r=element.getBoundingClientRect();
+                return [r.x+window.scrollX,r.y+window.scrollY,r.width,r.height].map(n=>Math.round(n*10)/10);
+            };
             const main=document.querySelector("main.page"),footer=document.querySelector(".build-info");
             return {
                 title:document.querySelector("h1")?.textContent,
@@ -61,7 +65,7 @@ for(const width of [375,1440]){
                 errors:[...document.querySelectorAll("[data-error]")].filter(e=>e.getClientRects().length&&e.textContent.trim()).map(e=>e.textContent)
             };
         });
-        results.push({width,name,...info,screenshot:width+"-"+name+".png"});
+        results.push({viewportWidth:width,name,...info,screenshot:width+"-"+name+".png"});
         assert.equal(info.navigation,1,name+" active navigation");
         assert.equal(info.footer,version.label,name+" build identity");
         assert.ok(info.footerBelow,name+" footer overlaps main");

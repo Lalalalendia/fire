@@ -588,8 +588,10 @@ for(const width of [375,1440]){
         const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;
         await api("/operations",{id:randomUUID(),happened_on:"2024-01-30",label:"Начальный остаток накоплений",entries:[
             {account_id:savingsCash,amount:"36500.00"},{account_id:equity,amount:"-36500.00"}]});
-        await api("/operations",{id:randomUUID(),happened_on:"2024-01-31",label:"Проценты по выписке",entries:[
-            {account_id:savingsCash,amount:"9.99"},{account_id:equity,amount:"-9.99"}]});
+        const interestIncome=(await api("/accounts",{kind:"income",label:"Проценты банка",currency:"RUB"})).id;
+        const interestReceipt=randomUUID();
+        await api("/operations",{id:interestReceipt,happened_on:"2024-01-31",label:"Проценты по выписке",entries:[
+            {account_id:savingsCash,amount:"9.99"},{account_id:interestIncome,amount:"-9.99"}]});
         const daily=await create("savings","Накопления с ежедневным остатком");
         const dailyPath="/objects/"+daily+"/daily-savings";
         const beforeDaily=await api("/summary?date="+today);
@@ -621,6 +623,24 @@ for(const width of [375,1440]){
         await audit("32-savings-linked");
         await click("#savings-history > summary");
         await audit("33-savings-history");
+        await click("#savings-find-receipts");
+        await b.wait("document.querySelector('#savings-interest-form select[name=operation_id]').options.length===2","Interest receipt choices");
+        const beforeReceipt=await api("/export");
+        await submit("#savings-interest-form",{period_end:"2024-01-31",operation_id:interestReceipt});
+        await status("Выплата подтверждена без повторной записи денег");
+        assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('Меньше расчёта')"));
+        assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('−0,01')||document.querySelector('#savings-past-rows').textContent.includes('-0,01')"));
+        const matched=await api(dailyPath);
+        assert.equal(cents(matched.reconciliation[0].paid),999n);
+        assert.equal(cents(matched.reconciliation[0].difference),-1n);
+        const afterReceipt=await api("/export");
+        assert.deepEqual(afterReceipt.operations,beforeReceipt.operations);
+        assert.deepEqual(afterReceipt.entries,beforeReceipt.entries);
+        await audit("35-savings-reconciled");
+        await click('#savings-receipts button[data-operation="'+interestReceipt+'"]');
+        await status("Связь снята, операция в журнале сохранена");
+        assert.equal((await api(dailyPath)).reconciliation[0].status,"unconfirmed");
+        assert.deepEqual(await api("/export"),beforeReceipt);
         await b.navigate(origin+"/cabinet",workspace);
         await b.wait("[...document.querySelectorAll('#object-list a')].some(a=>a.href.endsWith('/"+daily+"')&&a.textContent.includes('Остаток по журналу'))","Savings card uses ledger");
         await audit("34-savings-list");

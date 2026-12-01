@@ -267,6 +267,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request'), '[]') FROM ledger_operations o WHERE profile_id = $1),
             'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM ledger_entries e WHERE profile_id = $1),
             'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_comparisons s WHERE profile_id = $1),
+            'object_strategies', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_object_strategies s WHERE profile_id = $1),
             'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
             'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
             'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),

@@ -1,3 +1,5 @@
+mod storage;
+
 use axum::Router;
 use axum::extract::{Json, State};
 use axum::http::{HeaderMap, header};
@@ -7,7 +9,7 @@ use fire_core::{
     CashEvent, Currency, DepositTerms, Flow, Money, SavedStrategyInput, compare_saved,
 };
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -18,6 +20,14 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route(
             "/api/v1/cabinet/object-strategies",
             get(choices).post(compare),
+        )
+        .route(
+            "/api/v1/cabinet/object-strategies/saved",
+            get(storage::list),
+        )
+        .route(
+            "/api/v1/cabinet/object-strategies/saved/{id}",
+            get(storage::load),
         )
         .route(
             "/object-strategies.js",
@@ -32,6 +42,14 @@ pub(super) fn routes() -> Router<Cabinet> {
 
 #[derive(Deserialize)]
 struct Input {
+    #[serde(flatten)]
+    selection: Selection,
+    save_id: Option<Uuid>,
+    save_label: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Selection {
     loan: Uuid,
     deposit: Uuid,
     account: Uuid,
@@ -64,10 +82,20 @@ async fn choices(
 async fn compare(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Json(request): Json<Input>,
+    Json(input): Json<Input>,
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
+    let mut request = input.selection;
+    request.allocation = request.allocation.normalize();
+    request.reserve = request.reserve.normalize();
+    let save = storage::requested(input.save_id, input.save_label.as_deref())?;
+    let selection = json!(request);
+    if let Some(save) = &save
+        && let Some(saved) = storage::existing(&cabinet, owner, save, &selection).await?
+    {
+        return Ok(Json(saved));
+    }
     let today = Utc::now().date_naive();
     if !(1..=3660).contains(&(request.horizon - today).num_days()) {
         return Err(ApiError::Bad(
@@ -160,7 +188,7 @@ async fn compare(
             },
         })
         .collect();
-    let result = compare_saved(&SavedStrategyInput {
+    let source = SavedStrategyInput {
         as_of: today,
         horizon: request.horizon,
         opening: money(balance),
@@ -169,7 +197,12 @@ async fn compare(
         loan,
         deposit_template,
         other_plans,
-    })
-    .map_err(|error| ApiError::Bad(error.to_string()))?;
-    Ok(Json(json!(result)))
+    };
+    let result = json!(compare_saved(&source).map_err(|error| ApiError::Bad(error.to_string()))?);
+    if let Some(save) = save {
+        return Ok(Json(
+            storage::create(&cabinet, owner, &save, selection, json!(source), result).await?,
+        ));
+    }
+    Ok(Json(result))
 }

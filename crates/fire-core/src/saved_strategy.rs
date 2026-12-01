@@ -9,6 +9,7 @@ use crate::{
     value_deposit,
 };
 
+#[derive(Serialize)]
 pub struct SavedStrategyInput {
     pub as_of: NaiveDate,
     pub horizon: NaiveDate,
@@ -22,6 +23,7 @@ pub struct SavedStrategyInput {
 
 #[derive(Serialize)]
 pub struct SavedStrategyResult {
+    pub calculation_version: &'static str,
     pub as_of: NaiveDate,
     pub decision_on: NaiveDate,
     pub horizon: NaiveDate,
@@ -74,6 +76,7 @@ pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, 
     .map(|strategy| variant(input, decision_on, strategy))
     .collect::<Result<Vec<_>, _>>()?;
     Ok(SavedStrategyResult {
+        calculation_version: "saved-strategy-v1",
         as_of: input.as_of,
         decision_on,
         horizon: input.horizon,

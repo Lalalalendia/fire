@@ -153,6 +153,7 @@
             <label>Горизонт<input type="date" name="horizon" required></label>
             <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
             <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
+            <label class="span">Название для сохранения<input name="save_label" maxlength="120"></label>
             <button type="submit" class="primary span">Сравнить варианты</button>
           </form>
           <p id="object-strategy-message" role="status"></p>
@@ -165,6 +166,10 @@
             </table></div>
             <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельный долг и новый вклад.</p>
           </section>
+          <details id="object-strategy-history" class="panel parameters">
+            <summary>Сохранённые сравнения</summary>
+            <div id="object-strategy-history-list" class="stack"></div>
+          </details>
         </section>
       </section>
       <section id="object-detail" class="stack" hidden>

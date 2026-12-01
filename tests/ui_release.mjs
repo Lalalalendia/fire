@@ -185,6 +185,7 @@ for(const width of [375,1440]){
         await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
         await click(billPaymentLink);
         await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
+        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
         await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});
         await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция связана с планом.')","Partial payment matched");
         assert.equal(await b.evaluate("document.querySelector("+JSON.stringify(planSelector)+").cells[1].textContent"),"900.00 RUB");

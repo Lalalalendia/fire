@@ -262,16 +262,15 @@ async fn update(
     }
     if let Some(settings) = &request.settings {
         calculations::calculate(&kind, settings)?;
-        if let Some(currency) = &linked_currency {
-            if settings["terms"]["currency"].as_str() != Some(currency.as_str())
+        if let Some(currency) = &linked_currency
+            && (settings["terms"]["currency"].as_str() != Some(currency.as_str())
                 || settings["terms"]["collateral"]
                     .as_array()
-                    .is_some_and(|rows| !rows.is_empty())
-            {
-                return Err(ApiError::Bad(
-                    "Валюта привязана к счёту; произвольное обеспечение не допускается.".into(),
-                ));
-            }
+                    .is_some_and(|rows| !rows.is_empty()))
+        {
+            return Err(ApiError::Bad(
+                "Валюта привязана к счёту; произвольное обеспечение не допускается.".into(),
+            ));
         }
     }
     if request.archived && (kind == "portfolio" || linked_currency.is_some()) {

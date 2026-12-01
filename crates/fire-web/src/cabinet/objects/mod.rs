@@ -1,3 +1,4 @@
+mod bills;
 mod calculations;
 mod movements;
 mod ownership;
@@ -90,6 +91,23 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route(
             "/api/v1/cabinet/objects/{id}/schedule",
             axum::routing::post(schedules::bind_schedule),
+        )
+        .route(
+            "/object-bills.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-bills.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/cabinet/objects/{id}/bills",
+            get(bills::list).post(bills::save),
+        )
+        .route(
+            "/api/v1/cabinet/objects/{object}/bills/{id}/remove",
+            axum::routing::post(bills::remove),
         )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))

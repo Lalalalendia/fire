@@ -51,6 +51,7 @@ struct Movement {
     person_id: Uuid,
     account_id: Uuid,
     remaining: Option<Decimal>,
+    generated: bool,
 }
 
 fn manual_kind(kind: &str) -> bool {
@@ -101,7 +102,7 @@ pub(super) async fn list(
         "SELECT * FROM (
             SELECT o.id,o.happened_on AS date,o.label,e.amount,e.currency,
                 'actual'::text AS kind,m.person_id,m.cash_account_id AS account_id,
-                NULL::numeric AS remaining
+                NULL::numeric AS remaining,false AS generated
             FROM financial_object_actuals m
             JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
             JOIN ledger_entries e ON e.profile_id=m.profile_id AND e.operation_id=m.operation_id
@@ -110,7 +111,7 @@ pub(super) async fn list(
             UNION ALL
             SELECT p.id,p.due_on,p.label,p.amount,a.currency,'planned'::text,m.person_id,p.account_id,
                 abs(p.amount) - coalesce((SELECT sum(x.amount) FROM plan_matches x
-                    WHERE x.profile_id=p.profile_id AND x.plan_id=p.id),0)
+                    WHERE x.profile_id=p.profile_id AND x.plan_id=p.id),0),m.generated
             FROM financial_object_plans m
             JOIN planned_movements p ON p.profile_id=m.profile_id AND p.id=m.plan_id
             JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id

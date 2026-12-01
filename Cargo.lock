@@ -476,6 +476,7 @@ dependencies = [
  "csv",
  "encoding_rs",
  "fire-core",
+ "num-bigint-dig",
  "quick-xml",
  "rand 0.8.8",
  "reqwest",
@@ -1093,6 +1094,7 @@ dependencies = [
  "num-iter",
  "num-traits",
  "rand 0.8.8",
+ "serde",
  "smallvec",
  "zeroize",
 ]

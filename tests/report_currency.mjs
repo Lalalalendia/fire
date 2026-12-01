@@ -20,13 +20,14 @@ const family=(await call("/people",200,{cookie,body:{label:"Семья"}})).data
 async function account(kind,currency,person_id) {
     return (await call("/accounts",200,{cookie,body:{label:kind+" "+currency,kind,currency,person_id}})).data.id;
 }
-async function seed(currency,person,amount,counter) {
+async function seed(currency,person,amount,counter,happened_on=date) {
     const cash=await account("cash",currency,person),equity=await account("equity",currency,person);
-    await call("/operations",200,{cookie,body:{id:randomUUID(),label:"Остаток",happened_on:date,
+    await call("/operations",200,{cookie,body:{id:randomUUID(),label:"Остаток",happened_on,
         entries:[{account_id:cash,amount},{account_id:equity,amount:counter}]}});
+    return cash;
 }
 await seed("RUB",self,"200","-200");
-await seed("USD",self,"1.01","-1.01");
+const usdCash=await seed("USD",self,"1.01","-1.01");
 await seed("EUR",family,"10","-10");
 const credit=randomUUID();
 await call("/objects",200,{cookie,body:{id:credit,kind:"credit_card",label:"Карта USD"}});
@@ -57,4 +58,51 @@ await call("/fx/manual/"+dayRate+"/reset",200,{cookie,body:{}});
 assert.equal(Number((await report(self)).report_currency.totals.net),288.11);
 assert.deepEqual((await report(null,other)).report_currency.rates,[]);
 assert.equal((await call("/summary?date="+date,200,{cookie})).data.report_currency,null);
+
+if(process.env.FIRE_TEST_CBR_FIXTURE==="1"){
+    // The test quotes express 25 RUB per 100 KZT and 7 RUB per 1 USD.
+    const leapDay="2004-02-29",nextDay="2004-03-01";
+    const cash=await seed("KZT",self,"14.14","-14.14",leapDay);
+    await seed("KZT",family,"-14.14","14.14",leapDay);
+    function rounded(cents,numerator,denominator){
+        const magnitude=(cents<0n?-cents:cents)*numerator;
+        return (cents<0n?-1n:1n)*((2n*magnitude+denominator)/(2n*denominator));
+    }
+    function cents(amount){
+        assert.match(amount,/^-?\d+(?:\.\d{1,2})?$/);
+        const [units,fraction=""]=amount.replace(/^-/,"").split(".");
+        return (amount.startsWith("-")?-1n:1n)*(100n*BigInt(units)+BigInt(fraction.padEnd(2,"0")));
+    }
+    const summary=async(person,currency,on=leapDay,allowOlder=false)=>(await call(
+        "/summary?date="+on+"&currency="+currency+"&person_id="+person+"&allow_older="+allowOlder,200,{cookie}
+    )).data.report_currency;
+    const cross=rounded(1414n,25n,100n*7n);
+    const positive=await summary(self,"USD");
+    const negative=await summary(family,"USD");
+    assert.equal(cents(positive.valued_subtotal.cash),cross+rounded(20000n,1n,7n)+101n);
+    assert.equal(cents(negative.valued_subtotal.cash),rounded(-1414n,25n,100n*7n));
+    const provenance=positive.rates.find(row=>row.currency==="KZT").provenance;
+    assert.equal(provenance.source,"cbr");
+    assert.equal(provenance.effective_on,leapDay);
+    assert.equal(provenance.ids.length,2);
+    const strict=await summary(self,"USD",nextDay);
+    assert.ok(strict.missing_rates.includes("KZT"));
+    const stale=await summary(self,"USD",nextDay,true);
+    assert.equal(stale.rates.find(row=>row.currency==="KZT").provenance.effective_on,leapDay);
+    assert.equal(stale.valued_subtotal.cash,positive.valued_subtotal.cash);
+    const direct=await summary(self,"RUB");
+    assert.equal(cents(direct.valued_subtotal.cash),20000n+rounded(101n,7n,1n)+rounded(1414n,25n,100n));
+    const movement={id:randomUUID(),happened_on:leapDay,pay_from:cash,receive_to:usdCash,
+        paid:"1.01",received:"0.05",fee:"0.25"};
+    await call("/fx/exchange",200,{cookie,body:movement});
+    await call("/fx/exchange",200,{cookie,body:movement});
+    await call("/fx/exchange",409,{cookie,body:{...movement,fee:"0.26"}});
+    const byId=new Map((await call("/accounts",200,{cookie})).data.map(row=>[row.id,row]));
+    assert.equal(cents(byId.get(cash).balance),1414n-101n-25n);
+    assert.equal(cents(byId.get(usdCash).balance),101n+5n);
+    const valuation=(await call("/fx?currency=USD&date="+leapDay,200,{cookie})).data;
+    assert.equal(cents(valuation.balances.find(row=>row.currency==="KZT").converted),rounded(-126n,25n,100n*7n));
+    assert.equal(cents((await summary(self,"USD")).valued_subtotal.cash),
+        rounded(1414n-101n-25n,25n,100n*7n)+rounded(20000n,1n,7n)+106n);
+}
 console.log("Capital in a reporting currency: dated rates, overrides, rounding, incomplete valuation, owner filters and original balances passed.");

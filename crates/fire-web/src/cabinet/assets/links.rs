@@ -80,7 +80,8 @@ pub(super) async fn connect_portfolio(
             trades: Vec::new(),
             marks: Vec::new(),
         };
-        let result = calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
+        let result =
+            calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
         let id = Uuid::new_v4();
         sqlx::query(
             "INSERT INTO private_portfolios(profile_id,id,label,input,result) VALUES ($1,$2,$3,$4,$5)",

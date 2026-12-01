@@ -70,8 +70,10 @@ fn initial(row: &ObjectRow) -> Option<(NaiveDate, Money)> {
         "deposit" | "savings" => &settings["terms"]["start"],
         "margin" => {
             let terms = &settings["terms"];
-            return Some((serde_json::from_value(terms["start"].clone()).ok()?,
-                serde_json::from_value(terms["balances"][0]["debt"].clone()).ok()?));
+            return Some((
+                serde_json::from_value(terms["start"].clone()).ok()?,
+                serde_json::from_value(terms["balances"][0]["debt"].clone()).ok()?,
+            ));
         }
         _ => return None,
     };
@@ -187,13 +189,27 @@ pub(super) async fn report(
             continue;
         }
         let (values, partial) = if let Some(input) = &row.portfolio_input {
-            let mut input: PortfolioInput = serde_json::from_value(input.clone()).map_err(|_| ApiError::Internal)?;
+            let mut input: PortfolioInput =
+                serde_json::from_value(input.clone()).map_err(|_| ApiError::Internal)?;
             input.as_of = input.as_of.min(query.date);
-            let result = calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
-            let date = result.positions.iter().filter(|p| !p.quantity.is_zero())
-                .filter_map(|p| p.mark_date).min().unwrap_or(input.as_of).min(input.as_of);
-            (result.valued_market_by_currency.into_values().map(|value| (date, value)).collect::<Vec<_>>(),
-                result.missing_marks > 0)
+            let result =
+                calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
+            let date = result
+                .positions
+                .iter()
+                .filter(|p| !p.quantity.is_zero())
+                .filter_map(|p| p.mark_date)
+                .min()
+                .unwrap_or(input.as_of)
+                .min(input.as_of);
+            (
+                result
+                    .valued_market_by_currency
+                    .into_values()
+                    .map(|value| (date, value))
+                    .collect::<Vec<_>>(),
+                result.missing_marks > 0,
+            )
         } else {
             (value_at(&row, query.date)?.into_iter().collect(), false)
         };
@@ -213,32 +229,32 @@ pub(super) async fn report(
         }
         let weights: Vec<_> = shares.iter().map(|share| share.share_bps).collect();
         for (date, value) in values {
-        let parts =
-            allocate_money(value, &weights).map_err(|error| ApiError::Bad(error.to_string()))?;
-        let amount: Decimal = shares
-            .iter()
-            .zip(parts)
-            .filter(|(share, _)| {
-                query
-                    .person_id
-                    .is_none_or(|person| share.person_id == person)
-            })
-            .map(|(_, part)| part.amount)
-            .sum();
-        let entry = totals.entry(value.currency).or_default();
-        if debt {
-            entry.debt += amount;
-        } else {
-            entry.assets += amount;
-        }
-        if contract {
-            entry.contract_debt += value.amount;
-        }
-        details.push(
-            json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
+            let parts = allocate_money(value, &weights)
+                .map_err(|error| ApiError::Bad(error.to_string()))?;
+            let amount: Decimal = shares
+                .iter()
+                .zip(parts)
+                .filter(|(share, _)| {
+                    query
+                        .person_id
+                        .is_none_or(|person| share.person_id == person)
+                })
+                .map(|(_, part)| part.amount)
+                .sum();
+            let entry = totals.entry(value.currency).or_default();
+            if debt {
+                entry.debt += amount;
+            } else {
+                entry.assets += amount;
+            }
+            if contract {
+                entry.contract_debt += value.amount;
+            }
+            details.push(
+                json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
             "allocated":Money::new(amount,value.currency),"valued_on":date,
             "contract_debt":contract.then_some(value)}),
-        );
+            );
         }
     }
     let totals: Vec<_> = totals

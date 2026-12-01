@@ -171,13 +171,22 @@ pub(super) async fn create(
     let (kind, object_name, archived) = object(&mut tx, owner, id).await?;
     let planned_only = matches!(
         kind.as_str(),
-        "loan" | "mortgage" | "deposit" | "savings" | "credit_card" | "installment" | "portfolio" | "margin"
+        "loan"
+            | "mortgage"
+            | "deposit"
+            | "savings"
+            | "credit_card"
+            | "installment"
+            | "portfolio"
+            | "margin"
     );
-    if archived || (!manual_kind(&kind) && !planned_only)
+    if archived
+        || (!manual_kind(&kind) && !planned_only)
         || (planned_only && matches!(request.kind, MovementKind::Actual))
     {
         return Err(ApiError::Bad(
-            "Для этого объекта разрешено только планирование платежей; факт запишите в журнале.".into(),
+            "Для этого объекта разрешено только планирование платежей; факт запишите в журнале."
+                .into(),
         ));
     }
     if planned_only {
@@ -189,7 +198,9 @@ pub(super) async fn create(
         .fetch_one(&mut *tx)
         .await?;
         if bound {
-            return Err(ApiError::Bad("Объект уже связан с автоматическим графиком.".into()));
+            return Err(ApiError::Bad(
+                "Объект уже связан с автоматическим графиком.".into(),
+            ));
         }
     }
     let account: (String, Uuid) = sqlx::query_as(

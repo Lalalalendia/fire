@@ -1,5 +1,8 @@
 use chrono::NaiveDate;
-use fire_core::{Currency, DepositTerms, LoanTerms, MarginInput, Money, calculate_margin, loan_schedule, value_deposit};
+use fire_core::{
+    Currency, DepositTerms, LoanTerms, MarginInput, Money, calculate_margin, loan_schedule,
+    value_deposit,
+};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,22 +62,40 @@ pub(super) fn calculate(kind: &str, settings: &Value) -> Result<Value, ApiError>
         }
         (
             "credit_card" | "installment",
-            Settings::ManualDebt { currency, limit, annual_percent, minimum_payment, due_on, grace_until },
+            Settings::ManualDebt {
+                currency,
+                limit,
+                annual_percent,
+                minimum_payment,
+                due_on,
+                grace_until,
+            },
         ) => {
-            if [limit, minimum_payment].into_iter().flatten().any(|amount| {
-                amount.is_sign_negative() || amount > Decimal::from(1_000_000_000_000_u64)
-                    || amount.normalize().scale() > 2
-            }) || annual_percent.is_some_and(|rate| {
-                rate.is_sign_negative() || rate > Decimal::from(200) || rate.normalize().scale() > 8
-            }) {
+            if [limit, minimum_payment]
+                .into_iter()
+                .flatten()
+                .any(|amount| {
+                    amount.is_sign_negative()
+                        || amount > Decimal::from(1_000_000_000_000_u64)
+                        || amount.normalize().scale() > 2
+                })
+                || annual_percent.is_some_and(|rate| {
+                    rate.is_sign_negative()
+                        || rate > Decimal::from(200)
+                        || rate.normalize().scale() > 8
+                })
+            {
                 return Err(ApiError::Bad("Проверьте суммы и процентную ставку.".into()));
             }
-            Ok(json!({"type":"manual_debt","currency":currency,"limit":limit,
+            Ok(
+                json!({"type":"manual_debt","currency":currency,"limit":limit,
                 "annual_percent":annual_percent,"minimum_payment":minimum_payment,
-                "due_on":due_on,"grace_until":grace_until}))
+                "due_on":due_on,"grace_until":grace_until}),
+            )
         }
         ("margin", Settings::Margin { terms }) => {
-            let result = calculate_margin(&terms).map_err(|error| ApiError::Bad(error.to_string()))?;
+            let result =
+                calculate_margin(&terms).map_err(|error| ApiError::Bad(error.to_string()))?;
             Ok(json!({"type":"margin","value":result}))
         }
         _ => Err(ApiError::Bad(

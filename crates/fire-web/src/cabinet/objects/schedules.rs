@@ -130,7 +130,9 @@ pub(super) async fn bind_schedule(
     .fetch_one(&mut *tx)
     .await?;
     if manual {
-        return Err(ApiError::Bad("Сначала завершите ручной график, не дублируйте платежи.".into()));
+        return Err(ApiError::Bad(
+            "Сначала завершите ручной график, не дублируйте платежи.".into(),
+        ));
     }
     sqlx::query(
         "INSERT INTO financial_schedule_bindings(profile_id,object_id,account_id,starts_on)

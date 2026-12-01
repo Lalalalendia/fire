@@ -20,9 +20,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = match std::env::var("FIRE_DATABASE_URL") {
         Ok(database_url) => {
             let origin = std::env::var("FIRE_PUBLIC_ORIGIN")?;
-            app(true).merge(cabinet::routes(
-                cabinet::Cabinet::connect(&database_url, &origin).await?,
-            ))
+            app(true)
+                .merge(navigation::cabinet_pages())
+                .merge(cabinet::routes(
+                    cabinet::Cabinet::connect(&database_url, &origin).await?,
+                ))
         }
         Err(std::env::VarError::NotPresent) => app(false).route("/ready", get(|| async { "ok" })),
         Err(error) => return Err(error.into()),

@@ -8,7 +8,6 @@ mod schedules;
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, header};
-use axum::response::Html;
 use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -34,8 +33,6 @@ const KINDS: &[&str] = &[
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
-        .route("/cabinet", get(page))
-        .route("/cabinet/objects/{id}", get(page))
         .route(
             "/objects.js",
             get(|| async {
@@ -115,14 +112,6 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/objects/{id}/ownership",
             axum::routing::post(ownership::change),
         )
-}
-
-async fn page() -> Html<String> {
-    crate::navigation::page(
-        include_str!("../../../static/objects.html"),
-        crate::navigation::Section::Objects,
-        true,
-    )
 }
 
 #[derive(Deserialize)]

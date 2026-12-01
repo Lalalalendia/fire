@@ -93,16 +93,6 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
         .route("/ready", get(readiness))
         .route(
-            "/cabinet/ledger",
-            get(|| async {
-                crate::navigation::page(
-                    include_str!("../../static/cabinet.html"),
-                    crate::navigation::Section::Ledger,
-                    true,
-                )
-            }),
-        )
-        .route(
             "/cabinet.js",
             get(|| async {
                 (

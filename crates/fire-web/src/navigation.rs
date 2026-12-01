@@ -1,4 +1,6 @@
+use axum::Router;
 use axum::response::Html;
+use axum::routing::get;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Section {
@@ -36,6 +38,30 @@ pub(crate) fn page(template: &str, active: Section, cabinet: bool) -> Html<Strin
     }
     header.push_str("</nav></div></header>");
     Html(template.replace("<!-- fire-navigation -->", &header))
+}
+
+pub(crate) fn cabinet_pages() -> Router {
+    Router::new()
+        .route("/cabinet", get(objects_page))
+        .route("/cabinet/objects/{id}", get(objects_page))
+        .route(
+            "/cabinet/ledger",
+            get(|| async {
+                page(
+                    include_str!("../static/cabinet.html"),
+                    Section::Ledger,
+                    true,
+                )
+            }),
+        )
+}
+
+async fn objects_page() -> Html<String> {
+    page(
+        include_str!("../static/objects.html"),
+        Section::Objects,
+        true,
+    )
 }
 
 #[cfg(test)]

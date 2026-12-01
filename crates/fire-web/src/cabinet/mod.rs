@@ -121,14 +121,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(list_comparisons).post(save_comparison),
         )
         .route("/api/v1/cabinet/comparisons/{id}", get(load_comparison))
-        .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
-        .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
-        .route("/api/v1/cabinet/calendar", get(plan::calendar))
-        .route("/api/v1/cabinet/reminders", get(plan::reminders))
-        .route(
-            "/api/v1/cabinet/reminders/{id}/{kind}",
-            post(plan::read_reminder),
-        )
+        .merge(plan::routes())
         .route("/api/v1/cabinet/fx", get(fx::valuation))
         .route("/api/v1/cabinet/fx/manual", post(fx::save))
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
@@ -290,6 +283,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
             'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1),
             'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
+            'movement_corrections', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id'), '[]') FROM financial_movement_corrections c WHERE profile_id = $1),
             'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_plans s WHERE profile_id = $1),
             'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
             'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text)), '[]') FROM financial_object_valuations v WHERE profile_id = $1),

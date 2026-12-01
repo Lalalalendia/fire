@@ -61,6 +61,7 @@ pub(super) fn routes() -> Router<Cabinet> {
             }),
         )
         .merge(ownership::routes())
+        .merge(movements::routes())
         .route(
             "/object-movements.js",
             get(|| async {

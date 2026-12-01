@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo build --locked -p fire-web
       - name: Exercise the cabinet with PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           target/debug/fire-web &
           fire_pid=$!
@@ -62,7 +64,8 @@ jobs:
           node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
-          node tests/report_currency.mjs
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d fire_test -v ON_ERROR_STOP=1 < tests/report_currency_rates.sql
+          FIRE_TEST_CBR_FIXTURE=1 node tests/report_currency.mjs
           node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
           node tests/property_bills.mjs

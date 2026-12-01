@@ -23,3 +23,4 @@ encoding_rs = "0.8"
 quick-xml = { version = "0.38", features = ["serialize"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 csv = "1"
+num-bigint-dig = "0.8.6"

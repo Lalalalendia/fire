@@ -12,7 +12,7 @@ use super::summary::Totals;
 
 pub(super) struct ReportRates {
     currency: Currency,
-    rates: BTreeMap<Currency, (Decimal, Value)>,
+    rates: BTreeMap<Currency, (fx::Rate, Value)>,
 }
 
 pub(super) async fn load_rates(
@@ -36,7 +36,10 @@ pub(super) async fn load_rates(
         Currency::Eur,
     ] {
         let rate = if base == currency {
-            Some((Decimal::ONE, json!({"source":"same_currency"})))
+            Some((
+                fx::Rate::direct(Decimal::ONE),
+                json!({"source":"same_currency"}),
+            ))
         } else {
             fx::find_rate(tx, owner, fx::code(base), &query).await?
         };
@@ -64,11 +67,11 @@ impl ReportRates {
                 missing.push(currency);
                 continue;
             };
-            converted.cash = add(converted.cash, total.cash, *rate)?;
-            converted.assets = add(converted.assets, total.assets, *rate)?;
-            converted.debt = add(converted.debt, total.debt, *rate)?;
-            converted.contract_debt = add(converted.contract_debt, total.contract_debt, *rate)?;
-            used.push(json!({"currency":currency,"rate":rate,"provenance":provenance}));
+            converted.cash = add(converted.cash, total.cash, rate)?;
+            converted.assets = add(converted.assets, total.assets, rate)?;
+            converted.debt = add(converted.debt, total.debt, rate)?;
+            converted.contract_debt = add(converted.contract_debt, total.contract_debt, rate)?;
+            used.push(json!({"currency":currency,"rate":rate.display,"provenance":provenance}));
         }
         let net = converted
             .assets
@@ -86,7 +89,7 @@ impl ReportRates {
     }
 }
 
-fn add(sum: Decimal, amount: Decimal, rate: Decimal) -> Result<Decimal, ApiError> {
-    sum.checked_add(fx::convert(amount, rate)?)
+fn add(sum: Decimal, amount: Decimal, rate: &fx::Rate) -> Result<Decimal, ApiError> {
+    sum.checked_add(rate.convert(amount)?)
         .ok_or_else(fx::conversion_limit)
 }

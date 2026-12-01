@@ -81,10 +81,37 @@ impl InterestFactor {
         Decimal::from(self.numerator) / Decimal::from(self.divisor)
     }
 
-    pub(crate) fn interest(self, mut principal: Decimal) -> Decimal {
+    pub(crate) fn interest(self, principal: Decimal) -> Decimal {
+        self.weighted(principal).rounded()
+    }
+
+    /// Keep a principal-weighted accrual unrounded across balance changes.
+    pub(crate) fn weighted(self, mut principal: Decimal) -> WeightedInterest {
         principal.rescale(2);
-        let cent_numerator = principal.mantissa() * self.numerator;
-        Decimal::from_i128_with_scale((cent_numerator + self.divisor / 2) / self.divisor, 2)
+        WeightedInterest {
+            numerator: principal.mantissa() * self.numerator,
+            divisor: self.divisor,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WeightedInterest {
+    numerator: i128,
+    divisor: i128,
+}
+
+impl WeightedInterest {
+    pub(crate) fn add(self, other: Self) -> Self {
+        debug_assert_eq!(self.divisor, other.divisor);
+        Self {
+            numerator: self.numerator + other.numerator,
+            divisor: self.divisor,
+        }
+    }
+
+    pub(crate) fn rounded(self) -> Decimal {
+        Decimal::from_i128_with_scale((self.numerator + self.divisor / 2) / self.divisor, 2)
     }
 }
 

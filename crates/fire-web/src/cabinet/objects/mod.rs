@@ -144,7 +144,8 @@ async fn list(
                 'initial',CASE WHEN o.kind IN ('loan','mortgage','deposit','savings')
                     AND o.settings IS NOT NULL THEN jsonb_build_object(
                     'date',coalesce(o.settings->>'balance_on',o.settings#>>'{terms,start}'),
-                    'value',o.settings#>'{terms,principal}') ELSE NULL END,
+                    'value',jsonb_build_object('amount',o.settings#>>'{terms,principal,amount}',
+                    'currency',o.settings#>>'{terms,principal,currency}')) ELSE NULL END,
                 'monthly_actuals',coalesce(t.totals,'[]'::jsonb)))
          FROM page o
          LEFT JOIN LATERAL (

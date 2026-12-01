@@ -2,6 +2,7 @@ const dayCountField = ["day_count","База дней по договору","se
   ["actual_365_fixed","Всегда 365"], ["actual_by_calendar_year","365 или 366 по календарному году"],
 ]];
 const rateChangeField = ["rate_changes","Изменения ставки · дата начала;новая годовая ставка в %","textarea","",true];
+const prepaymentModes = {"срок":"reduce_term","платёж":"reduce_payment","платеж":"reduce_payment"};
 
 export function loanTools({money, decimal, rows, format, figures, notice, table}) {
   const rateChanges = value => rows(value).map(cells => {
@@ -9,6 +10,13 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
       throw new Error("Для изменения ставки укажите дату и новую годовую ставку.");
     }
     return {effective_on:cells[0], annual_percent:decimal(cells[1])};
+  });
+  const prepayments = (value, currency) => rows(value).map(cells => {
+    const [date, amount, mode] = cells;
+    if(cells.length !== 3 || !date || !amount || !Object.hasOwn(prepaymentModes, mode)) {
+      throw new Error("Укажите дату, сумму и режим досрочного взноса. Пример 2024-02-15;10000;срок. Для снижения платежа укажите «платёж».");
+    }
+    return {date, amount:money(amount,currency), mode:prepaymentModes[mode]};
   });
   return {
     "loan-schedule": {
@@ -25,6 +33,7 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         ]],
         dayCountField,
         ["as_of","Дата оценки остатка","date","2024-02-15",true],
+        ["prepayments","Досрочные взносы · ГГГГ-ММ-ДД;сумма;срок или платёж","textarea","",true],
       ],
       calendarFields:[
         ["monthly_anchor","Якорь при пустом числе платежа","select","first_payment",false,[
@@ -48,6 +57,7 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),rate_changes:rateChanges(v.rate_changes),issued_on:v.issued_on,
           first_payment:v.first_payment,payment_day:v.payment_day?Number(v.payment_day):undefined,
           months:Number(v.months),kind:v.kind,day_count:v.day_count,as_of:v.as_of||undefined,
+          prepayments:prepayments(v.prepayments,c),
           calendar:{
             monthly_anchor:v.monthly_anchor, convention:v.convention, accrual_cutoff:v.accrual_cutoff,
             holidays:dates(v.holidays), extra_working_days:dates(v.extra_working_days),
@@ -60,6 +70,12 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
             ["Основной долг на "+r.as_of,format(r.outstanding_principal)],
             ["Начисленные и неуплаченные проценты",format(r.accrued_interest)]]),
           notice("Новая ставка действует с указанной даты. Аннуитет пересчитывается с первого платежа, в проценты которого вошла новая ставка, на оставшийся срок. Основной долг на дату оценки учитывает списания по графику."),
+          r.prepayments.length ? notice("Досрочный взнос в день планового списания учитывается после него. Взнос сначала покрывает начисленные проценты, затем основной долг.") : null,
+          r.prepayments.length ? table("Досрочные взносы",
+            ["Дата","Режим","Взнос","На проценты","На основной долг","Остаток долга","Остаток процентов","Излишек"],
+            r.prepayments.map(p=>[p.date,p.mode==="reduce_term"?"Срок":"Платёж",format(p.amount),
+              format(p.paid_interest),format(p.paid_principal),format(p.remaining_principal),
+              format(p.remaining_interest),format(p.excess)])) : null,
           table("График по датам",["Договорная дата","Дата списания","Проценты по дату","Начало периода","Ставка на конец периода",
             "Остаток до взноса","Платёж","На основной долг","Проценты","Остаток"],
             r.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through,p.accrual_start,p.annual_percent_at_cutoff+" %",format(p.opening_principal),

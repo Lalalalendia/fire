@@ -19,9 +19,12 @@ pub(super) struct NewMargin {
 }
 
 fn accounts(input: Value) -> Result<BTreeSet<String>, ApiError> {
-    let input: PortfolioInput =
-        serde_json::from_value(input).map_err(|_| ApiError::Internal)?;
-    Ok(input.trades.into_iter().map(|trade| trade.account).collect())
+    let input: PortfolioInput = serde_json::from_value(input).map_err(|_| ApiError::Internal)?;
+    Ok(input
+        .trades
+        .into_iter()
+        .map(|trade| trade.account)
+        .collect())
 }
 
 pub(super) async fn list(
@@ -102,12 +105,14 @@ pub(super) async fn create(
         return Ok(Json(json!({"id":id})));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO financial_objects(profile_id,id,kind,label) VALUES($1,$2,'margin',$3)")
-        .bind(owner)
-        .bind(id)
-        .bind(format!("Маржинальная задолженность · {code}"))
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO financial_objects(profile_id,id,kind,label) VALUES($1,$2,'margin',$3)",
+    )
+    .bind(owner)
+    .bind(id)
+    .bind(format!("Маржинальная задолженность · {code}"))
+    .execute(&mut *tx)
+    .await?;
     ownership::initial(&mut tx, owner, id).await?;
     sqlx::query(
         "INSERT INTO financial_margin_links(profile_id,margin_id,portfolio_object_id,broker_account,currency)

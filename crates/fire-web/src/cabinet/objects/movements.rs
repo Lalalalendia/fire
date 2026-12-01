@@ -1,7 +1,11 @@
+mod corrections;
+
 use std::collections::BTreeMap;
 
+use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::get;
 use chrono::{Months, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -10,6 +14,13 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth, label, ledger};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new().route(
+        "/api/v1/cabinet/objects/{object}/movements/{id}/corrections",
+        get(corrections::history).post(corrections::correct),
+    )
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,6 +63,8 @@ struct Movement {
     account_id: Uuid,
     remaining: Option<Decimal>,
     generated: bool,
+    revision: Option<i32>,
+    editable: bool,
 }
 
 fn manual_kind(kind: &str) -> bool {
@@ -102,7 +115,9 @@ pub(super) async fn list(
         "SELECT * FROM (
             SELECT o.id,o.happened_on AS date,o.label,e.amount,e.currency,
                 'actual'::text AS kind,m.person_id,m.cash_account_id AS account_id,
-                NULL::numeric AS remaining,false AS generated
+                NULL::numeric AS remaining,false AS generated,m.revision,
+                NOT (EXISTS(SELECT 1 FROM plan_matches x WHERE x.profile_id=m.profile_id AND x.operation_id=m.operation_id)
+                    OR EXISTS(SELECT 1 FROM portfolio_ledger_links l WHERE l.profile_id=m.profile_id AND l.operation_id=m.operation_id)) AS editable
             FROM financial_object_actuals m
             JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
             JOIN ledger_entries e ON e.profile_id=m.profile_id AND e.operation_id=m.operation_id
@@ -111,7 +126,8 @@ pub(super) async fn list(
             UNION ALL
             SELECT p.id,p.due_on,p.label,p.amount,a.currency,'planned'::text,m.person_id,p.account_id,
                 abs(p.amount) - coalesce((SELECT sum(x.amount) FROM plan_matches x
-                    WHERE x.profile_id=p.profile_id AND x.plan_id=p.id),0),m.generated
+                    WHERE x.profile_id=p.profile_id AND x.plan_id=p.id),0),m.generated,
+                NULL::integer,false
             FROM financial_object_plans m
             JOIN planned_movements p ON p.profile_id=m.profile_id AND p.id=m.plan_id
             JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
@@ -158,14 +174,11 @@ pub(super) async fn create(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let name = label(&request.label)?;
-    let amount = request.amount.normalize();
-    if amount.is_zero()
-        || amount.scale() > 2
-        || amount.abs() > Decimal::from(1_000_000_000_000_u64)
-        || !(1..=120).contains(&request.occurrences)
+    let amount = movement_amount(request.amount)?;
+    if !(1..=120).contains(&request.occurrences)
         || matches!(request.kind, MovementKind::Actual) && request.occurrences != 1
     {
-        return Err(ApiError::Bad("Проверьте сумму и число повторений.".into()));
+        return Err(ApiError::Bad("Проверьте число повторений.".into()));
     }
     let mut tx = cabinet.pool.begin().await?;
     let (kind, object_name, archived) = object(&mut tx, owner, id).await?;
@@ -203,19 +216,12 @@ pub(super) async fn create(
             ));
         }
     }
-    let account: (String, Uuid) = sqlx::query_as(
-        "SELECT a.currency,coalesce(a.person_id,a.profile_id)
-         FROM ledger_accounts a JOIN financial_people p ON p.profile_id=a.profile_id
-           AND p.id=coalesce(a.person_id,a.profile_id)
-         WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND NOT p.archived FOR SHARE OF a,p",
-    )
-    .bind(owner)
-    .bind(request.account_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ApiError::NotFound)?;
+    let account = movement_account(&mut tx, owner, request.account_id).await?;
     let ids = match request.kind {
         MovementKind::Actual => {
+            if corrections::removed_id(&mut tx, owner, request.id).await? {
+                return Err(ApiError::Conflict);
+            }
             actual(&mut tx, owner, id, &object_name, &request, &account, amount).await?;
             vec![request.id]
         }
@@ -225,6 +231,33 @@ pub(super) async fn create(
     };
     tx.commit().await?;
     Ok(Json(json!({"ids":ids})))
+}
+
+fn movement_amount(amount: Decimal) -> Result<Decimal, ApiError> {
+    let amount = amount.normalize();
+    if amount.is_zero() || amount.scale() > 2 || amount.abs() > Decimal::from(1_000_000_000_000_u64)
+    {
+        return Err(ApiError::Bad("Проверьте сумму операции.".into()));
+    }
+    Ok(amount)
+}
+
+async fn movement_account(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    account: Uuid,
+) -> Result<(String, Uuid), ApiError> {
+    sqlx::query_as(
+        "SELECT a.currency,coalesce(a.person_id,a.profile_id)
+         FROM ledger_accounts a JOIN financial_people p ON p.profile_id=a.profile_id
+           AND p.id=coalesce(a.person_id,a.profile_id)
+         WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND NOT p.archived FOR SHARE OF a,p",
+    )
+    .bind(owner)
+    .bind(account)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ApiError::NotFound)
 }
 
 async fn actual(

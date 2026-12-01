@@ -204,6 +204,15 @@ for(const width of [375,1440]){
                 assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),3);
                 await audit("19-cash-linked");
             }
+            if(id===income){
+                await click("#object-movement-rows button:first-child");
+                await b.wait(visible("object-movement-cancel"),"Edit posted movement");
+                await submit("#object-movement-form",{label:"Зарплата по ведомости"});
+                await status("Исправление сохранено.");
+                await click("#object-movement-rows details summary");
+                await b.wait("document.querySelector('#object-movement-rows details p')?.textContent.includes('Зарплата')","Correction history");
+                await audit("15-income-corrected");
+            }
         }
         await b.navigate(origin+"/cabinet/ledger",visible("workspace"));
         await audit("20-ledger");

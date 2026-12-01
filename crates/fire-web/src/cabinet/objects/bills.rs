@@ -142,7 +142,7 @@ async fn period_overview(
             'rows',coalesce((SELECT jsonb_agg(
                 (to_jsonb(v)-'profile_id'-'object_id'-'request')
                 || jsonb_build_object('amount',v.amount::text,'computed_amount',v.computed_amount::text,
-                    'remaining',v.remaining::text)
+                    'remaining',v.remaining::text,'locked',coalesce(v.remaining<v.amount,false))
                 ORDER BY v.due_on,v.id) FROM visible v),'[]'::jsonb))",
     )
     .bind(owner)

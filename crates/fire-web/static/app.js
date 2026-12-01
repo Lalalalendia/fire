@@ -152,15 +152,22 @@ function showResult() {
       + ". Прогноз капитала предполагает, что все запланированные платежи будут профинансированы.";
   }
 
+  const accruedInterest = variant.accrued_loan_interest;
+  document.querySelector("#legacy-interest").hidden = accruedInterest !== undefined;
   const reserveDate = variant.forecast.first_below_reserve[currency];
   const figures = [
     ["Деньги на горизонте", moneyText(variant.forecast.closing[currency])],
     ["Минимум за период", moneyText(variant.forecast.minimum[currency])],
-    ["Долг на горизонте", moneyText(variant.outstanding_debt)],
-    ["Проценты по кредиту", moneyText(variant.loan_interest)],
+    ["Основной долг на горизонте", moneyText(variant.outstanding_debt)],
+    ["Проценты в платежах", moneyText(variant.loan_interest)],
+  ];
+  if (accruedInterest) {
+    figures.push(["Начисленные к дате проценты по кредиту", moneyText(accruedInterest)]);
+  }
+  figures.push(
     ["Проценты по вкладу", moneyText(variant.deposit_interest)],
     ["Первый день ниже резерва", reserveDate ? textDate.format(date(reserveDate)) : "В пределах резерва"],
-  ];
+  );
   document.querySelector("#strategy-details").replaceChildren(...figures.map(([label, amount]) => {
     const group = text("div", "");
     group.append(text("span", label), text("strong", amount));

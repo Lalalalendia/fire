@@ -68,7 +68,7 @@ pub fn loan_schedule(
         return Ok(Vec::new());
     }
 
-    let monthly_rate = terms.annual_percent / Decimal::from(1200);
+    let monthly_rate = monthly_rate(terms.annual_percent);
     let schedule_basis = match prepayment {
         Some(Prepayment {
             mode: PrepaymentMode::ReduceTerm,
@@ -109,6 +109,23 @@ pub fn loan_schedule(
         }
     }
     Ok(rows)
+}
+
+pub(crate) fn accrued_interest(
+    principal: Decimal,
+    annual_percent: Decimal,
+    period_start: NaiveDate,
+    as_of: NaiveDate,
+    next_payment: NaiveDate,
+) -> Decimal {
+    debug_assert!(period_start <= as_of && as_of < next_payment);
+    let elapsed_days = Decimal::from((as_of - period_start).num_days());
+    let period_days = Decimal::from((next_payment - period_start).num_days());
+    round_money(principal * monthly_rate(annual_percent) * elapsed_days / period_days)
+}
+
+fn monthly_rate(annual_percent: Decimal) -> Decimal {
+    annual_percent / Decimal::from(1200)
 }
 
 fn annuity(principal: Decimal, monthly_rate: Decimal, months: u32) -> Decimal {

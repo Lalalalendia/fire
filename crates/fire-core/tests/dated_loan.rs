@@ -99,7 +99,7 @@ fn equal_principal_bookings_and_snapshot_use_calendar_year_bases() {
     ] {
         let result = dated_loan_schedule(DatedLoanTerms {
             as_of: Some(as_of.parse().unwrap()),
-            ..terms
+            ..terms.clone()
         })
         .unwrap();
         assert_eq!(result.outstanding_principal, rub(principal));
@@ -155,14 +155,17 @@ fn declines_invalid_calendar_and_unsupported_negative_amortization() {
     for invalid in [
         DatedLoanTerms {
             payment_day: Some(32),
-            ..terms
+            ..terms.clone()
         },
-        DatedLoanTerms { months: 0, ..terms },
+        DatedLoanTerms {
+            months: 0,
+            ..terms.clone()
+        },
         DatedLoanTerms {
             annual_percent: "200".parse().unwrap(),
             first_payment: "2026-01-31".parse().unwrap(),
             months: 36,
-            ..terms
+            ..terms.clone()
         },
     ] {
         assert!(matches!(

@@ -18,19 +18,43 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         dayCountField,
         ["as_of","Дата оценки остатка","date","2024-02-15",true],
       ],
+      calendarFields:[
+        ["monthly_anchor","Якорь при пустом числе платежа","select","first_payment",false,[
+          ["first_payment","Число первого платежа"], ["issue_date","Число выдачи"],
+        ]],
+        ["convention","Перенос даты списания","select","unadjusted",false,[
+          ["unadjusted","По календарной дате"], ["following","Следующий рабочий день"],
+          ["modified_following","Следующий рабочий день в том же месяце, иначе предыдущий"],
+          ["preceding","Предыдущий рабочий день"],
+          ["modified_preceding","Предыдущий рабочий день в том же месяце, иначе следующий"],
+        ]],
+        ["accrual_cutoff","Дата окончания начисления","select","debit_date",false,[
+          ["debit_date","Дата списания"], ["scheduled_date","Договорная дата"],
+        ]],
+        ["day_changes","Изменения числа платежа · дата вступления;число месяца","textarea","",true],
+        ["holidays","Праздники и другие нерабочие даты · по одной дате ГГГГ-ММ-ДД на строку","textarea","",true],
+        ["extra_working_days","Дополнительные рабочие даты · по одной дате ГГГГ-ММ-ДД на строку","textarea","",true],
+      ],
       input(v,c) {
+        const dates = text => text.trim().split(/\s+/).filter(Boolean);
         return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),issued_on:v.issued_on,
           first_payment:v.first_payment,payment_day:v.payment_day?Number(v.payment_day):undefined,
-          months:Number(v.months),kind:v.kind,day_count:v.day_count,as_of:v.as_of||undefined};
+          months:Number(v.months),kind:v.kind,day_count:v.day_count,as_of:v.as_of||undefined,
+          calendar:{
+            monthly_anchor:v.monthly_anchor, convention:v.convention, accrual_cutoff:v.accrual_cutoff,
+            holidays:dates(v.holidays), extra_working_days:dates(v.extra_working_days),
+            day_changes:rows(v.day_changes).map(([effective_on,day])=>({effective_on,day:Number(day)})),
+          }};
       },
       render(r) {
         return [
           figures([["Все проценты по графику",format(r.total_interest)],
             ["Основной долг на "+r.as_of,format(r.outstanding_principal)],
-            ["Начисленные к этой дате проценты",format(r.accrued_interest)]]),
-          notice("Расчёт для фиксированной ставки. Платёж в коротком месяце приходится на последний календарный день. На дату оценки учитываются все платежи по графику включительно."),
-          table("График по датам",["Начало периода","К оплате","Остаток до взноса","Платёж","На основной долг","Проценты","Остаток"],
-            r.payments.map(p=>[p.accrual_start,p.date,format(p.opening_principal),
+            ["Начисленные и неуплаченные проценты",format(r.accrued_interest)]]),
+          notice("Расчёт для фиксированной ставки. В коротком месяце договорная дата приходится на последний день. Для переносов используются суббота, воскресенье и указанные исключения. Основной долг на дату оценки учитывает списания по графику."),
+          table("График по датам",["Договорная дата","Дата списания","Проценты по дату","Начало периода",
+            "Остаток до взноса","Платёж","На основной долг","Проценты","Остаток"],
+            r.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through,p.accrual_start,format(p.opening_principal),
               format(p.payment),format(p.principal),format(p.interest),format(p.remaining)])),
         ];
       },

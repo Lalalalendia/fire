@@ -65,25 +65,63 @@ export async function showAssetValuation(object,api,report) {
   panel.hidden=![...assets,...debts].includes(object.kind);
   $("object-valuation-history").replaceChildren();
   if(panel.hidden)return;
-  $("valuation-title").textContent=debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
+  const loan=["loan","mortgage"].includes(object.kind);
+  const contractCurrency=loan?object.settings?.terms?.principal?.currency:null;
+  const lockedCurrency=object.margin_link?.currency??contractCurrency;
+  $("valuation-title").textContent=loan?"Остаток по банковской выписке":debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
+  $("valuation-note").textContent=loan
+    ?"Укажите остаток основного долга на конец дня, без начисленных процентов и суммы полного погашения. Сверка не изменяет график или денежные операции."
+    :"Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.";
   const form=$("object-valuation-form"), path="/objects/"+object.id+"/valuations";
   form.reset();form.elements.valued_on.value=today();form.elements.valued_on.max=today();
   form.elements.currency.value=object.margin_link?.currency??object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
-  form.elements.currency.disabled=Boolean(object.margin_link);
-  async function load() {
+  form.elements.currency.disabled=Boolean(lockedCurrency);
+  form.elements.amount.parentElement.firstChild.textContent=loan?"Основной долг по выписке":"Сумма";
+  form.querySelector('button[type="submit"]').textContent=loan?"Сохранить остаток":"Сохранить оценку";
+  async function compare(row,output,button) {
+    button.disabled=true;output.hidden=false;
+    output.replaceChildren(el("p","Сверка…"));
+    try {
+      const result=await api(path+"/"+encodeURIComponent(row.valued_on)+"/reconciliation");
+      if(!output.isConnected)return;
+      const metrics=el("div");metrics.className="capital-metrics";
+      const entries=[["По выписке",fmt(result.reported_principal)],
+        ["Расчётный основной долг",fmt(result.estimated_principal)],["Разница: выписка − расчёт",fmt(result.difference)]];
+      for(const [label,value] of entries){
+        const item=el("div");item.append(el("span",label),el("strong",value));metrics.append(item);
+      }
+      output.replaceChildren(el("strong",result.matches?"Суммы совпадают":"Есть расхождение"),metrics,
+        el("p","Расчёт предполагает исполнение обычного графика и учитывает только внесённые досрочные платежи."));
+      if(result.unconfirmed_count)output.append(el("p","Не учтены неподтверждённые досрочные платежи: "+result.unconfirmed_count+". Проверьте историю."));
+      if(!result.matches)output.append(el("p","Проверьте даты, ставки, досрочные платежи и правила начисления в договоре. Остаток по выписке сохранён без корректировки графика."));
+    }catch(error){if(output.isConnected)output.replaceChildren(el("p",error.message));}
+    finally{button.disabled=false;}
+  }
+  async function load(compareDate=null) {
     const rows=await api(path);
-    $("object-valuation-history").replaceChildren(el("h3","История оценок"),...rows.map(row=>{
+    let selected;
+    $("object-valuation-history").replaceChildren(el("h3",loan?"История остатков":"История оценок"),...rows.map(row=>{
+      const entry=el("div");entry.className="stack";
       const line=el("div");line.className="panel-heading";
       line.append(el("span",row.valued_on),el("strong",fmt(row.value)));
-      return line;
+      entry.append(line);
+      if(loan&&object.settings){
+        const button=el("button","Сверить с расчётом");button.type="button";button.className="secondary";
+        const output=el("div");output.className="stack";output.hidden=true;output.setAttribute("aria-live","polite");
+        line.append(button);entry.append(output);
+        button.addEventListener("click",()=>compare(row,output,button));
+        if(row.valued_on===compareDate)selected=()=>compare(row,output,button);
+      }
+      return entry;
     }));
-    if(!rows.length)$("object-valuation-history").append(el("p","Оценки пока не указаны."));
+    if(!rows.length)$("object-valuation-history").append(el("p",loan?"Остатки пока не указаны.":"Оценки пока не указаны."));
+    if(selected)await selected();
   }
   bind(form,async fields=>{
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount))throw new Error("Сумма должна быть неотрицательной, до двух знаков.");
-    await api(path,{valued_on:fields.valued_on,value:{amount,currency:object.margin_link?.currency??fields.currency}});
-    form.elements.amount.value="";await load();report("Оценка сохранена.");
+    await api(path,{valued_on:fields.valued_on,value:{amount,currency:lockedCurrency??fields.currency}});
+    form.elements.amount.value="";await load(loan?fields.valued_on:null);report(loan?"Остаток сохранён.":"Оценка сохранена.");
   },report,object.archived);
   await load();
 }

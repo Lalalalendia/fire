@@ -65,7 +65,7 @@ async fn object(
 ) -> Result<(String, String, bool), ApiError> {
     sqlx::query_as(
         "SELECT kind,label,archived FROM financial_objects
-         WHERE profile_id=$1 AND id=$2 FOR SHARE",
+         WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(owner)
     .bind(id)
@@ -169,10 +169,39 @@ pub(super) async fn create(
     }
     let mut tx = cabinet.pool.begin().await?;
     let (kind, object_name, archived) = object(&mut tx, owner, id).await?;
-    if archived || !manual_kind(&kind) {
+    let planned_only = matches!(
+        kind.as_str(),
+        "loan"
+            | "mortgage"
+            | "deposit"
+            | "savings"
+            | "credit_card"
+            | "installment"
+            | "portfolio"
+            | "margin"
+    );
+    if archived
+        || (!manual_kind(&kind) && !planned_only)
+        || (planned_only && matches!(request.kind, MovementKind::Actual))
+    {
         return Err(ApiError::Bad(
-            "Ручные движения доступны в активных объектах доходов, расходов и недвижимости.".into(),
+            "Для этого объекта разрешено только планирование платежей; факт запишите в журнале."
+                .into(),
         ));
+    }
+    if planned_only {
+        let bound: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM financial_schedule_bindings WHERE profile_id=$1 AND object_id=$2)",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if bound {
+            return Err(ApiError::Bad(
+                "Объект уже связан с автоматическим графиком.".into(),
+            ));
+        }
     }
     let account: (String, Uuid) = sqlx::query_as(
         "SELECT a.currency,coalesce(a.person_id,a.profile_id)

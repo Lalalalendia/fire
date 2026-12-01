@@ -1,3 +1,4 @@
+mod links;
 mod summary;
 mod valuations;
 
@@ -10,6 +11,19 @@ use super::Cabinet;
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .route("/api/v1/cabinet/summary", get(summary::report))
+        .route(
+            "/api/v1/cabinet/objects/{id}/portfolio",
+            get(links::portfolio).post(links::connect_portfolio),
+        )
+        .route(
+            "/object-portfolio.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-portfolio.js"),
+                )
+            }),
+        )
         .route(
             "/api/v1/cabinet/objects/{id}/valuations",
             get(valuations::list).post(valuations::save),

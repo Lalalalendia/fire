@@ -60,7 +60,7 @@ export async function showAssetValuation(object,api,report) {
   $("valuation-title").textContent=debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
   const form=$("object-valuation-form"), path="/objects/"+object.id+"/valuations";
   form.reset();form.elements.valued_on.value=today();form.elements.valued_on.max=today();
-  form.elements.currency.value=object.settings?.terms?.principal?.currency??"RUB";
+  form.elements.currency.value=object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
   async function load() {
     const rows=await api(path);
     $("object-valuation-history").replaceChildren(el("h3","История оценок"),...rows.map(row=>{

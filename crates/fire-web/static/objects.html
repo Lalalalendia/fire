@@ -91,6 +91,16 @@
           <button id="archive-object" type="button" class="secondary">Архивировать</button>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="object-portfolio" class="panel parameters stack" hidden>
+          <h2>Инвестиционный портфель</h2>
+          <div id="object-portfolio-value" class="stack"></div>
+          <form id="object-portfolio-form" class="grid">
+            <label>Портфель<select name="portfolio_id"></select></label>
+            <button type="submit">Подключить</button>
+          </form>
+          <a id="object-portfolio-link" hidden>Открыть редактор сделок и котировок</a>
+          <p>Портфель учитывается в капитале по сохранённым котировкам, отдельно по валютам. Не дублируйте сделки вручную; плановые поступления внесите ниже.</p>
+        </section>
         <section id="object-valuation" class="panel parameters stack" hidden>
           <h2 id="valuation-title">Стоимость объекта</h2>
           <p>Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.</p>

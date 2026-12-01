@@ -3,6 +3,7 @@ import {showMovements} from "/object-movements.js";
 import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
+import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -62,6 +63,7 @@ function hidePrivate() {
   ownershipForm.reset();
   if(createDialog.open)createDialog.close();
   clearAssets();
+  clearPortfolio();
   clearBills();
   clearCalendar();
   hideCode();
@@ -146,7 +148,11 @@ async function loadDetail() {
   showOwnership(current);
   await showMovements(current,people,api,report);
   await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
-  await showAssetValuation(current,api,report);
+  const linked=await showPortfolio(current,api,report);
+  if(linked) {
+    $("object-valuation").hidden=true;
+    if(!current.archived)$("object-state").textContent="Настроен";
+  } else await showAssetValuation(current,api,report);
   await showSchedule(current,people,api,report,loadDetail);
 }
 async function refresh() {

@@ -122,6 +122,18 @@ pub(super) async fn bind_schedule(
         return Err(ApiError::Conflict);
     }
     let settings = settings.ok_or_else(|| ApiError::Bad("Сначала настройте объект.".into()))?;
+    let manual: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM financial_object_plans WHERE profile_id=$1 AND object_id=$2 AND NOT generated)",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_one(&mut *tx)
+    .await?;
+    if manual {
+        return Err(ApiError::Bad(
+            "Сначала завершите ручной график, не дублируйте платежи.".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO financial_schedule_bindings(profile_id,object_id,account_id,starts_on)
          VALUES ($1,$2,$3,$4) ON CONFLICT(profile_id,object_id)

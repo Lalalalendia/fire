@@ -2,6 +2,7 @@ mod calculations;
 mod movements;
 mod ownership;
 mod people;
+mod schedules;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
@@ -76,6 +77,19 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route(
             "/api/v1/cabinet/objects/{object_id}/movements/{kind}/{id}/remove",
             axum::routing::post(movements::remove),
+        )
+        .route(
+            "/object-calendar.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-calendar.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/cabinet/objects/{id}/schedule",
+            axum::routing::post(schedules::bind_schedule),
         )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))
@@ -169,6 +183,7 @@ async fn load(
     .await?;
     let mut row = row.ok_or(ApiError::NotFound)?;
     let history = ownership::history(&mut tx, owner, id).await?;
+    row["schedule_binding"] = schedules::describe(&mut tx, owner, id).await?;
     tx.commit().await?;
     let result = match row.get("settings").filter(|value| !value.is_null()) {
         Some(settings) => {
@@ -218,6 +233,16 @@ async fn update(
     if let Some(settings) = &request.settings {
         calculations::calculate(&kind, settings)?;
     }
+    schedules::synchronize(
+        &mut tx,
+        owner,
+        id,
+        &kind,
+        name,
+        request.settings.as_ref(),
+        request.archived,
+    )
+    .await?;
     let next = sqlx::query_scalar::<_, i64>(
         "UPDATE financial_objects SET label=$3,archived=$4,settings=$5,
          revision=revision+1,updated_at=now() WHERE profile_id=$1 AND id=$2 RETURNING revision",

@@ -1,11 +1,11 @@
+mod assets;
 mod auth;
 mod fx;
 mod ledger;
+mod objects;
 mod plan;
 mod planning;
 mod portfolio;
-mod portfolio_ledger;
-mod portfolio_posting;
 
 use std::sync::Arc;
 
@@ -93,10 +93,6 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
         .route("/ready", get(readiness))
         .route(
-            "/cabinet",
-            get(|| async { axum::response::Html(include_str!("../../static/cabinet.html")) }),
-        )
-        .route(
             "/cabinet.js",
             get(|| async {
                 (
@@ -143,26 +139,10 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
-        .route(
-            "/api/v1/cabinet/portfolios",
-            get(portfolio::list).post(portfolio::save),
-        )
-        .route("/api/v1/cabinet/portfolios/{id}", get(portfolio::load))
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/ledger",
-            get(portfolio_ledger::list),
-        )
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/ledger/{index}",
-            get(portfolio_ledger::candidates)
-                .post(portfolio_ledger::link)
-                .delete(portfolio_ledger::unlink),
-        )
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/ledger/{index}/posting",
-            post(portfolio_posting::post).delete(portfolio_posting::reverse),
-        )
+        .merge(portfolio::routes())
         .route("/api/v1/cabinet/export", get(export))
+        .merge(objects::routes())
+        .merge(assets::routes())
         .with_state(cabinet)
 }
 
@@ -181,6 +161,13 @@ pub(super) enum ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         match error {
+            sqlx::Error::Database(error)
+                if error.constraint() == Some("portfolio_cash_nonnegative") =>
+            {
+                ApiError::Bad(
+                    "Недостаточно собственных средств на брокерском денежном счёте. Маржинальный долг учитывается отдельно.".into(),
+                )
+            }
             sqlx::Error::Database(error) if error.is_unique_violation() => ApiError::Conflict,
             sqlx::Error::Database(error) if error.is_foreign_key_violation() => ApiError::NotFound,
             _ => ApiError::Internal,
@@ -300,9 +287,21 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
             'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
             'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
-            'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
+            'portfolio_cash_accounts', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id'), '[]') FROM portfolio_cash_accounts b WHERE profile_id = $1),
             'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),
-            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1)
+            'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
+            'margin_links', (SELECT coalesce(jsonb_agg(to_jsonb(m) - 'profile_id'), '[]') FROM financial_margin_links m WHERE profile_id=$1),
+            'portfolio_objects', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM financial_portfolio_objects l WHERE profile_id = $1),
+            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
+            'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM financial_people p WHERE profile_id = $1),
+            'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id'), '[]') FROM financial_objects o WHERE profile_id = $1),
+            'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
+            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1),
+            'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
+            'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_plans s WHERE profile_id = $1),
+            'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
+            'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text)), '[]') FROM financial_object_valuations v WHERE profile_id = $1),
+            'property_bills', (SELECT coalesce(jsonb_agg((to_jsonb(b) - 'profile_id' - 'request') || jsonb_build_object('amount',amount::text,'computed_amount',computed_amount::text)), '[]') FROM financial_property_bills b WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

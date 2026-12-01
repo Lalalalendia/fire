@@ -190,6 +190,7 @@ pub(super) async fn match_plan(
 pub(super) struct CalendarRange {
     as_of: NaiveDate,
     through: NaiveDate,
+    person_id: Option<Uuid>,
 }
 
 pub(super) async fn calendar(
@@ -207,12 +208,25 @@ pub(super) async fn calendar(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
+    if let Some(person) = range.person_id {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM financial_people WHERE profile_id=$1 AND id=$2)",
+        )
+        .bind(owner)
+        .bind(person)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists {
+            return Err(ApiError::NotFound);
+        }
+    }
     let opening: Vec<(String, Decimal)> = sqlx::query_as(
         "SELECT a.currency, coalesce(sum(e.amount) FILTER (WHERE o.happened_on <= $2), 0)
          FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.profile_id=a.profile_id AND e.account_id=a.id
          LEFT JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
-         WHERE a.profile_id=$1 AND a.kind='cash' GROUP BY a.currency",
-    ).bind(owner).bind(range.as_of).fetch_all(&mut *tx).await?;
+         WHERE a.profile_id=$1 AND a.kind='cash'
+           AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3) GROUP BY a.currency",
+    ).bind(owner).bind(range.as_of).bind(range.person_id).fetch_all(&mut *tx).await?;
     let plans: Vec<(NaiveDate, String, String, Decimal, Decimal)> = sqlx::query_as(
         "SELECT p.due_on, p.label, a.currency, p.amount,
             abs(p.amount) - coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
@@ -220,10 +234,11 @@ pub(super) async fn calendar(
          LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id
          LEFT JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
          WHERE p.profile_id=$1 AND p.due_on <= $3
+           AND ($4::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$4)
          GROUP BY p.profile_id, p.id, a.currency
          HAVING abs(p.amount) > coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
          ORDER BY p.due_on, p.id LIMIT 4097",
-    ).bind(owner).bind(range.as_of).bind(range.through).fetch_all(&mut *tx).await?;
+    ).bind(owner).bind(range.as_of).bind(range.through).bind(range.person_id).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let parse_currency = |value: String| {
         serde_json::from_value::<Currency>(json!(value)).map_err(|_| ApiError::Internal)

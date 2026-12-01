@@ -5,14 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Расчёт кредитной цепочки, облигаций, стоимости маржи и оценки портфеля по вашим данным.">
   <title>Финансовые расчёты — FIRE</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/tools.js"></script>
 </head>
 <body>
-  <header class="topbar"><div class="topbar-inner">
-    <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a aria-current="page" href="/tools">Расчёты</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
-  </div></header>
+  <!-- fire-navigation -->
   <main class="page">
     <div class="title"><h1>Финансовые расчёты</h1></div>
     <div class="workspace">
@@ -21,6 +19,8 @@
         <fieldset class="stack">
           <label>Расчёт<select name="selected_tool">
             <option value="credit-chain">Рассрочка и кредитная карта</option>
+            <option value="loan-schedule">Датированный график кредита</option>
+            <option value="loan-payoff">Полное досрочное погашение кредита</option>
             <option value="bond">Облигация</option>
             <option value="portfolio">Портфель</option>
             <option value="margin">Маржинальное кредитование</option>
@@ -38,18 +38,6 @@
           <label>Название портфеля<input name="label" maxlength="120" required></label>
           <button type="submit" class="secondary">Сохранить портфель</button>
         </form>
-        <details id="portfolio-ledger" class="panel table-panel" hidden>
-          <summary>Сверка с журналом</summary>
-          <div class="parameters stack">
-            <label>Движение портфеля<select id="portfolio-ledger-trade"></select></label>
-            <label id="portfolio-ledger-match" hidden>Операция в журнале<select id="portfolio-ledger-operation"></select></label>
-            <label id="portfolio-posting-account-field" hidden>Денежный счёт<select id="portfolio-posting-account"></select></label>
-            <p id="portfolio-posting-summary" hidden></p>
-            <button type="button" class="secondary" id="portfolio-posting-action" hidden>Провести в журнал</button>
-            <button type="button" class="secondary" id="portfolio-ledger-action" hidden></button>
-            <p id="portfolio-ledger-status" role="status"></p>
-          </div>
-        </details>
       </section>
     </div>
   </main>

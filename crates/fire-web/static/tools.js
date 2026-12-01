@@ -1,3 +1,5 @@
+import {loanTools} from "./loan-tools.js";
+
 const form = document.querySelector("#tool-form");
 const fields = document.querySelector("#tool-fields");
 const summary = document.querySelector("#tool-output");
@@ -7,20 +9,6 @@ const portfolioSave=document.querySelector("#portfolio-save-form");
 let signedIn=false;
 let portfolioDraft;
 let portfolioReady;
-const reconciliation = document.querySelector("#portfolio-ledger");
-const tradeSelect = document.querySelector("#portfolio-ledger-trade");
-const operationSelect = document.querySelector("#portfolio-ledger-operation");
-const operationField = document.querySelector("#portfolio-ledger-match");
-const reconcileButton = document.querySelector("#portfolio-ledger-action");
-const reconcileStatus = document.querySelector("#portfolio-ledger-status");
-let reconciliationRequest = 0;
-let tradeMovements = [];
-let journalMatches = [];
-const postingAccountField = document.querySelector("#portfolio-posting-account-field");
-const postingAccount = document.querySelector("#portfolio-posting-account");
-const postingSummary = document.querySelector("#portfolio-posting-summary");
-const postButton = document.querySelector("#portfolio-posting-action");
-let pendingPost;
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const money = (amount, currency) => ({amount:decimal(amount),currency});
 const decimal = amount => amount.trim().replace(/\s/g,"").replace(",", ".");
@@ -63,6 +51,7 @@ const tools = {
       ];
     },
   },
+  ...loanTools({money, decimal, rows, format, figures, notice, table}),
   bond: {
     fields:[
       ["settlement","Дата расчётов","date","2026-12-01"], ["nominal","Номинал на бумагу","text","1000"],
@@ -116,7 +105,7 @@ const tools = {
     fields:[
       ["start","Начало расчёта","date","2026-12-01"], ["horizon","Горизонт","date","2028-02-01"],
       ["opening","Свободные деньги","text","300000"], ["reserve","Резерв","text","30000"],
-      ["deposits","Вклады · открытие;погашение;сумма;ставка %;выплата at_maturity, monthly_payout или monthly_capitalization",
+      ["deposits","Вклады · открытие;погашение;сумма;ставка %;выплата at_maturity, monthly_payout или monthly_capitalization;база дней actual_365_fixed или actual_by_calendar_year (необязательно)",
        "textarea","2026-12-01;2027-04-01;100000;11;at_maturity\n2026-12-01;2027-10-01;100000;12;at_maturity",true],
       ["bonds","Облигации · дата покупки;номинал;количество;цена %;НКД;комиссия;дата выплаты;купон;погашение. Повторите первые шесть полей для каждой выплаты одной позиции.",
        "textarea","2026-12-01;1000;20;98;15;10;2027-12-01;75;1000",true],
@@ -132,8 +121,9 @@ const tools = {
         bonds.set(key,bond);
       }
       return {start:v.start,horizon:v.horizon,opening:[money(v.opening,c)],reserves:[money(v.reserve,c)],
-        deposits:rows(v.deposits).map(([start,maturity,principal,annual_percent,payment])=>
-          ({start,maturity,principal:money(principal,c),annual_percent:decimal(annual_percent),payment})),bonds:[...bonds.values()],
+        deposits:rows(v.deposits).map(([start,maturity,principal,annual_percent,payment,dayCount])=>
+          ({start,maturity,principal:money(principal,c),annual_percent:decimal(annual_percent),payment,day_count:dayCount||undefined})),
+        bonds:[...bonds.values()],
         cash_events:rows(v.events).map(([date,direction,amount,label])=>({date,direction,amount:money(amount,c),label}))};
     },
     render(r,c) {
@@ -182,19 +172,29 @@ const tools = {
 };
 
 function renderFields() {
-  const inputs=[["currency","Валюта расчёта","select","RUB"], ...tools[kind.value].fields];
-  fields.replaceChildren(...inputs.map(([name, title, type, value, optional]) => {
+  const tool=tools[kind.value];
+  const inputs=[["currency","Валюта расчёта","select","RUB"], ...tool.fields];
+  const renderField=([name, title, type, value, optional, choices]) => {
     const label=node("label",title,type==="checkbox"?"inline-field":"");
     const control=document.createElement(type==="textarea"||type==="select"?type:"input");
     control.name=name;
     if(type==="checkbox") {control.type=type;control.checked=value;label.prepend(control);return label;}
-    if(type==="select") control.append(...currencies.map(code=>new Option(code)));
+    if(type==="select") control.append(...(choices??currencies.map(code=>[code,code]))
+      .map(([code,caption])=>new Option(caption,code)));
     if(control.tagName==="INPUT") {control.type=type;if(type==="text") control.inputMode="decimal";}
     control.value=value;
     control.required=!optional;
     label.append(control);
     return label;
-  }));
+  };
+  fields.replaceChildren(...inputs.map(renderField));
+  if(tool.calendarFields) {
+    const calendar=node("details","");
+    const settings=node("div","","stack");
+    settings.append(...tool.calendarFields.map(renderField));
+    calendar.append(node("summary","Календарь платежей"),settings);
+    fields.append(calendar);
+  }
   status.textContent="";
   status.removeAttribute("data-error");
   summary.replaceChildren();
@@ -279,8 +279,6 @@ kind.addEventListener("change",()=>{
 
 function showSave() {
   portfolioSave.hidden=!(signedIn && kind.value==="portfolio" && portfolioReady);
-  reconciliation.hidden=portfolioSave.hidden || !portfolioDraft?.revision || portfolioReady!==portfolioDraft.input;
-  if (!reconciliation.hidden && reconciliation.open) refreshLedger().catch(reconciliationError);
 }
 form.addEventListener("input",()=>{
   portfolioReady=undefined;
@@ -320,7 +318,6 @@ if (new URLSearchParams(location.search).get("tool")==="portfolio") kind.value="
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
-  document.querySelector("#cabinet-nav").hidden=!(response.ok||response.status===401);
   signedIn=response.ok;
   showSave();
 }).catch(()=>{});
@@ -361,139 +358,7 @@ portfolioSave.addEventListener("submit",async event=>{
     if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
     if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
     portfolioDraft={...request,revision:result.revision};
-    showSave();
     status.textContent="Портфель сохранён в кабинете.";
   } catch(error) {status.dataset.error="";status.textContent=error.message;}
   finally {button.disabled=false;}
 });
-
-async function journal(path, options) {
-  const response = await fetch("/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolioDraft.id)+"/ledger"+path, options);
-  if (response.status===409) throw new Error("Портфель или привязка изменились. Откройте портфель заново.");
-  if (!response.ok) {
-    const details = await response.json().catch(()=>({}));
-    throw new Error(details.error ?? "Не удалось выполнить сверку.");
-  }
-  if (response.headers.get("content-type")?.includes("application/json")) return response.json();
-}
-
-function reconciliationError(error) {
-  reconcileButton.hidden = true;
-  reconcileStatus.textContent = error.message;
-}
-
-async function refreshLedger() {
-  const request = ++reconciliationRequest;
-  const previous = tradeSelect.value;
-  reconcileStatus.textContent = "Проверяем движения…";
-  reconcileButton.hidden = true;
-  operationField.hidden = true;
-  postingAccountField.hidden = true;
-  postingSummary.hidden = true;
-  postButton.hidden = true;
-  const snapshot = await journal("");
-  if (request!==reconciliationRequest || reconciliation.hidden) return;
-  if (snapshot.revision!==portfolioDraft.revision) throw new Error("Портфель изменился. Откройте его заново.");
-  const kinds = {buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"};
-  tradeMovements = snapshot.trades;
-  tradeSelect.replaceChildren(...tradeMovements.map(({trade, trade_index, cash_change, linked})=>
-    new Option([trade_index+1, trade.date, trade.account, trade.instrument, kinds[trade.kind],
-      format(cash_change), linked ? (linked.generated ? "проведено" : "сверено") : "к сверке"].join(" · "), String(trade_index))));
-  tradeSelect.disabled = !tradeMovements.length;
-  if (tradeMovements.some(row=>String(row.trade_index)===previous)) tradeSelect.value=previous;
-  await showMovement();
-}
-
-async function showMovement() {
-  const request = ++reconciliationRequest;
-  const movement = tradeMovements.find(row=>String(row.trade_index)===tradeSelect.value);
-  reconcileButton.hidden = true;
-  operationField.hidden = true;
-  postingAccountField.hidden = true;
-  postingSummary.hidden = true;
-  postButton.hidden = true;
-  if (!movement) {
-    reconcileStatus.textContent = "К дате оценки денежных движений нет.";
-    return;
-  }
-  if (movement.linked) {
-    const action = movement.linked.generated ? "Проведено" : "Сверено";
-    reconcileStatus.textContent = action+" · "+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
-    reconcileButton.textContent = movement.linked.generated ? "Сторнировать проводки" : "Снять связь";
-    reconcileButton.hidden = false;
-    return;
-  }
-  reconcileStatus.textContent = "Ищем операции по дате, валюте и сумме с учётом комиссии…";
-  const matches = await journal("/"+movement.trade_index+"?revision="+portfolioDraft.revision);
-  if (request!==reconciliationRequest || reconciliation.hidden) return;
-  journalMatches = matches;
-  if (matches.length) {
-    operationSelect.replaceChildren(...matches.map((entry,index)=>
-      new Option([entry.operation_label, entry.cash_account_label, entry.operation_id.slice(0,8)].join(" · "), String(index))));
-    operationField.hidden = false;
-    reconcileStatus.textContent = "Выберите совпадающую проводку для сверки.";
-    reconcileButton.textContent = "Связать с журналом";
-    reconcileButton.hidden = false;
-  }
-  const accountsResponse = await fetch("/api/v1/cabinet/accounts");
-  if (!accountsResponse.ok) throw new Error("Не удалось загрузить денежные счета.");
-  const matchedAccounts = new Set(matches.map(match=>match.cash_account_id));
-  const accounts = (await accountsResponse.json()).filter(account=>account.kind==="cash"
-    && account.currency===movement.cash_change.currency && !matchedAccounts.has(account.id));
-  if (request!==reconciliationRequest || reconciliation.hidden) return;
-  if (!matches.length) {
-    reconcileStatus.textContent = accounts.length ? "Выберите счёт, по которому прошло движение."
-      : "Добавьте в кабинете денежный счёт в валюте операции.";
-  }
-  if (!accounts.length) return;
-  const previous = postingAccount.value;
-  postingAccount.replaceChildren(...accounts.map(account=>new Option(account.label,account.id)));
-  if (accounts.some(account=>account.id===previous)) postingAccount.value=previous;
-  postingAccountField.hidden = false;
-  const accounting=movement.accounting;
-  const amount=value=>format({amount:value,currency:movement.cash_change.currency});
-  postingSummary.textContent = "Деньги "+format(accounting.cash)+" · Себестоимость "+amount(accounting.cost_change)
-    +" · Финансовый результат "+amount(accounting.realized);
-  postingSummary.hidden = false;
-  postButton.hidden = false;
-}
-
-reconciliation.addEventListener("toggle",()=>{
-  if (reconciliation.open && !reconciliation.hidden) refreshLedger().catch(reconciliationError);
-});
-tradeSelect.addEventListener("change",()=>showMovement().catch(reconciliationError));
-reconcileButton.addEventListener("click",submitPortfolioMovement);
-postButton.addEventListener("click",submitPortfolioMovement);
-async function submitPortfolioMovement(event) {
-  const movement = tradeMovements.find(row=>String(row.trade_index)===tradeSelect.value);
-  if (!movement) return;
-  const path = "/"+movement.trade_index;
-  const revision = portfolioDraft.revision;
-  let operationPath = path;
-  let method = "POST";
-  let payload;
-  if (movement.linked) {
-    method = "DELETE";
-    operationPath += movement.linked.generated ? "/posting" : "";
-    payload = {revision, link_id:movement.linked.link_id};
-  } else if (event.currentTarget===postButton) {
-    operationPath += "/posting";
-    const cash_account_id = postingAccount.value;
-    const key = JSON.stringify([portfolioDraft.id,movement.trade_index,revision,cash_account_id]);
-    if (pendingPost?.key!==key) pendingPost={key,id:crypto.randomUUID()};
-    payload = {revision,cash_account_id,id:pendingPost.id};
-  } else {
-    const target = journalMatches[Number(operationSelect.value)];
-    if (!target) return;
-    payload = {revision,operation_id:target.operation_id,cash_account_id:target.cash_account_id};
-  }
-  reconcileButton.disabled = true;
-  postButton.disabled = true;
-  try {
-    await journal(operationPath, {method,headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    pendingPost=undefined;
-    await refreshLedger();
-  } catch(error) {
-    reconcileStatus.textContent=error.message;
-  } finally {reconcileButton.disabled=false;postButton.disabled=false;}
-}

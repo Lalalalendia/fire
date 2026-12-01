@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, types::Json as DbJson};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, auth};
+use super::super::{ApiError, Cabinet, auth};
+use super::cash_binding;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct LedgerMatch {
@@ -24,6 +25,7 @@ pub(super) struct LedgerMatch {
 pub(super) struct Reconciliation {
     revision: i64,
     trades: Vec<TradeMovement>,
+    cash_bindings: Vec<cash_binding::Binding>,
 }
 
 #[derive(Serialize)]
@@ -51,6 +53,30 @@ pub(super) struct LinkRequest {
 pub(super) struct UnlinkRequest {
     pub(super) revision: i64,
     pub(super) link_id: Uuid,
+}
+
+/// Called while the portfolio is locked, so no concurrent link can be lost.
+pub(super) async fn protect_trades(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    input: &PortfolioInput,
+) -> Result<(), ApiError> {
+    let linked: Vec<(i32, DbJson<Trade>)> = sqlx::query_as(
+        "SELECT trade_index,trade FROM portfolio_ledger_links WHERE profile_id=$1 AND portfolio_id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(conn)
+    .await?;
+    if linked.into_iter().any(|(index, trade)| {
+        input.trades.get(index as usize) != Some(&trade.0) || trade.date > input.as_of
+    }) {
+        return Err(ApiError::Bad(
+            "Сначала снимите связь с журналом у изменённых строк портфеля.".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub(super) async fn saved_portfolio(
@@ -103,6 +129,7 @@ pub(super) async fn list(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
+    let cash_bindings = cash_binding::list(&mut tx, owner, id).await?;
     tx.commit().await?;
     let mut links: BTreeMap<_, _> = rows
         .into_iter()
@@ -154,7 +181,11 @@ pub(super) async fn list(
             });
         }
     }
-    Ok(Json(Reconciliation { revision, trades }))
+    Ok(Json(Reconciliation {
+        revision,
+        trades,
+        cash_bindings,
+    }))
 }
 
 pub(super) async fn candidates(
@@ -181,8 +212,12 @@ pub(super) async fn candidates(
                            AND l.operation_id=e.operation_id AND l.cash_account_id=e.account_id)
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
                            AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           AND NOT EXISTS (SELECT 1 FROM portfolio_cash_accounts b WHERE b.profile_id=e.profile_id
+             AND ((b.portfolio_id=$5 AND b.broker_account=$6 AND b.currency=$3 AND b.cash_account_id<>e.account_id)
+               OR (b.cash_account_id=e.account_id AND (b.portfolio_id<>$5 OR b.broker_account<>$6 OR b.currency<>$3))))
          ORDER BY o.created_at,e.operation_id,e.account_id LIMIT 100",
     ).bind(owner).bind(trade.date).bind(serde_json::json!(cash.currency).as_str()).bind(cash.amount)
+    .bind(id).bind(&trade.account)
     .fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(rows))
@@ -203,6 +238,15 @@ pub(super) async fn link(
     }
     let trade = effective_trade(&input, index)?;
     let cash = cash_change(trade)?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ledger_accounts WHERE profile_id=$1 AND id=$2 AND kind='cash' FOR NO KEY UPDATE",
+    )
+    .bind(owner)
+    .bind(request.cash_account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    cash_binding::check_match(&mut tx, owner, id, trade, request.cash_account_id).await?;
     let mut matching: LedgerMatch = sqlx::query_as(
         "SELECT NULL::uuid AS link_id,e.operation_id,e.account_id AS cash_account_id,o.label AS operation_label,a.label AS cash_account_label,false AS generated
          FROM ledger_entries e
@@ -211,7 +255,8 @@ pub(super) async fn link(
          WHERE e.profile_id=$1 AND e.operation_id=$2 AND e.account_id=$3 AND a.kind='cash'
            AND o.happened_on=$4 AND e.currency=$5 AND e.amount=$6
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
-                           AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))",
+                           AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           FOR KEY SHARE OF o",
     ).bind(owner).bind(request.operation_id).bind(request.cash_account_id).bind(trade.date)
     .bind(serde_json::json!(cash.currency).as_str()).bind(cash.amount).fetch_optional(&mut *tx).await?
     .ok_or(ApiError::NotFound)?;

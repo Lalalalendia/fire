@@ -1,15 +1,16 @@
 use axum::extract::{Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use fire_core::{PortfolioInput, Trade, TradeAccounting, TradeKind, portfolio_trade_accounting};
+use fire_core::{PortfolioInput, Trade, TradeAccounting, TradeKind, calculate_portfolio, portfolio_trade_accounting};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction, types::Json as DbJson};
 use uuid::Uuid;
 
-use super::ledger::{Entry, NewOperation, system_account, write_operation};
-use super::portfolio_ledger::{UnlinkRequest, effective_trade, saved_portfolio};
-use super::{ApiError, Cabinet, auth};
+use super::super::ledger::{Entry, NewOperation, system_account, write_operation};
+use super::reconciliation::{UnlinkRequest, effective_trade, saved_portfolio};
+use super::super::{ApiError, Cabinet, auth};
+use super::cash_binding;
 
 #[derive(Deserialize)]
 pub(super) struct PostTrade {
@@ -113,6 +114,7 @@ pub(super) async fn post(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut tx = cabinet.pool.begin().await?;
+    super::active_object(&mut tx, owner, id).await?;
     let (input, revision) = saved_portfolio(&mut tx, owner, id).await?;
     if request.revision != revision {
         return Err(ApiError::Conflict);
@@ -151,7 +153,7 @@ pub(super) async fn post(
     // Lock the cash account before checking the journal so concurrent inserts serialize.
     let account: String = sqlx::query_scalar(
         "SELECT currency FROM ledger_accounts WHERE profile_id=$1 AND id=$2 AND kind='cash'
-         AND system_key IS NULL FOR UPDATE",
+         AND system_key IS NULL FOR NO KEY UPDATE",
     )
     .bind(owner)
     .bind(request.cash_account_id)
@@ -163,6 +165,7 @@ pub(super) async fn post(
             "Валюта денежного счёта должна совпадать с валютой операции портфеля.".into(),
         ));
     }
+    cash_binding::bind(&mut tx, owner, id, trade, request.cash_account_id, code).await?;
     let used_id: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM ledger_operations WHERE profile_id=$1 AND id=$2)",
     )
@@ -280,23 +283,27 @@ pub(super) async fn reverse(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut tx = cabinet.pool.begin().await?;
-    let (_, revision) = saved_portfolio(&mut tx, owner, portfolio).await?;
-    if revision != request.revision {
-        return Err(ApiError::Conflict);
-    }
-    let (operation, reversal, trade): (Uuid, Option<Uuid>, DbJson<Trade>) = sqlx::query_as(
-        "SELECT operation_id,reversal_operation_id,trade FROM portfolio_trade_postings
-         WHERE profile_id=$1 AND portfolio_id=$2 AND trade_index=$3 AND link_id=$4",
-    )
-    .bind(owner)
-    .bind(portfolio)
-    .bind(index)
-    .bind(request.link_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ApiError::NotFound)?;
+    super::active_object(&mut tx, owner, portfolio).await?;
+    let (mut input, revision) = saved_portfolio(&mut tx, owner, portfolio).await?;
+    let (operation, reversal, trade, saved_index): (Uuid, Option<Uuid>, DbJson<Trade>, i32) =
+        sqlx::query_as(
+            "SELECT operation_id,reversal_operation_id,trade,trade_index FROM portfolio_trade_postings
+             WHERE profile_id=$1 AND portfolio_id=$2 AND link_id=$3",
+        )
+        .bind(owner)
+        .bind(portfolio)
+        .bind(request.link_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     if reversal.is_some() {
         return Ok(StatusCode::NO_CONTENT);
+    }
+    if revision != request.revision || saved_index != index {
+        return Err(ApiError::Conflict);
+    }
+    if effective_trade(&input, index)? != &trade.0 {
+        return Err(ApiError::Conflict);
     }
     let postings = active_postings(&mut tx, owner, portfolio).await?;
     if trade.inventory_change().is_some()
@@ -306,6 +313,9 @@ pub(super) async fn reverse(
             "Сначала сторнируйте более поздние сделки по этой позиции.".into(),
         ));
     }
+    input.0.trades.remove(index as usize);
+    super::protect_margin_accounts(&mut tx, owner, portfolio, &input).await?;
+    let result = calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
     sqlx::query("SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE")
         .bind(owner)
         .bind(operation)
@@ -350,6 +360,43 @@ pub(super) async fn reverse(
         .bind(request.link_id)
         .execute(&mut *tx)
         .await?;
+    // Keep every later active link aligned after removing the reversed row.
+    // The temporary offset avoids collisions with immediate unique indexes.
+    for table in ["portfolio_ledger_links", "portfolio_trade_postings"] {
+        let active = if table == "portfolio_trade_postings" {
+            " AND reversal_operation_id IS NULL"
+        } else {
+            ""
+        };
+        let shift = format!(
+            "UPDATE {table} SET trade_index=trade_index+3001 WHERE profile_id=$1 AND portfolio_id=$2 AND trade_index>$3{active}"
+        );
+        sqlx::query(&shift)
+            .bind(owner)
+            .bind(portfolio)
+            .bind(index)
+            .execute(&mut *tx)
+            .await?;
+        let settle = format!(
+            "UPDATE {table} SET trade_index=trade_index-3002 WHERE profile_id=$1 AND portfolio_id=$2 AND trade_index>3000{active}"
+        );
+        sqlx::query(&settle)
+            .bind(owner)
+            .bind(portfolio)
+            .execute(&mut *tx)
+            .await?;
+    }
+    check_edit(&mut tx, owner, portfolio, &input).await?;
+    sqlx::query(
+        "UPDATE private_portfolios SET input=$3,result=$4,revision=revision+1,updated_at=now()
+         WHERE profile_id=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(portfolio)
+    .bind(&input)
+    .bind(DbJson(result))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

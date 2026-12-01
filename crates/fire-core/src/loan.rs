@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::money::{check_rate, round_money};
 use crate::{CalculationError, Money};
 
+const MONTHLY_RATE_DIVISOR: u32 = 1200;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoanKind {
@@ -68,7 +70,8 @@ pub fn loan_schedule(
         return Ok(Vec::new());
     }
 
-    let monthly_rate = terms.annual_percent / Decimal::from(1200);
+    let monthly_rate_divisor = Decimal::from(MONTHLY_RATE_DIVISOR);
+    let monthly_rate = terms.annual_percent / monthly_rate_divisor;
     let schedule_basis = match prepayment {
         Some(Prepayment {
             mode: PrepaymentMode::ReduceTerm,
@@ -77,12 +80,16 @@ pub fn loan_schedule(
         _ => remaining,
     };
     let scheduled = match terms.kind {
-        LoanKind::Annuity => annuity(schedule_basis, monthly_rate, terms.months),
+        LoanKind::Annuity => annuity(
+            schedule_basis,
+            std::iter::repeat_n(monthly_rate, terms.months as usize),
+        ),
         LoanKind::EqualPrincipal => round_money(schedule_basis / Decimal::from(terms.months)),
     };
     let mut rows = Vec::new();
     for month in 0..terms.months {
-        let interest = round_money(remaining * monthly_rate);
+        // Multiply before dividing so a recurring monthly rate cannot shift a half-cent.
+        let interest = round_money(remaining * terms.annual_percent / monthly_rate_divisor);
         let principal_due = match terms.kind {
             LoanKind::Annuity => (scheduled - interest).max(Decimal::ZERO),
             LoanKind::EqualPrincipal => scheduled,
@@ -111,12 +118,40 @@ pub fn loan_schedule(
     Ok(rows)
 }
 
-fn annuity(principal: Decimal, monthly_rate: Decimal, months: u32) -> Decimal {
+pub(crate) fn accrued_interest(
+    principal: Decimal,
+    annual_percent: Decimal,
+    period_start: NaiveDate,
+    as_of: NaiveDate,
+    next_payment: NaiveDate,
+) -> Decimal {
+    debug_assert!(period_start <= as_of && as_of < next_payment);
+    let elapsed_days = Decimal::from((as_of - period_start).num_days());
+    let period_days = Decimal::from((next_payment - period_start).num_days());
+    round_money(
+        principal * annual_percent * elapsed_days
+            / (Decimal::from(MONTHLY_RATE_DIVISOR) * period_days),
+    )
+}
+
+pub(crate) fn annuity(principal: Decimal, rates: impl IntoIterator<Item = Decimal>) -> Decimal {
+    annuity_with_first_interest(principal, Decimal::ZERO, rates)
+}
+
+pub(crate) fn annuity_with_first_interest(
+    principal: Decimal,
+    first_interest: Decimal,
+    rates: impl IntoIterator<Item = Decimal>,
+) -> Decimal {
     let mut discount = Decimal::ONE;
     let mut present_value_factor = Decimal::ZERO;
-    for _ in 0..months {
-        discount /= Decimal::ONE + monthly_rate;
+    let mut present_value = principal;
+    for (index, rate) in rates.into_iter().enumerate() {
+        discount /= Decimal::ONE + rate;
         present_value_factor += discount;
+        if index == 0 && !first_interest.is_zero() {
+            present_value += first_interest * discount;
+        }
     }
-    round_money(principal / present_value_factor)
+    round_money(present_value / present_value_factor)
 }

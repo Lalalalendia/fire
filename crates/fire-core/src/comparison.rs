@@ -2,14 +2,14 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::money::check_horizon;
 use crate::{
-    BondInput, CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestPayment,
-    LoanPayment, LoanTerms, Money, Prepayment, PrepaymentMode, calculate_bond, forecast,
-    loan_schedule, value_deposit,
+    BondInput, CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestDayCount,
+    InterestPayment, LoanPayment, LoanTerms, Money, Prepayment, PrepaymentMode, calculate_bond,
+    forecast, loan_schedule, value_deposit,
 };
+use crate::{loan::accrued_interest, money::check_horizon};
 
-pub const CALCULATION_VERSION: &str = "2026-12-01.2";
+pub const CALCULATION_VERSION: &str = "2026-12-01.4";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ComparisonInput {
@@ -23,6 +23,8 @@ pub struct ComparisonInput {
     pub deposit_maturity: NaiveDate,
     #[serde(default)]
     pub deposit_payment: InterestPayment,
+    #[serde(default)]
+    pub deposit_day_count: InterestDayCount,
     #[serde(default)]
     pub cash_events: Vec<CashEvent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,8 +45,12 @@ pub enum Strategy {
 pub struct Variant {
     pub strategy: Strategy,
     pub loan_schedule: Vec<LoanPayment>,
+    /// Outstanding principal on the horizon date.
     pub outstanding_debt: Money,
     pub loan_interest: Money,
+    /// Unpaid interest for the current payment period. Absent in older snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accrued_loan_interest: Option<Money>,
     pub deposit_interest: Money,
     pub locked_assets: Money,
     pub net_worth: Money,
@@ -165,10 +171,9 @@ fn variant(
         amount: Money::new(Decimal::ZERO, currency),
         label: "Дата начала расчёта".into(),
     });
-    for payment in loan_schedule
-        .iter()
-        .take_while(|row| row.date <= input.horizon)
-    {
+    let (due, future) = loan_schedule
+        .split_at(loan_schedule.partition_point(|payment| payment.date <= input.horizon));
+    for payment in due {
         debt = payment.remaining.amount;
         loan_interest += payment.interest.amount;
         events.push(CashEvent {
@@ -179,6 +184,17 @@ fn variant(
         });
     }
 
+    let unpaid_interest = future.first().map_or(Decimal::ZERO, |next| {
+        let period_start = due.last().map_or(input.start, |payment| payment.date);
+        accrued_interest(
+            debt,
+            input.loan.annual_percent,
+            period_start,
+            input.horizon,
+            next.date,
+        )
+    });
+
     if strategy == Strategy::Deposit {
         let value = value_deposit(
             DepositTerms {
@@ -187,6 +203,7 @@ fn variant(
                 start: input.start,
                 maturity: input.deposit_maturity,
                 payment: input.deposit_payment,
+                day_count: input.deposit_day_count,
             },
             input.horizon,
         )?;
@@ -213,9 +230,10 @@ fn variant(
         loan_schedule,
         outstanding_debt: Money::new(debt, currency),
         loan_interest: Money::new(loan_interest, currency),
+        accrued_loan_interest: Some(Money::new(unpaid_interest, currency)),
         deposit_interest: Money::new(deposit_interest, currency),
         locked_assets: Money::new(locked_assets, currency),
-        net_worth: Money::new(free_cash + locked_assets - debt, currency),
+        net_worth: Money::new(free_cash + locked_assets - debt - unpaid_interest, currency),
         conditional: !forecast.first_shortfall.is_empty(),
         forecast,
     })

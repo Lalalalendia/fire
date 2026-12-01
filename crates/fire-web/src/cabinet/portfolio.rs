@@ -1,12 +1,38 @@
+mod cash_binding;
+mod posting;
+mod reconciliation;
+
+use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
-use fire_core::{PortfolioInput, Trade, calculate_portfolio};
+use axum::routing::get;
+use fire_core::{PortfolioInput, calculate_portfolio};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::types::Json as DbJson;
+use sqlx::{Postgres, Transaction, types::Json as DbJson};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, auth, label, portfolio_posting};
+use super::{ApiError, Cabinet, auth, label};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route("/api/v1/cabinet/portfolios", get(list).post(save))
+        .route("/api/v1/cabinet/portfolios/{id}", get(load))
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger",
+            get(reconciliation::list),
+        )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger/{index}",
+            get(reconciliation::candidates)
+                .post(reconciliation::link)
+                .delete(reconciliation::unlink),
+        )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger/{index}/posting",
+            axum::routing::post(posting::post).delete(posting::reverse),
+        )
+}
 
 #[derive(Deserialize)]
 pub(super) struct SavePortfolio {
@@ -29,25 +55,16 @@ pub(super) async fn save(
         DbJson(calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?);
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
-    if request.revision.is_some() {
-        // A concurrent reconciliation must finish before the linked rows are checked.
-        sqlx::query("SELECT id FROM private_portfolios WHERE profile_id=$1 AND id=$2 FOR UPDATE")
-            .bind(owner)
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-        let linked: Vec<(i32, DbJson<Trade>)> = sqlx::query_as(
-            "SELECT trade_index,trade FROM portfolio_ledger_links WHERE profile_id=$1 AND portfolio_id=$2",
-        ).bind(owner).bind(id).fetch_all(&mut *tx).await?;
-        if linked.into_iter().any(|(index, trade)| {
-            input.trades.get(index as usize) != Some(&trade.0) || trade.date > input.as_of
-        }) {
-            return Err(ApiError::Bad(
-                "Сначала снимите связь с журналом у изменённых строк портфеля.".into(),
-            ));
-        }
-        portfolio_posting::check_edit(&mut tx, owner, id, &input).await?;
-    }
+    // Account labels are the current portfolio account keys. Until a
+    // dedicated rename operation exists, a linked account cannot disappear.
+    sqlx::query("SELECT id FROM private_portfolios WHERE profile_id=$1 AND id=$2 FOR UPDATE")
+        .bind(owner)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    protect_margin_accounts(&mut tx, owner, id, &input).await?;
+    reconciliation::protect_trades(&mut tx, owner, id, &input).await?;
+    posting::check_edit(&mut tx, owner, id, &input).await?;
     let row: Option<i64> = match request.revision {
         None => sqlx::query_scalar(
             "INSERT INTO private_portfolios (profile_id,id,label,input,result)
@@ -112,4 +129,48 @@ pub(super) async fn load(
     .await?
     .ok_or(ApiError::NotFound)?;
     Ok(Json(row))
+}
+
+pub(super) async fn active_object(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    portfolio: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT o.id FROM financial_portfolio_objects l JOIN financial_objects o
+           ON o.profile_id=l.profile_id AND o.id=l.object_id
+         WHERE l.profile_id=$1 AND l.portfolio_id=$2 AND NOT o.archived FOR SHARE OF o",
+    )
+    .bind(owner)
+    .bind(portfolio)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    Ok(())
+}
+
+pub(super) async fn protect_margin_accounts(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    id: Uuid,
+    input: &PortfolioInput,
+) -> Result<(), ApiError> {
+    let linked_accounts: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT m.broker_account FROM financial_margin_links m
+         JOIN financial_portfolio_objects l ON l.profile_id=m.profile_id AND l.object_id=m.portfolio_object_id
+         WHERE l.profile_id=$1 AND l.portfolio_id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    if linked_accounts
+        .iter()
+        .any(|account| !input.trades.iter().any(|trade| &trade.account == account))
+    {
+        return Err(ApiError::Bad(
+            "Нельзя удалить или переименовать счёт, связанный с маржинальным долгом.".into(),
+        ));
+    }
+    Ok(())
 }

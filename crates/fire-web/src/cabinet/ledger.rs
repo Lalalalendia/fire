@@ -28,6 +28,7 @@ pub(super) struct NewAccount {
     label: String,
     currency: Currency,
     kind: Kind,
+    person_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -51,7 +52,8 @@ pub(super) async fn accounts(
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
         "SELECT to_jsonb(row) FROM (
-            SELECT a.id, a.label, a.kind, a.currency, coalesce(sum(e.amount), 0)::text AS balance
+            SELECT a.id, a.label, a.kind, a.currency, coalesce(a.person_id,a.profile_id) AS person_id,
+                coalesce(sum(e.amount), 0)::text AS balance
             FROM ledger_accounts a
             LEFT JOIN ledger_entries e ON e.profile_id = a.profile_id AND e.account_id = a.id
             WHERE a.profile_id = $1 AND a.system_key IS NULL GROUP BY a.id, a.profile_id
@@ -75,11 +77,22 @@ pub(super) async fn create_account(
     let currency = json!(request.currency);
     let kind = json!(request.kind);
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO ledger_accounts (profile_id, id, label, currency, kind) VALUES ($1,$2,$3,$4,$5)")
-        .bind(owner).bind(id).bind(label).bind(currency.as_str()).bind(kind.as_str())
-        .execute(&cabinet.pool).await?;
+    let person = request.person_id.unwrap_or(owner);
+    let mut tx = cabinet.pool.begin().await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM financial_people WHERE profile_id=$1 AND id=$2 AND NOT archived FOR SHARE",
+    )
+    .bind(owner)
+    .bind(person)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    sqlx::query("INSERT INTO ledger_accounts (profile_id, id, label, currency, kind, person_id) VALUES ($1,$2,$3,$4,$5,$6)")
+        .bind(owner).bind(id).bind(label).bind(currency.as_str()).bind(kind.as_str()).bind(person)
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(Json(
-        json!({"id": id, "label": label, "currency": currency, "kind": kind, "balance": "0"}),
+        json!({"id": id, "label": label, "currency": currency, "kind": kind, "balance": "0", "person_id":person}),
     ))
 }
 
@@ -111,11 +124,7 @@ pub(super) async fn post_operation(
     let owner = auth::profile(&cabinet, &headers).await?;
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
-    let accounts: Vec<_> = request
-        .entries
-        .iter()
-        .map(|entry| entry.account_id)
-        .collect();
+    let accounts: Vec<_> = request.entries.iter().map(|entry| entry.account_id).collect();
     let protected: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM ledger_accounts WHERE profile_id=$1 AND id=ANY($2) AND system_key LIKE 'portfolio:%')",
     ).bind(owner).bind(&accounts).fetch_one(&mut *tx).await?;

@@ -267,6 +267,7 @@ fn cash_ladder_keeps_later_maturities_out_of_the_current_balance() {
         start: open,
         maturity: date(maturity),
         payment: InterestPayment::AtMaturity,
+        day_count: Default::default(),
     };
     let result = cash_ladder(&CashLadder {
         start: open,
@@ -299,6 +300,7 @@ fn allocation_search_prioritizes_liquidity_and_keeps_one_baseline() {
         deposit_annual_percent: "10".parse().unwrap(),
         deposit_maturity: date("2027-05-01"),
         deposit_payment: InterestPayment::AtMaturity,
+        deposit_day_count: Default::default(),
         loan: LoanTerms {
             principal: rub("100000"),
             annual_percent: "12".parse().unwrap(),

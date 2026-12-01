@@ -102,7 +102,7 @@ const tools = {
     fields:[
       ["start","Начало расчёта","date","2026-12-01"], ["horizon","Горизонт","date","2028-02-01"],
       ["opening","Свободные деньги","text","300000"], ["reserve","Резерв","text","30000"],
-      ["deposits","Вклады · открытие;погашение;сумма;ставка %;выплата at_maturity, monthly_payout или monthly_capitalization",
+      ["deposits","Вклады · открытие;погашение;сумма;ставка %;выплата at_maturity, monthly_payout или monthly_capitalization;база дней actual_365_fixed или actual_by_calendar_year (необязательно)",
        "textarea","2026-12-01;2027-04-01;100000;11;at_maturity\n2026-12-01;2027-10-01;100000;12;at_maturity",true],
       ["bonds","Облигации · дата покупки;номинал;количество;цена %;НКД;комиссия;дата выплаты;купон;погашение. Повторите первые шесть полей для каждой выплаты одной позиции.",
        "textarea","2026-12-01;1000;20;98;15;10;2027-12-01;75;1000",true],
@@ -118,8 +118,9 @@ const tools = {
         bonds.set(key,bond);
       }
       return {start:v.start,horizon:v.horizon,opening:[money(v.opening,c)],reserves:[money(v.reserve,c)],
-        deposits:rows(v.deposits).map(([start,maturity,principal,annual_percent,payment])=>
-          ({start,maturity,principal:money(principal,c),annual_percent:decimal(annual_percent),payment})),bonds:[...bonds.values()],
+        deposits:rows(v.deposits).map(([start,maturity,principal,annual_percent,payment,dayCount])=>
+          ({start,maturity,principal:money(principal,c),annual_percent:decimal(annual_percent),payment,day_count:dayCount||undefined})),
+        bonds:[...bonds.values()],
         cash_events:rows(v.events).map(([date,direction,amount,label])=>({date,direction,amount:money(amount,c),label}))};
     },
     render(r,c) {

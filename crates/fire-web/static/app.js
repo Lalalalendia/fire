@@ -43,7 +43,7 @@ function sample() {
     opening: "100000", currency: "RUB", allocation: "70000", reserve: "20000",
     start: "2026-12-01", horizon: "2027-03-31", principal: "360000", loanRate: "15",
     firstPayment: "2026-12-31", months: "36", loanKind: "annuity", depositRate: "12",
-    depositMaturity: "2026-12-31", depositPayment: "at_maturity",
+    depositMaturity: "2026-12-31", depositPayment: "at_maturity", depositDayCount: "actual_365_fixed",
   };
   for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
   events.replaceChildren();
@@ -74,6 +74,7 @@ function readInput() {
     bond: pickedBond,
     deposit_annual_percent: decimal(fields.get("depositRate")),
     deposit_maturity: fields.get("depositMaturity"), deposit_payment: fields.get("depositPayment"),
+    deposit_day_count: fields.get("depositDayCount"),
     cash_events: Array.from(events.children, node => {
       const field = name => node.querySelector('[data-field="' + name + '"]').value;
       return {date: field("date"), amount: money(field("amount")), label: field("label").trim(), direction: field("direction")};
@@ -164,6 +165,8 @@ function showResult() {
   if (accruedInterest) {
     figures.push(["Начисленные к дате проценты по кредиту", moneyText(accruedInterest)]);
   }
+  if (selected === "deposit") figures.push(["База дней вклада",
+    input.deposit_day_count === "actual_by_calendar_year" ? "365/366 по году" : "365 (фикс.)"]);
   figures.push(
     ["Проценты по вкладу", moneyText(variant.deposit_interest)],
     ["Первый день ниже резерва", reserveDate ? textDate.format(date(reserveDate)) : "В пределах резерва"],
@@ -336,7 +339,8 @@ function applySavedInputs(input) {
     principal:input.loan.principal.amount, loanRate:input.loan.annual_percent,
     firstPayment:input.loan.first_payment, months:input.loan.months, loanKind:input.loan.kind,
     depositRate:input.deposit_annual_percent, depositMaturity:input.deposit_maturity,
-    depositPayment:input.deposit_payment,
+    depositPayment:input.deposit_payment ?? "at_maturity",
+    depositDayCount:input.deposit_day_count ?? "actual_365_fixed",
   };
   for (const [name,value] of Object.entries(values)) form.elements[name].value = value;
   events.replaceChildren();

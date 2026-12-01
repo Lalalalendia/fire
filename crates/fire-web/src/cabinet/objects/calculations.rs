@@ -199,6 +199,37 @@ fn recorded_terms(terms: &DatedLoanTerms, statuses: &[ExtraStatus]) -> DatedLoan
     recorded
 }
 
+pub(in crate::cabinet) fn scenario_loan(
+    input: &Value,
+    as_of: NaiveDate,
+) -> Result<DatedLoanTerms, ApiError> {
+    let settings = serde_json::from_value::<Settings>(input.clone())
+        .map_err(|_| ApiError::Bad("Проверьте условия сохранённого кредита.".into()))?;
+    let Settings::DatedLoan {
+        mut terms,
+        loan_origin,
+        ..
+    } = settings
+    else {
+        return Err(ApiError::Bad(
+            "Для сценария нужен кредит с графиком по датам.".into(),
+        ));
+    };
+    let metadata = extra_metadata(input)?;
+    if loan_origin.is_some() || metadata.iter().any(|event| event.status.is_some()) {
+        terms.prepayments = terms
+            .prepayments
+            .into_iter()
+            .zip(metadata)
+            .filter_map(|(event, metadata)| {
+                (event.date > as_of || metadata.status == Some(ExtraStatus::Recorded))
+                    .then_some(event)
+            })
+            .collect();
+    }
+    Ok(terms)
+}
+
 fn dated_result(
     balance_on: NaiveDate,
     mut terms: DatedLoanTerms,

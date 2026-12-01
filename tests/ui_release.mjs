@@ -190,6 +190,18 @@ for(const width of [375,1440]){
                 await audit("09-calendar-actual");
             }
         }
+        const strategySettings=await api("/objects/"+loan);
+        const existingCash=await api("/accounts");
+        const planCount=(await api("/plans")).length;
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Saved object scenario options");
+        await submit("#object-strategy-form",{loan,deposit,account:cash,horizon:date(2),allocation:"15000",reserve:"100000"});
+        await b.wait(visible("object-strategy-result"),"Saved object comparison");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),4);
+        assert.deepEqual(await api("/objects/"+loan),strategySettings);
+        assert.deepEqual(await api("/accounts"),existingCash);
+        assert.equal((await api("/plans")).length,planCount);
+        await audit("09-object-scenarios");
         for(const [id,label,name,ready] of [
             [deposit,"Вклад","10-deposit",visible("object-result")],
             [savings,"Накопительный счёт","11-savings",visible("object-result")],

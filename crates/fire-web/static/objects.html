@@ -30,6 +30,7 @@
           <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
           <a href="#summary" data-view="summary">Сводка</a>
           <a href="#calendar" data-view="calendar">Календарь</a>
+          <a href="#scenarios" data-view="scenarios">Сценарии</a>
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
         <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
@@ -141,6 +142,28 @@
           <section class="panel parameters stack">
             <h3>Мои данные</h3>
             <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+          </section>
+        </section>
+        <section id="cabinet-view-scenarios" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Сравнение по сохранённым объектам</h2></div>
+          <form method="post" id="object-strategy-form" class="panel parameters grid" hidden>
+            <label>Кредит или ипотека<select name="loan" required></select></label>
+            <label>Условия нового вклада<select name="deposit" required></select></label>
+            <label>Денежный счёт<select name="account" required></select></label>
+            <label>Горизонт<input type="date" name="horizon" required></label>
+            <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
+            <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
+            <button type="submit" class="primary span">Сравнить варианты</button>
+          </form>
+          <p id="object-strategy-message" role="status"></p>
+          <section id="object-strategy-result" class="panel parameters stack" hidden>
+            <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
+            <p id="object-strategy-period"></p>
+            <div class="scroll"><table>
+              <thead><tr><th>Вариант</th><th>Доступные деньги</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+              <tbody id="object-strategy-rows"></tbody>
+            </table></div>
+            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельный долг и новый вклад.</p>
           </section>
         </section>
       </section>

@@ -16,6 +16,7 @@ mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
+mod saved_strategy;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
@@ -48,6 +49,7 @@ pub use margin::{
 pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeKind, calculate_portfolio,
 };
+pub use saved_strategy::{SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved};
 
 mod strategy;
 pub use strategy::{

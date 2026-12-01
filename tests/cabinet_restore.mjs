@@ -12,6 +12,7 @@ const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
 const groupId="1dc83f99-4442-4c64-bfa7-888f3fea35ef";
 const scopeId="1dc83f99-4442-4c64-bfa7-888f3fea35f0";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
+const dailySavings="487a4721-b149-4c91-be0b-9a7efebda6ad";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
 const portfolioObject="b41865d3-df2a-4803-813d-e8f8a75048cd";
 const purchase="ab72c6e7-b02c-46c7-9897-d2941cb7ce3a";
@@ -77,6 +78,17 @@ async function seed(){
     assert.equal(scoped.data.calculation_version,"saved-strategy-v3");
     assert.equal(scoped.data.variants[0].account_forecasts[1].closing.RUB.amount,"-150.00");
     await seedValuations(cookie,account);
+    await call("/objects",200,{cookie,body:{id:dailySavings,kind:"savings",label:"Накопления для восстановления"}});
+    const linked=(await call("/objects/"+dailySavings+"/daily-savings",200,{cookie,body:{
+        revision:1,new_account:{currency:"RUB"},terms:{balance_on:"2024-01-30",annual_percent:"10",
+            rate_changes:[{effective_on:"2024-02-01",annual_percent:"0"}],day_count:"actual_365_fixed",
+            payment:"monthly_capitalization"},
+    }})).data.account_id;
+    const eq=(await call("/accounts",200,{cookie,body:{kind:"equity",label:"Исходные накопления",currency:"RUB"}})).data.id;
+    for(const [happened_on,amount] of [["2024-01-30","36500.00"],["2024-01-31","9.99"]]){
+        await call("/operations",200,{cookie,body:{id:randomUUID(),happened_on,label:"Движение накоплений",
+            entries:[{account_id:linked,amount},{account_id:eq,amount:"-"+amount}]}});
+    }
 }
 
 async function seedValuations(cookie,account){
@@ -108,7 +120,7 @@ async function verify(){
     const login=async name=>(await call("/login",200,{body:{login:name,password}})).cookie;
     const cookie=await login(owner);
     const accounts=(await call("/accounts",200,{cookie})).data.filter(row=>row.kind==="cash");
-    assert.equal(accounts.length,2);
+    assert.equal(accounts.length,3);
     const primary=accounts.find(row=>row.label==="Счёт для восстановления");
     const secondary=accounts.find(row=>row.label==="Дополнительный счёт восстановления");
     assert.equal(primary.balance,"12345.42");
@@ -126,7 +138,7 @@ async function verify(){
         const compare=(a,b)=>{for(const key of keys){if(a[key]===b[key])continue;return a[key]<b[key]?-1:1;}return 0;};
         assert.deepEqual(saved[name],[...saved[name]].sort(compare),name+" export primary-key order");
     }
-    assert.equal(saved.operations.length,6);
+    assert.equal(saved.operations.length,8);
     assert.ok(saved.objects.some(item=>item.id===object));
     assert.equal(saved.object_actuals[0].operation_id,record.id);
     const otherCookie=await login(other);
@@ -184,6 +196,17 @@ async function verify(){
     assert.equal(value(current,property),"100.01");
     assert.equal(value(current,portfolioObject),"24.02");
     await call(ledgerPath,404,{cookie:otherCookie});
+    const dailyPath="/objects/"+dailySavings+"/daily-savings";
+    const daily=(await call(dailyPath,200,{cookie})).data;
+    assert.equal(daily.balance.amount,"36509.99");
+    assert.equal(daily.past_expected[0].interest.amount,"10.00");
+    assert.equal(Number(daily.pending_interest.amount),0);
+    assert.equal(daily.forecast.balance.amount,"36509.99");
+    assert.ok(saved.cash_objects.some(row=>row.object_id===dailySavings&&row.account_id===daily.account.id));
+    const savingsReport=await report(daily.as_of);
+    assert.equal(savingsReport.details.filter(row=>row.id===dailySavings).length,1);
+    assert.equal(value(savingsReport,dailySavings),"36509.99");
+    await call(dailyPath,404,{cookie:otherCookie});
 }
 
 const action=process.argv[2];

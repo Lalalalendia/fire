@@ -10,6 +10,7 @@ mod loan;
 mod margin;
 mod money;
 mod portfolio;
+mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
@@ -21,7 +22,8 @@ pub use credit_chain::{
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
-pub use money::{CalculationError, Currency, Money};
+pub use money::{CalculationError, Currency, Money, allocate_money};
+pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 
 pub use margin::{
     Charge, Collateral, DebtAt, MarginDay, MarginInput, MarginResult, MarginTariff, Tier,

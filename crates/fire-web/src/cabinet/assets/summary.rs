@@ -227,7 +227,7 @@ pub(super) async fn report(
             missing += 1;
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
-                "allocated":null,"contract_debt":null,"valued_on":null}),
+                "allocated":null,"contract_debt":null,"valued_on":null,"partial":partial}),
             );
             continue;
         }
@@ -259,7 +259,7 @@ pub(super) async fn report(
             }
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":value,
-            "allocated":Money::new(amount,value.currency),"valued_on":date,
+            "allocated":Money::new(amount,value.currency),"valued_on":date,"partial":partial,
             "contract_debt":contract.then_some(value)}),
             );
         }

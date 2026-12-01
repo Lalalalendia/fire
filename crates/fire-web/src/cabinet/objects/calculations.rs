@@ -96,11 +96,7 @@ pub(super) fn calculate(kind: &str, input: &Value) -> Result<Value, ApiError> {
                 loan_origin,
             },
         ) => dated_result(balance_on, terms, loan_origin.is_some(), input),
-        ("deposit" | "savings", Settings::Deposit { terms }) => {
-            let result = value_deposit(terms, terms.maturity)
-                .map_err(|error| ApiError::Bad(error.to_string()))?;
-            Ok(json!({"type":"deposit","value":result}))
-        }
+        ("deposit" | "savings", Settings::Deposit { terms }) => deposit_result(terms),
         (
             "credit_card" | "installment",
             Settings::ManualDebt {
@@ -143,6 +139,39 @@ pub(super) fn calculate(kind: &str, input: &Value) -> Result<Value, ApiError> {
             "Этот набор параметров не поддерживается для выбранного объекта.".into(),
         )),
     }
+}
+
+fn deposit_result(terms: DepositTerms) -> Result<Value, ApiError> {
+    let result =
+        value_deposit(terms, terms.maturity).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let today = Utc::now().date_naive();
+    let current = if today >= terms.start {
+        let value =
+            value_deposit(terms, today).map_err(|error| ApiError::Bad(error.to_string()))?;
+        Some(json!({
+            "locked_value":value.locked_value,
+            "interest_earned":value.interest_earned
+        }))
+    } else {
+        None
+    };
+    let next = result
+        .payouts
+        .iter()
+        .find(|(date, amount)| *date >= today && !amount.amount.is_zero())
+        .map(|(date, _)| {
+            let amount: Decimal = result
+                .payouts
+                .iter()
+                .filter(|(on, _)| on == date)
+                .map(|(_, money)| money.amount)
+                .sum();
+            (*date, Money::new(amount, terms.principal.currency))
+        });
+    Ok(json!({
+        "type":"deposit","value":result,"as_of":today,
+        "current":current,"next_payout":next
+    }))
 }
 
 fn schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, ApiError> {

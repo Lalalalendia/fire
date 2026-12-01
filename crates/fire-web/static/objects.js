@@ -1,4 +1,5 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
+import {renderCardPreview} from "/object-cards.js";
 import {showMovements} from "/object-movements.js";
 import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
@@ -20,6 +21,8 @@ const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 let people=[], current=null, nextCursor=null, pendingId=null;
 let loadSequence=0;
+let portfolioReport=null;
+const linkedCards=new Map();
 function objectIcon(kind) {
   const ns="http://www.w3.org/2000/svg";
   const icon=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
@@ -79,7 +82,7 @@ function showCode(code) {
 }
 function hidePrivate() {
   loadSequence++;
-  people=[];current=null;nextCursor=null;pendingId=null;
+  people=[];current=null;nextCursor=null;pendingId=null;portfolioReport=null;linkedCards.clear();
   workspace.hidden=true;
   $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
@@ -144,6 +147,19 @@ function showOverviewView() {
 window.addEventListener("hashchange",()=>{
   if(!path&&!workspace.hidden)showOverviewView();
 });
+function portfolioRows(object) {
+  if(!portfolioReport||portfolioReport.person_id||portfolioReport.date!==object.preview?.as_of)return null;
+  return portfolioReport.byId.get(object.id)??[];
+}
+function showPortfolioCards(data) {
+  const byId=new Map();
+  for(const row of data.details.filter(row=>row.kind==="portfolio")){
+    if(!byId.has(row.id))byId.set(row.id,[]);
+    byId.get(row.id).push(row);
+  }
+  portfolioReport={date:data.date,person_id:data.person_id,byId};
+  for(const [object,preview] of linkedCards.values())renderCardPreview(preview,object,portfolioRows(object));
+}
 function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
@@ -153,14 +169,17 @@ function appendObjects(objects) {
     const footer=el("div");footer.className="object-card-footer";
     const state=el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен");
     const arrow=el("span","›");arrow.setAttribute("aria-hidden","true");footer.append(state,arrow);
-    link.append(type,title,footer);
+    const preview=el("div");
+    renderCardPreview(preview,object,portfolioRows(object));
+    if(object.preview?.portfolio_linked)linkedCards.set(object.id,[object,preview]);
+    link.append(type,title,preview,footer);
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
 }
 async function loadList(after=null) {
   const page=await api("/objects"+(after?"?after="+encodeURIComponent(after):""));
-  if(!after)$("object-list").replaceChildren();
+  if(!after){$("object-list").replaceChildren();linkedCards.clear();}
   appendObjects(page.objects);nextCursor=page.next_cursor;
   $("more-objects").hidden=!nextCursor;
 }
@@ -205,13 +224,22 @@ async function loadDetail() {
   renderFields($("object-fields"),current);
   const result=$("object-result");
   renderResult(result,current.result,current);
-  if(current.result?.type==="loan") {
+  const contract=current.result?.type==="loan"||current.result?.type==="deposit";
+  const journal=["income","expense","other","property"].includes(current.kind);
+  if(contract||journal||current.kind==="portfolio") {
     let editor=$("loan-editor");
     if(!editor) {
       editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
-      objectForm.before(editor);editor.append(el("summary","Условия и настройки кредита"),objectForm);
+      const title=contract?(current.result.type==="loan"?"Условия и настройки кредита":"Условия вклада"):"Название и настройки объекта";
+      objectForm.before(editor);editor.append(el("summary",title),objectForm);
     }
-    editor.before(result);editor.open=false;
+    if(contract)editor.before(result);
+    else if(current.kind==="portfolio")editor.before($("object-portfolio"));
+    else {
+      if(current.kind==="property")editor.before($("property-bills"));
+      editor.before($("object-movements"));
+    }
+    editor.open=false;
   }
   showOwnership(current);
   await showMovements(current,people,api,report);
@@ -236,8 +264,11 @@ async function refresh() {
     if(path)await loadDetail();else{
       showOverviewView();
       renderPeople();
+      portfolioReport=null;
       await loadList();
-      await showAssetsOverview(people,api,report);
+      const summary=await showAssetsOverview(people,api,report);
+      if(seq!==loadSequence)return;
+      showPortfolioCards(summary);
       await showCalendar(people,api,report);
     }
     if(seq!==loadSequence)return;

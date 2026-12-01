@@ -1,3 +1,5 @@
+import {formatMoney, metricGrid} from "/object-cards.js";
+
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const localDate=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
@@ -43,9 +45,14 @@ export async function showMovements(object,people,api,report) {
   async function loadRows() {
     const query=new URLSearchParams(new FormData(periodForm));
     const data=await api(path+"?"+query);
-    $("object-movement-totals").replaceChildren(...data.totals.map(t=>el("p",
-      t.currency+": доход "+t.income+" · расход "+t.expense+" · итог "+t.net)));
-    if(data.totals.length===0)$("object-movement-totals").append(el("p","Нет фактических движений за период."));
+    const totals=$("object-movement-totals");
+    totals.replaceChildren(el("p","Фактические движения · "+periodForm.elements.from.value+" — "+periodForm.elements.through.value));
+    if(data.totals.length===0)totals.append(el("p","Нет фактических движений за период."));
+    for(const t of data.totals)metricGrid(totals,[
+      ["Доходы",formatMoney({amount:t.income,currency:t.currency}),t.currency],
+      ["Расходы",formatMoney({amount:t.expense,currency:t.currency}),t.currency],
+      ["Чистый результат",formatMoney({amount:t.net,currency:t.currency}),t.currency]
+    ]);
     const accountNames=new Map(accounts.map(a=>[a.id,a.label]));
     $("object-movement-rows").replaceChildren(...data.rows.map(item=>{
       const row=el("tr");

@@ -133,4 +133,20 @@ for(const [path,active] of [["/cabinet","/cabinet"],["/cabinet/objects/"+loan,"/
     canonicalHeader??=normalized;
     assert.equal(normalized,canonicalHeader,path);
 }
+// New deposit overview preserves the full existing schedule and exposes only calculated values.
+const activeId=await create("deposit","Вклад с актуальным расчётом");
+const now=new Date(),dateOffset=n=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+n)).toISOString().slice(0,10);
+const terms={principal:money(10000),annual_percent:"36.5",start:dateOffset(1),maturity:dateOffset(11),payment:"monthly_payout",day_count:"actual_365_fixed"};
+await update(activeId,1,"Вклад с актуальным расчётом",{type:"deposit",terms});
+let overview=(await call("/objects/"+activeId,200,{cookie})).data.result;
+assert.equal(overview.current,null);
+assert.equal(overview.next_payout[0],terms.maturity);
+assert.equal(Number(overview.next_payout[1].amount),10100);
+await update(activeId,2,"Вклад с актуальным расчётом",{type:"deposit",terms:{...terms,start:dateOffset(-5),maturity:dateOffset(5)}});
+overview=(await call("/objects/"+activeId,200,{cookie})).data.result;
+assert.equal(Number(overview.current.interest_earned.amount),50);
+assert.equal(Number(overview.current.locked_value.amount),10050);
+assert.equal(Number(overview.value.interest_earned.amount),100);
+assert.equal(Number(overview.next_payout[1].amount),10100);
+assert.equal((await fetch(origin+"/object-cards.js")).status,200);
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export, routes and shared navigation passed.");

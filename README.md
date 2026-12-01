@@ -12,7 +12,7 @@ FIRE сравнивает финансовые сценарии по досту�
 
 `fire-core` строит графики и сравнивает стратегии с десятичной арифметикой. `fire-web` предоставляет HTTP API и интерфейс. Эталонные сценарии содержат вымышленные суммы.
 
-Проверки — `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` и `cargo test --locked --workspace`.
+[Правила репозитория и локальные проверки](AGENTS.md)
 
 [Дорожная карта проекта](https://app.notion.com/p/42932a84beec81538284eca8ddfc2c32?pvs=204)
 

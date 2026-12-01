@@ -96,6 +96,12 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
                 assert.ok(body.includes('id="cabinet-view-'+view+'"'),view);
             }
             assert.ok(body.indexOf('id="cabinet-view-objects"')<body.indexOf('id="cabinet-view-summary"'));
+            assert.ok(body.includes('id="object-kinds" class="object-kind-grid"'));
+            assert.ok(!body.includes('<select name="kind" required></select>'));
+            assert.ok(body.includes('aria-labelledby="create-title"'));
+            for(const kind of ["mortgage","loan","deposit","portfolio","credit_card","installment","property","income","expense","cash","savings","margin","other"]){
+                assert.ok(body.includes('id="object-icon-'+kind+'"'),kind);
+            }
         }
     }
 }

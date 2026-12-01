@@ -155,7 +155,7 @@ textarea {
 .object-card { display: grid; gap: 6px; min-height: 100px; text-decoration: none; overflow-wrap: anywhere; }
 .object-card:hover { border-color: var(--accent); }
 .object-card small, .object-card span { color: var(--muted); font-size: 13px; }
-#object-create { width: min(440px,calc(100% - 32px)); max-height: 90vh; overflow: auto; }
+#object-create { width: min(720px,calc(100% - 28px)); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 18px; }
 #object-create::backdrop { background: rgba(15,35,30,.4); }
 #objects-status { margin-bottom: 12px; }
 #objects-status[data-error], #create-status { color: #90361f; }
@@ -241,4 +241,28 @@ textarea {
   #cabinet-views a { padding: 7px 8px; font-size: 13px; }
   .capital-metrics { grid-template-columns: 1fr; }
   .compact-filters label { flex: 1 1 140px; }
+}
+
+/* Native radio tiles keep selection, focus and keyboard navigation accessible. */
+.object-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+.object-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.create-heading { align-items: center; }
+.create-heading h2 { font-size: 19px; }
+.close-create { font-size: 22px; line-height: 1; background: transparent; padding: 6px 9px; }
+.object-kind-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 0; }
+.object-kind { display: block; position: relative; cursor: pointer; min-width: 0; }
+.object-kind > input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; opacity: 0; }
+.object-kind-content { min-height: 64px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #f3f5f2; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.object-kind-content .object-icon { color: var(--muted); }
+.object-kind:hover .object-kind-content { border-color: var(--accent); }
+.object-kind > input:checked + .object-kind-content { background: #e6f2eb; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-dark); }
+.object-kind > input:checked + .object-kind-content .object-icon { color: var(--accent-dark); }
+.object-kind > input:focus-visible + .object-kind-content { outline: 2px solid #12976a; outline-offset: 2px; }
+#create-object-form > button:disabled { background: #edf0ed; color: #78817e; cursor: default; opacity: 1; }
+#create-status:empty { display: none; }
+.object-card-type { display: flex; align-items: center; gap: 7px; }
+.object-card-type > span { color: inherit; font-size: inherit; }
+@media (max-width: 420px) {
+  #object-create { padding: 13px; }
+  .object-kind-content { min-height: 72px; padding: 8px 9px; font-size: 12px; }
 }

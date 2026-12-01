@@ -234,14 +234,32 @@
         </details>
       </section>
     </section>
-    <dialog id="object-create" class="panel parameters">
+    <svg class="object-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="0" height="0">
+      <defs>
+        <symbol id="object-icon-mortgage" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7M5 9v12h14V9M9 21v-7h6v7"/></symbol>
+        <symbol id="object-icon-loan" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5H3Zm0 13h18M5 18h14M7 10v8M12 10v8M17 10v8"/></symbol>
+        <symbol id="object-icon-deposit" viewBox="0 0 24 24"><path d="M5 10c0-3 3-5 7-5l4-2v4l3 2 2 1v5h-3l-2 4h-3l-1-2H8l-1 2H4l1-4-2-2V9m11 1h.01"/></symbol>
+        <symbol id="object-icon-portfolio" viewBox="0 0 24 24"><path d="M3 20h18M5 16v-4m5 4V9m5 7v-5m5 5V5M3 9l6-5 5 3 6-5"/></symbol>
+        <symbol id="object-icon-credit_card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-14 5h4"/></symbol>
+        <symbol id="object-icon-installment" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M7 14h2m4 0h4m-10 3h2"/></symbol>
+        <symbol id="object-icon-property" viewBox="0 0 24 24"><path d="M15.5 3a5.5 5.5 0 0 0-5.3 7l-7.2 7.2V21h4v-3h3v-3l2.2-2.2A5.5 5.5 0 1 0 15.5 3ZM16 7h.01"/></symbol>
+        <symbol id="object-icon-income" viewBox="0 0 24 24"><path d="M19 8V5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14v-4M3 8h16a2 2 0 0 1 2 2v7h-5a3 3 0 0 1 0-6h5"/></symbol>
+        <symbol id="object-icon-expense" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3"/></symbol>
+        <symbol id="object-icon-cash" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01m12 0h.01"/></symbol>
+        <symbol id="object-icon-savings" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 5V3m8 2V3M4 10h16m-8 3v4m-2-2h4"/></symbol>
+        <symbol id="object-icon-margin" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M7 16l5-6 4 3 5-9m-4 0h4v4"/></symbol>
+        <symbol id="object-icon-other" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 9 9-4m-9 4L3 8m9 4v9"/></symbol>
+      </defs>
+    </svg>
+    <dialog id="object-create" class="panel parameters" aria-labelledby="create-title">
       <form method="post" id="create-object-form" class="stack">
-        <h2>Создать объект</h2>
-        <label>Тип<select name="kind" required></select></label>
-        <label>Название<input name="label" maxlength="120" required></label>
-        <p>Сначала создаётся пустой объект. Условия можно заполнить после открытия.</p>
-        <button type="submit" class="primary">Создать</button>
-        <button type="button" class="secondary" id="cancel-create">Отмена</button>
+        <div class="panel-heading create-heading">
+          <h2 id="create-title">Создать объект</h2>
+          <button type="button" class="secondary close-create" id="cancel-create" aria-label="Закрыть окно">×</button>
+        </div>
+        <fieldset id="object-kinds" class="object-kind-grid" aria-label="Тип объекта"></fieldset>
+        <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
+        <button type="submit" class="primary" disabled>Создать объект</button>
         <p id="create-status" role="status"></p>
       </form>
     </dialog>

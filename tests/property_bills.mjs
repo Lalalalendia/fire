@@ -87,6 +87,18 @@ await call(path+"?period_on=2020-01-01",404,{cookie:other});
 assert.equal((await call("/export",200,{cookie})).data.operations.length,1);
 assert.equal((await call("/plans",200,{cookie})).data.length,1);
 await call(path+"/"+extra.data.id+"/remove",200,{cookie,body:{}});
+const bulkMonth="2019-12-01";
+for(let start=0;start<201;start+=8){
+    await Promise.all(Array.from({length:Math.min(8,201-start)},(_,i)=>call(path,200,{cookie,body:{
+        ...simple,id:randomUUID(),service:"Контроль лимита "+(start+i),period_on:bulkMonth,amount:money("0.01")
+    }})));
+}
+const bulk=await month(bulkMonth);
+assert.equal(bulk.count,201);
+assert.equal(bulk.rows.length,200);
+assert.equal(bulk.totals[0].charged,"2.01");
+assert.equal(bulk.totals[0].unlinked,"2.01");
+
 
 // Browser fixture uses actual served markup, scripts and isolated PostgreSQL records.
 const pages=new Map();
@@ -96,7 +108,80 @@ for(const name of ["/cabinet","/object-bills.js","/object-assets.js","/object-ca
 }
 const valuationPath="/objects/"+object+"/valuations";
 await call(valuationPath,200,{cookie,body:{valued_on:"2020-01-01",value:money("6000000.01")}});
-const script="<script type=\"module\">\nimport {showBills,clearBills} from \"/object-bills.js\";\nimport {showAssetValuation} from \"/object-assets.js\";\nconst object={id:\"PROPERTY_ID_PLACEHOLDER\",kind:\"property\",archived:false},path=\"/objects/\"+object.id+\"/bills\";\nconst $=id=>document.getElementById(id);\nconst check=(condition,message)=>{if(!condition)throw Error(message);};\nconst notices=[],calls=[];\nconst api=async(path,body)=>{\n  calls.push({path,body});\n  const response=await fetch(\"/test-api\"+path,body===undefined?undefined:{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify(body)});\n  const data=await response.json();if(!response.ok)throw Error(data.error??\"API error \"+response.status);return data;\n};\nconst report=(message,error=false)=>{notices.push({message,error});};\ntry {\n  $(\"object-workspace\").hidden=false;$(\"object-access\").hidden=true;$(\"object-overview\").hidden=true;\n  $(\"cabinet-views\").hidden=true;$(\"object-detail\").hidden=false;$(\"object-form\").hidden=true;\n  const people=await api(\"/people\");\n  await showBills(object,people,api,report,async()=>{});\n  await showAssetValuation(object,api,report);\n  const form=$(\"property-bill-form\"), f=form.elements, period=$(\"bill-period-form\"), editor=$(\"bill-editor\");\n  const save=()=>form.onsubmit(new Event(\"submit\",{cancelable:true}));\n  const choose=async month=>{period.elements.month.value=month;await period.onsubmit(new Event(\"submit\",{cancelable:true}));};\n  check(!editor.open,\"Receipt form starts collapsed\");\n  check(!$(\"property-valuation-editor\").open,\"Valuation form starts collapsed\");\n  check($(\"object-valuation-history\").textContent.includes(\"6\\u00a0000\\u00a0000,01\"),\"Exact property valuation\");\n  await choose(\"2020-01\");\n  const rows=$(\"property-bill-rows\");\n  check($(\"bill-month-summary\").textContent.includes(\"1\\u00a0000,00\"),\"Matched amount shown\");\n  const electric=[...rows.children].find(r=>r.textContent.includes(\"Электричество\"));\n  check(electric.textContent.includes(\"Изменение защищено\"),\"Partially matched bill protected\");\n  check(!electric.querySelector(\"button\"),\"No edit/remove action for matched bill\");\n  check(electric.textContent.includes(\"400,00\"),\"Remaining amount\");\n  const tenant=[...rows.children].find(r=>r.textContent.includes(\"Вода\"));\n  check(tenant.textContent.includes(\"Оплачено арендатором\"),\"Direct tenant payment labelled\");\n  await choose(\"2020-03\");\n  check($(\"bill-month-summary\").textContent.includes(\"квитанций нет\"),\"Empty month\");\n  $(\"bill-add\").click();\n  check(editor.open&&f.period.value===\"2020-03\",\"New bill uses selected month\");\n  check(!$(\"bill-details\").open&&!$(\"bill-payment-details\").open,\"Advanced fields initially collapsed\");\n  check($(\"bill-calculation-fields\").disabled&&f.amount.required,\"Simple amount required\");\n  f.service.value=\"Интернет: браузер\";f.amount.value=\"700,01\";f.due_on.value=\"2020-04-01\";\n  check(form.checkValidity(),\"Only ordinary required fields\");\n  await save();\n  check(!editor.open,\"Close editor after save\");\n  check($(\"bill-month-summary\").textContent.includes(\"700,01\"),\"Exact month total\");\n  const simple=[...rows.children].find(r=>r.textContent.includes(\"Интернет: браузер\"));\n  check(simple.textContent.includes(\"Без денежного плана\"),\"No cash operation fabricated\");\n  simple.querySelector(\"button\").click();\n  check(editor.open&&f.amount.value===\"700.01\",\"Edit saved receipt\");\n  f.amount.value=\"701,02\";await save();\n  check($(\"bill-month-summary\").textContent.includes(\"701,02\"),\"Revision updated\");\n  await choose(\"2020-04\");$(\"bill-add\").click();\n  f.service.value=\"Электричество\";f.due_on.value=\"2020-05-01\";f.calculate.checked=true;\n  f.calculate.dispatchEvent(new Event(\"change\"));$(\"bill-details\").open=true;\n  $(\"bill-use-history\").click();\n  check(f.previous.value===\"1470\"&&f.unit_price.value===\"5.80\",\"Previous reading and tariff\");\n  check(!f.amount.required&&!$(\"bill-calculation-fields\").disabled,\"Calculated mode enabled\");\n  f.current.value=\"1471\";f.amount.value=\"\";\n  f.payer.value=\"tenant\";f.payer.dispatchEvent(new Event(\"change\"));\n  check(f.account_id.disabled&&!f.paid_on.disabled,\"Tenant does not use household account\");\n  f.paid_on.value=\"2020-05-01\";\n  await save();\n  check($(\"bill-month-summary\").textContent.includes(\"106,03\"),\"Calculation from core\");\n  check(rows.textContent.includes(\"Оплачено арендатором\"),\"Tenant direct payment remains separate\");\n  const generated=calls.filter(c=>c.body&&c.path===path);\n  check(generated.length===3&&generated.every(c=>c.body.account_id===null),\"No implicit plans\");\n  const created=generated.filter(c=>c.body.revision===null);\n  for(const entry of created)await api(path+\"/\"+entry.body.id+\"/remove\",{});\n  check(!notices.some(n=>n.error),\"No errors\");\n  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,\"No page overflow\");\n  clearBills();check(!rows.children.length&&!$(\"bill-month-summary\").children.length,\"Clear private bill state\");\n  document.body.dataset.result=\"passed\";\n}catch(error){document.body.dataset.result=\"failed\";document.body.append(String(error.stack??error));}\n</script>".replace('PROPERTY_ID_PLACEHOLDER',object);
+const script=String.raw`<script type="module">
+import {showBills,clearBills} from "/object-bills.js";
+import {showAssetValuation} from "/object-assets.js";
+const object={id:"PROPERTY_ID_PLACEHOLDER",kind:"property",archived:false},path="/objects/"+object.id+"/bills";
+const $=id=>document.getElementById(id);
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+const notices=[],calls=[];
+const api=async(path,body)=>{
+  calls.push({path,body});
+  const response=await fetch("/test-api"+path,body===undefined?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await response.json();if(!response.ok)throw Error(data.error??"API error "+response.status);return data;
+};
+const report=(message,error=false)=>{notices.push({message,error});};
+try {
+  $("object-workspace").hidden=false;$("object-access").hidden=true;$("object-overview").hidden=true;
+  $("cabinet-views").hidden=true;$("object-detail").hidden=false;$("object-form").hidden=true;
+  const people=await api("/people");
+  await showBills(object,people,api,report,async()=>{});
+  await showAssetValuation(object,api,report);
+  const form=$("property-bill-form"), f=form.elements, period=$("bill-period-form"), editor=$("bill-editor");
+  const save=()=>form.onsubmit(new Event("submit",{cancelable:true}));
+  const choose=async month=>{period.elements.month.value=month;await period.onsubmit(new Event("submit",{cancelable:true}));};
+  check(!editor.open,"Receipt form starts collapsed");
+  check(!$("property-valuation-editor").open,"Valuation form starts collapsed");
+  check($("object-valuation-history").textContent.includes("6\u00a0000\u00a0000,01"),"Exact property valuation");
+  await choose("2020-01");
+  const rows=$("property-bill-rows");
+  check($("bill-month-summary").textContent.includes("1\u00a0000,00"),"Matched amount shown");
+  const electric=[...rows.children].find(r=>r.textContent.includes("Электричество"));
+  check(electric.textContent.includes("Изменение защищено"),"Partially matched bill protected");
+  check(!electric.querySelector("button"),"No edit/remove action for matched bill");
+  check(electric.textContent.includes("400,00"),"Remaining amount");
+  const tenant=[...rows.children].find(r=>r.textContent.includes("Вода"));
+  check(tenant.textContent.includes("Оплачено арендатором"),"Direct tenant payment labelled");
+  await choose("2020-03");
+  check($("bill-month-summary").textContent.includes("квитанций нет"),"Empty month");
+  $("bill-add").click();
+  check(editor.open&&f.period.value==="2020-03","New bill uses selected month");
+  check(!$("bill-details").open&&!$("bill-payment-details").open,"Advanced fields initially collapsed");
+  check($("bill-calculation-fields").disabled&&f.amount.required,"Simple amount required");
+  f.service.value="Интернет: браузер";f.amount.value="700,01";f.due_on.value="2020-04-01";
+  check(form.checkValidity(),"Only ordinary required fields");
+  await save();
+  check(!editor.open,"Close editor after save");
+  check($("bill-month-summary").textContent.includes("700,01"),"Exact month total");
+  const simple=[...rows.children].find(r=>r.textContent.includes("Интернет: браузер"));
+  check(simple.textContent.includes("Без денежного плана"),"No cash operation fabricated");
+  simple.querySelector("button").click();
+  check(editor.open&&f.amount.value==="700.01","Edit saved receipt");
+  f.amount.value="701,02";await save();
+  check($("bill-month-summary").textContent.includes("701,02"),"Revision updated");
+  await choose("2020-04");$("bill-add").click();
+  f.service.value="Электричество";f.due_on.value="2020-05-01";f.calculate.checked=true;
+  f.calculate.dispatchEvent(new Event("change"));$("bill-details").open=true;
+  $("bill-use-history").click();
+  check(f.previous.value==="1470"&&f.unit_price.value==="5.80","Previous reading and tariff");
+  check(!f.amount.required&&!$("bill-calculation-fields").disabled,"Calculated mode enabled");
+  f.current.value="1471";f.amount.value="";
+  f.payer.value="tenant";f.payer.dispatchEvent(new Event("change"));
+  check(f.account_id.disabled&&!f.paid_on.disabled,"Tenant does not use household account");
+  f.paid_on.value="2020-05-01";
+  await save();
+  check($("bill-month-summary").textContent.includes("106,03"),"Calculation from core");
+  check(rows.textContent.includes("Оплачено арендатором"),"Tenant direct payment remains separate");
+  const generated=calls.filter(c=>c.body&&c.path===path);
+  check(generated.length===3&&generated.every(c=>c.body.account_id===null),"No implicit plans");
+  const created=generated.filter(c=>c.body.revision===null);
+  for(const entry of created)await api(path+"/"+entry.body.id+"/remove",{});
+  check(!notices.some(n=>n.error),"No errors");
+  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,"No page overflow");
+  clearBills();check(!rows.children.length&&!$("bill-month-summary").children.length,"Clear private bill state");
+  document.body.dataset.result="passed";
+}catch(error){document.body.dataset.result="failed";document.body.append(String(error.stack??error));}
+</script>`.replace('PROPERTY_ID_PLACEHOLDER',object);
 pages.set("/cabinet",pages.get("/cabinet").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").replace("</body>",script+"</body>"));
 const server=createServer(async(req,res)=>{
     const name=new URL(req.url,"http://127.0.0.1").pathname;

@@ -121,14 +121,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(list_comparisons).post(save_comparison),
         )
         .route("/api/v1/cabinet/comparisons/{id}", get(load_comparison))
-        .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
-        .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
-        .route("/api/v1/cabinet/calendar", get(plan::calendar))
-        .route("/api/v1/cabinet/reminders", get(plan::reminders))
-        .route(
-            "/api/v1/cabinet/reminders/{id}/{kind}",
-            post(plan::read_reminder),
-        )
+        .merge(plan::routes())
         .route("/api/v1/cabinet/fx", get(fx::valuation))
         .route("/api/v1/cabinet/fx/manual", post(fx::save))
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))

@@ -4,6 +4,7 @@ import {showMovements} from "/object-movements.js";
 import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
+import {setupCalendarActivity, clearCalendarActivity} from "/calendar-activity.js";
 import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
 import {showCash, clearCash} from "/object-cash.js";
 
@@ -105,6 +106,7 @@ function hidePrivate() {
   clearPortfolio();
   clearBills();
   clearCalendar();
+  clearCalendarActivity();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -279,6 +281,12 @@ async function refresh() {
       if(seq!==loadSequence)return;
       showPortfolioCards(summary);
       await showCalendar(people,api,report);
+      if(seq!==loadSequence)return;
+      setupCalendarActivity(people,api,report,async()=>{
+        await loadList();
+        showPortfolioCards(await showAssetsOverview(people,api,report));
+        await showCalendar(people,api,report);
+      });
     }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;

@@ -173,6 +173,22 @@ for(const width of [375,1440]){
                 await b.wait("document.querySelector('#object-capital-totals h3')?.textContent==='Сводка в RUB'","Reporting currency");
                 await audit("09-summary-currency");
             }
+            if(view==="calendar"){
+                await click("#calendar-actual > summary");
+                await b.wait("document.querySelector('#calendar-actual-rows').rows.length===3","Load actual calendar entries");
+                await click("#calendar-actual-add");
+                await b.wait(visible("calendar-actual-editor"),"Open activity editor");
+                await submit("#calendar-actual-editor",{object_id:income,account_id:cash,date:today,amount:"2",label:"Запись через календарь"});
+                await status("Операция записана.");
+                await run(()=>{
+                    const row=[...document.querySelector("#calendar-actual-rows").rows].find(row=>row.textContent.includes("Запись через календарь"));
+                    row.querySelector("button").click();
+                });
+                await b.wait(visible("calendar-actual-editor"),"Open correction from calendar");
+                await submit("#calendar-actual-editor",{amount:"7"});
+                await status("Исправление сохранено.");
+                await audit("09-calendar-actual");
+            }
         }
         for(const [id,label,name,ready] of [
             [deposit,"Вклад","10-deposit",visible("object-result")],
@@ -200,17 +216,23 @@ for(const width of [375,1440]){
             if(id===cashObject){
                 await submit("#cash-account-connect",{account_id:cash});
                 await status("Счёт подключён");
-                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0500,00 ₽");
-                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),3);
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0507,00 ₽");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),4);
                 await audit("19-cash-linked");
             }
             if(id===income){
-                await click("#object-movement-rows button:first-child");
+                await run(()=>{
+                    const row=[...document.querySelector("#object-movement-rows").rows].find(row=>row.textContent.includes("Зарплата"));
+                    row.querySelector("button").click();
+                });
                 await b.wait(visible("object-movement-cancel"),"Edit posted movement");
                 await submit("#object-movement-form",{label:"Зарплата по ведомости"});
                 await status("Исправление сохранено.");
-                await click("#object-movement-rows details summary");
-                await b.wait("document.querySelector('#object-movement-rows details p')?.textContent.includes('Зарплата')","Correction history");
+                await run(()=>{
+                    const row=[...document.querySelector("#object-movement-rows").rows].find(row=>row.textContent.includes("Зарплата по ведомости"));
+                    row.querySelector("summary").click();
+                });
+                await b.wait("[...document.querySelectorAll('#object-movement-rows details p')].some(p=>p.textContent.includes('Зарплата'))","Correction history");
                 await audit("15-income-corrected");
             }
         }

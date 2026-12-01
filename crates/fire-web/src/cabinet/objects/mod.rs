@@ -43,6 +43,15 @@ pub(super) fn routes() -> Router<Cabinet> {
             }),
         )
         .route(
+            "/object-cards.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-cards.js"),
+                )
+            }),
+        )
+        .route(
             "/object-settings.js",
             get(|| async {
                 (
@@ -119,14 +128,68 @@ async fn list(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut rows = sqlx::query_scalar::<_, Value>(
-        "SELECT jsonb_build_object('id',id,'kind',kind,'label',label,'archived',archived,
-                 'configured',settings IS NOT NULL OR EXISTS(SELECT 1 FROM financial_portfolio_objects l WHERE l.profile_id=financial_objects.profile_id AND l.object_id=financial_objects.id),'revision',revision)
-         FROM financial_objects WHERE profile_id=$1 AND ($2::uuid IS NULL OR id>$2)
-           AND NOT EXISTS(SELECT 1 FROM financial_margin_links m WHERE m.profile_id=financial_objects.profile_id AND m.margin_id=financial_objects.id)
-         ORDER BY id LIMIT 101",
+        "WITH page AS (
+            SELECT o.*, EXISTS(SELECT 1 FROM financial_portfolio_objects l
+                WHERE l.profile_id=o.profile_id AND l.object_id=o.id) AS portfolio_linked
+            FROM financial_objects o WHERE o.profile_id=$1 AND ($2::uuid IS NULL OR o.id>$2)
+              AND NOT EXISTS(SELECT 1 FROM financial_margin_links m
+                  WHERE m.profile_id=o.profile_id AND m.margin_id=o.id)
+            ORDER BY o.id LIMIT 101
+         )
+         SELECT jsonb_build_object('id',o.id,'kind',o.kind,'label',o.label,'archived',o.archived,
+            'configured',o.settings IS NOT NULL OR o.portfolio_linked,'revision',o.revision,
+            'preview',jsonb_build_object(
+                'as_of',$3::date,'portfolio_linked',o.portfolio_linked,
+                'valuation',v.snapshot,'next_event',n.event,
+                'initial',CASE WHEN o.kind IN ('loan','mortgage','deposit','savings')
+                    AND o.settings IS NOT NULL THEN jsonb_build_object(
+                    'date',coalesce(o.settings->>'balance_on',o.settings#>>'{terms,start}'),
+                    'value',o.settings#>'{terms,principal}') ELSE NULL END,
+                'monthly_actuals',coalesce(t.totals,'[]'::jsonb)))
+         FROM page o
+         LEFT JOIN LATERAL (
+            SELECT jsonb_build_object('date',v.valued_on,'value',
+                jsonb_build_object('amount',v.amount::text,'currency',v.currency)) AS snapshot
+            FROM financial_object_valuations v
+            WHERE v.profile_id=o.profile_id AND v.object_id=o.id AND v.valued_on<=$3
+              AND NOT o.portfolio_linked
+            ORDER BY v.valued_on DESC LIMIT 1
+         ) v ON true
+         LEFT JOIN LATERAL (
+            SELECT jsonb_build_object('date',p.due_on,'label',p.label,
+                'direction',CASE WHEN p.amount<0 THEN 'out' ELSE 'in' END,
+                'value',jsonb_build_object('amount',r.remaining::text,'currency',a.currency)) AS event
+            FROM financial_object_plans m
+            JOIN planned_movements p ON p.profile_id=m.profile_id AND p.id=m.plan_id
+            JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
+            CROSS JOIN LATERAL (SELECT abs(p.amount)-coalesce(sum(x.amount),0) AS remaining
+                FROM plan_matches x WHERE x.profile_id=p.profile_id AND x.plan_id=p.id) r
+            WHERE m.profile_id=o.profile_id AND m.object_id=o.id AND NOT o.archived
+              AND r.remaining>0
+            ORDER BY p.due_on,p.id LIMIT 1
+         ) n ON true
+         LEFT JOIN LATERAL (
+            SELECT jsonb_agg(jsonb_build_object('currency',s.currency,
+                'income',s.income::text,'expense',s.expense::text,'net',(s.income-s.expense)::text)
+                ORDER BY s.currency) AS totals
+            FROM (
+                SELECT e.currency,coalesce(sum(e.amount) FILTER (WHERE e.amount>0),0) AS income,
+                    -coalesce(sum(e.amount) FILTER (WHERE e.amount<0),0) AS expense
+                FROM financial_object_actuals m
+                JOIN ledger_operations op ON op.profile_id=m.profile_id AND op.id=m.operation_id
+                JOIN ledger_entries e ON e.profile_id=m.profile_id AND e.operation_id=m.operation_id
+                    AND e.account_id=m.cash_account_id
+                WHERE m.profile_id=o.profile_id AND m.object_id=o.id
+                  AND o.kind IN ('income','expense','property','other')
+                  AND op.happened_on BETWEEN date_trunc('month',$3::date::timestamp)::date AND $3
+                GROUP BY e.currency
+            ) s
+         ) t ON true
+         ORDER BY o.id",
     )
     .bind(owner)
     .bind(page.after)
+    .bind(chrono::Utc::now().date_naive())
     .fetch_all(&cabinet.pool)
     .await?;
     let next_cursor = if rows.len() > 100 {

@@ -37,7 +37,10 @@ impl<'a> AccountProjection<'a> {
     ) -> Result<Self, CalculationError> {
         if scope.extra_accounts.len() > 3
             || (!scope.loan_accounts.is_empty() && scope.loan_accounts.len() != loan_count)
-            || scope.loan_accounts.iter().any(|&i| i > scope.extra_accounts.len())
+            || scope
+                .loan_accounts
+                .iter()
+                .any(|&i| i > scope.extra_accounts.len())
             || (!scope.extra_accounts.is_empty() && scope.loan_accounts.is_empty())
         {
             return Err(CalculationError::InvalidTerms("набор счетов и кредитов"));
@@ -45,9 +48,12 @@ impl<'a> AccountProjection<'a> {
         let currency = input.opening.currency;
         let mut total = Decimal::ZERO;
         let mut event_count = 0;
-        for (opening, plans) in std::iter::once((input.opening, &input.other_plans))
-            .chain(scope.extra_accounts.iter().map(|account| (account.opening, &account.other_plans)))
-        {
+        for (opening, plans) in std::iter::once((input.opening, &input.other_plans)).chain(
+            scope
+                .extra_accounts
+                .iter()
+                .map(|account| (account.opening, &account.other_plans)),
+        ) {
             if opening.currency != currency {
                 return Err(CalculationError::CurrencyMismatch);
             }
@@ -79,7 +85,12 @@ impl<'a> AccountProjection<'a> {
 
     pub fn events(&self) -> Vec<Vec<CashEvent>> {
         std::iter::once(&self.input.other_plans)
-            .chain(self.scope.extra_accounts.iter().map(|account| &account.other_plans))
+            .chain(
+                self.scope
+                    .extra_accounts
+                    .iter()
+                    .map(|account| &account.other_plans),
+            )
             .map(|plans| {
                 let mut events = plans.clone();
                 events.push(CashEvent {
@@ -107,7 +118,12 @@ impl<'a> AccountProjection<'a> {
             ));
         }
         let separate = std::iter::once(self.input.opening)
-            .chain(self.scope.extra_accounts.iter().map(|account| account.opening))
+            .chain(
+                self.scope
+                    .extra_accounts
+                    .iter()
+                    .map(|account| account.opening),
+            )
             .zip(&events)
             .enumerate()
             .map(|(index, (opening, events))| {

@@ -154,9 +154,12 @@ async fn compare(
     let loan_accounts = loans
         .iter()
         .map(|row| {
-            account_ids.iter().position(|&id| id == row.3.unwrap_or(request.account)).ok_or_else(|| {
-                ApiError::Bad("Добавьте денежный счёт, связанный с графиком кредита.".into())
-            })
+            account_ids
+                .iter()
+                .position(|&id| id == row.3.unwrap_or(request.account))
+                .ok_or_else(|| {
+                    ApiError::Bad("Добавьте денежный счёт, связанный с графиком кредита.".into())
+                })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut loan_terms = loans
@@ -193,7 +196,16 @@ async fn compare(
     if ambiguous {
         return Err(ApiError::Bad("В будущем графике кредита есть ручные или уже сопоставленные платежи. Сверьте график перед сравнением.".into()));
     }
-    let mut cash = accounts::load(&mut tx, owner, &account_ids, &loan_ids, today, first, request.horizon).await?;
+    let mut cash = accounts::load(
+        &mut tx,
+        owner,
+        &account_ids,
+        &loan_ids,
+        today,
+        first,
+        request.horizon,
+    )
+    .await?;
     tx.commit().await?;
     let currency = cash[0].opening.currency;
     let money = |amount| Money::new(amount, currency);
@@ -204,7 +216,10 @@ async fn compare(
     };
     let primary = cash.remove(0);
     let scope = SavedAccountScope {
-        extra_accounts: cash.into_iter().map(accounts::AccountData::into_input).collect(),
+        extra_accounts: cash
+            .into_iter()
+            .map(accounts::AccountData::into_input)
+            .collect(),
         loan_accounts,
     };
     let source = SavedStrategyInput {

@@ -247,24 +247,64 @@ fn separate_accounts_do_not_hide_shortfall_or_fund_a_decision_implicitly() {
     assert_eq!(baseline.debt, money(105_000));
     assert_eq!(baseline.net, money(-25_000));
     assert!(baseline.forecast.first_shortfall.is_empty());
-    assert_eq!(baseline.account_forecasts[0].closing[&Currency::Rub], money(100_000));
-    assert_eq!(baseline.account_forecasts[1].first_shortfall[&Currency::Rub], date("2024-03-10"));
-    assert_eq!(baseline.account_forecasts[1].closing[&Currency::Rub], money(-20_000));
+    assert_eq!(
+        baseline.account_forecasts[0].closing[&Currency::Rub],
+        money(100_000)
+    );
+    assert_eq!(
+        baseline.account_forecasts[1].first_shortfall[&Currency::Rub],
+        date("2024-03-10")
+    );
+    assert_eq!(
+        baseline.account_forecasts[1].closing[&Currency::Rub],
+        money(-20_000)
+    );
     let reduced = &result.variants[1];
     assert_eq!(reduced.cash, money(60_000));
     assert_eq!(reduced.debt, money(85_000));
     assert_eq!(reduced.net, baseline.net);
-    assert_eq!(reduced.account_forecasts[0].closing[&Currency::Rub], money(80_000));
-    assert_eq!(reduced.account_forecasts[1].closing[&Currency::Rub], money(-20_000));
-    assert_eq!(reduced.account_forecasts[0].days.iter().flat_map(|day| &day.events)
-        .filter(|event| event.label == "Досрочный платёж").map(|event| event.amount).collect::<Vec<_>>(), vec![money(20_000)]);
-    assert_eq!(reduced.account_forecasts[1].days.iter().flat_map(|day| &day.events)
-        .filter(|event| event.label == "Досрочный платёж").map(|event| event.amount).collect::<Vec<_>>(), vec![money(5_000)]);
+    assert_eq!(
+        reduced.account_forecasts[0].closing[&Currency::Rub],
+        money(80_000)
+    );
+    assert_eq!(
+        reduced.account_forecasts[1].closing[&Currency::Rub],
+        money(-20_000)
+    );
+    assert_eq!(
+        reduced.account_forecasts[0]
+            .days
+            .iter()
+            .flat_map(|day| &day.events)
+            .filter(|event| event.label == "Досрочный платёж")
+            .map(|event| event.amount)
+            .collect::<Vec<_>>(),
+        vec![money(20_000)]
+    );
+    assert_eq!(
+        reduced.account_forecasts[1]
+            .days
+            .iter()
+            .flat_map(|day| &day.events)
+            .filter(|event| event.label == "Досрочный платёж")
+            .map(|event| event.amount)
+            .collect::<Vec<_>>(),
+        vec![money(5_000)]
+    );
     let deposit = &result.variants[3];
-    assert_eq!(deposit.account_forecasts[0].closing[&Currency::Rub], money(80_000));
-    assert_eq!(deposit.account_forecasts[1].closing[&Currency::Rub], money(-20_000));
+    assert_eq!(
+        deposit.account_forecasts[0].closing[&Currency::Rub],
+        money(80_000)
+    );
+    assert_eq!(
+        deposit.account_forecasts[1].closing[&Currency::Rub],
+        money(-20_000)
+    );
     assert_eq!(deposit.net, baseline.net);
 
-    let too_large = SavedStrategyInput { allocation: money(100_001), ..input };
+    let too_large = SavedStrategyInput {
+        allocation: money(100_001),
+        ..input
+    };
     assert!(compare_saved_accounts(&too_large, &[], &[], &scope).is_err());
 }

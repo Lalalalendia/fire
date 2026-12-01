@@ -1,7 +1,7 @@
 mod accounts;
 
-pub use accounts::{SavedAccountInput, SavedAccountScope};
 use accounts::AccountProjection;
+pub use accounts::{SavedAccountInput, SavedAccountScope};
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -9,8 +9,7 @@ use serde::Serialize;
 use crate::money::check_horizon;
 use crate::{
     CalculationError, CashEvent, DatedLoanTerms, DepositTerms, Flow, Forecast, Money,
-    PrepaymentMode, ScheduledLoanPrepayment, Strategy, dated_loan_schedule,
-    value_deposit,
+    PrepaymentMode, ScheduledLoanPrepayment, Strategy, dated_loan_schedule, value_deposit,
 };
 
 #[derive(Serialize)]
@@ -61,7 +60,12 @@ pub fn compare_saved_alternatives(
     extra_loans: &[DatedLoanTerms],
     extra_deposits: &[DepositTerms],
 ) -> Result<SavedStrategyResult, CalculationError> {
-    compare_saved_accounts(input, extra_loans, extra_deposits, &SavedAccountScope::default())
+    compare_saved_accounts(
+        input,
+        extra_loans,
+        extra_deposits,
+        &SavedAccountScope::default(),
+    )
 }
 
 /// The first account funds the decision. Existing loan flows stay on their

@@ -63,7 +63,10 @@ pub(super) async fn load(
     if rows.len() != ids.len() || rows.is_empty() {
         return Err(ApiError::NotFound);
     }
-    if rows.iter().any(|row| row.currency != rows[0].currency || row.person_id != rows[0].person_id) {
+    if rows
+        .iter()
+        .any(|row| row.currency != rows[0].currency || row.person_id != rows[0].person_id)
+    {
         return Err(ApiError::Bad(
             "Для сравнения выберите счета одного человека и одной валюты.".into(),
         ));
@@ -73,7 +76,8 @@ pub(super) async fn load(
             "Сравнение нескольких счетов пока не учитывает ограничения брокерских счетов.".into(),
         ));
     }
-    let currency: Currency = serde_json::from_value(json!(rows[0].currency)).map_err(|_| ApiError::Internal)?;
+    let currency: Currency =
+        serde_json::from_value(json!(rows[0].currency)).map_err(|_| ApiError::Internal)?;
     let money = |amount| Money::new(amount, currency);
     let mut accounts = rows
         .into_iter()
@@ -105,7 +109,10 @@ pub(super) async fn load(
     .fetch_all(&mut *conn)
     .await?;
     for (id, date, label, amount, remaining) in plans {
-        let account = accounts.iter_mut().find(|row| row.id == id).ok_or(ApiError::Internal)?;
+        let account = accounts
+            .iter_mut()
+            .find(|row| row.id == id)
+            .ok_or(ApiError::Internal)?;
         account.plans.push(CashEvent {
             date: date.max(first),
             amount: money(remaining),

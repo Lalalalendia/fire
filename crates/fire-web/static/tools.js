@@ -172,8 +172,9 @@ const tools = {
 };
 
 function renderFields() {
-  const inputs=[["currency","Валюта расчёта","select","RUB"], ...tools[kind.value].fields];
-  fields.replaceChildren(...inputs.map(([name, title, type, value, optional, choices]) => {
+  const tool=tools[kind.value];
+  const inputs=[["currency","Валюта расчёта","select","RUB"], ...tool.fields];
+  const renderField=([name, title, type, value, optional, choices]) => {
     const label=node("label",title,type==="checkbox"?"inline-field":"");
     const control=document.createElement(type==="textarea"||type==="select"?type:"input");
     control.name=name;
@@ -185,7 +186,15 @@ function renderFields() {
     control.required=!optional;
     label.append(control);
     return label;
-  }));
+  };
+  fields.replaceChildren(...inputs.map(renderField));
+  if(tool.calendarFields) {
+    const calendar=node("details","");
+    const settings=node("div","","stack");
+    settings.append(...tool.calendarFields.map(renderField));
+    calendar.append(node("summary","Календарь платежей"),settings);
+    fields.append(calendar);
+  }
   status.textContent="";
   status.removeAttribute("data-error");
   summary.replaceChildren();

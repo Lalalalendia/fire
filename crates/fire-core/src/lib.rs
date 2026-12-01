@@ -8,6 +8,7 @@ mod dated_loan;
 mod day_count;
 mod deposit;
 mod loan;
+mod loan_calendar;
 mod loan_payoff;
 mod margin;
 mod money;
@@ -25,6 +26,9 @@ pub use dated_loan::{DatedLoanPayment, DatedLoanSchedule, DatedLoanTerms, dated_
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
+pub use loan_calendar::{
+    AccrualCutoff, BusinessDayConvention, LoanPaymentCalendar, MonthlyAnchor, PaymentDayChange,
+};
 pub use loan_payoff::{
     LoanDatedPayment, LoanPayoff, LoanPayoffPayment, LoanPayoffTerms, calculate_loan_payoff,
 };

@@ -12,6 +12,17 @@ pub enum InterestDayCount {
 }
 
 impl InterestDayCount {
+    /// Periodic simple rate for discounting unrounded scheduled payments.
+    pub(crate) fn period_rate(
+        self,
+        annual_percent: Decimal,
+        from: NaiveDate,
+        through: NaiveDate,
+    ) -> Decimal {
+        let (days, basis) = self.fraction(from, through);
+        annual_percent * Decimal::from(days) / Decimal::from(basis * 100)
+    }
+
     /// Accrues simple interest over (from, through], rounded once for the period.
     pub(crate) fn interest(
         self,
@@ -20,14 +31,7 @@ impl InterestDayCount {
         from: NaiveDate,
         through: NaiveDate,
     ) -> Decimal {
-        let days = (through - from).num_days();
-        let (weighted_days, denominator) = match self {
-            Self::Actual365Fixed => (days, 365),
-            Self::ActualByCalendarYear => {
-                let leap_days = leap_year_days(from, through);
-                ((days - leap_days) * 366 + leap_days * 365, 365 * 366)
-            }
-        };
+        let (weighted_days, denominator) = self.fraction(from, through);
         // Validated amounts have at most two decimal places. Exact integer
         // division keeps the half-cent boundary even with an eight-place rate.
         principal.rescale(2);
@@ -35,6 +39,17 @@ impl InterestDayCount {
         let numerator = principal.mantissa() * rate.mantissa() * i128::from(weighted_days);
         let divisor = i128::from(denominator) * 100 * 10_i128.pow(rate.scale());
         Decimal::from_i128_with_scale((numerator + divisor / 2) / divisor, 2)
+    }
+
+    fn fraction(self, from: NaiveDate, through: NaiveDate) -> (i64, i32) {
+        let days = (through - from).num_days();
+        match self {
+            Self::Actual365Fixed => (days, 365),
+            Self::ActualByCalendarYear => {
+                let leap_days = leap_year_days(from, through);
+                ((days - leap_days) * 366 + leap_days * 365, 365 * 366)
+            }
+        }
     }
 }
 

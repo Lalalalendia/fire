@@ -4,6 +4,7 @@ mod bond;
 mod cashflow;
 mod comparison;
 mod credit_chain;
+mod dated_loan;
 mod day_count;
 mod deposit;
 mod loan;
@@ -20,6 +21,7 @@ pub use credit_chain::{
     CardBill, CardMinimum, ChainBalance, CreditChain, CreditChainInput, Installment,
     calculate_credit_chain,
 };
+pub use dated_loan::{DatedLoanPayment, DatedLoanSchedule, DatedLoanTerms, dated_loan_schedule};
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};

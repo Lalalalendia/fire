@@ -80,7 +80,10 @@ pub fn loan_schedule(
         _ => remaining,
     };
     let scheduled = match terms.kind {
-        LoanKind::Annuity => annuity(schedule_basis, monthly_rate, terms.months),
+        LoanKind::Annuity => annuity(
+            schedule_basis,
+            std::iter::repeat_n(monthly_rate, terms.months as usize),
+        ),
         LoanKind::EqualPrincipal => round_money(schedule_basis / Decimal::from(terms.months)),
     };
     let mut rows = Vec::new();
@@ -131,11 +134,11 @@ pub(crate) fn accrued_interest(
     )
 }
 
-fn annuity(principal: Decimal, monthly_rate: Decimal, months: u32) -> Decimal {
+pub(crate) fn annuity(principal: Decimal, rates: impl IntoIterator<Item = Decimal>) -> Decimal {
     let mut discount = Decimal::ONE;
     let mut present_value_factor = Decimal::ZERO;
-    for _ in 0..months {
-        discount /= Decimal::ONE + monthly_rate;
+    for rate in rates {
+        discount /= Decimal::ONE + rate;
         present_value_factor += discount;
     }
     round_money(principal / present_value_factor)

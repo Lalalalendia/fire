@@ -1,7 +1,7 @@
-use axum::Router;
+use axum::{Extension, Router};
 use axum::extract::{Json, RawQuery, rejection::JsonRejection};
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use fire_core::{
     AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, DatedLoanTerms,
@@ -121,8 +121,16 @@ fn calculation<Input, Output: Serialize>(
     }
 }
 
-async fn tools_page(RawQuery(query): RawQuery) -> Response {
-    let mut response = Html(include_str!("../static/tools.html")).into_response();
+async fn tools_page(
+    Extension(available): Extension<crate::navigation::CabinetAvailable>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let mut response = crate::navigation::page(
+        include_str!("../static/tools.html"),
+        crate::navigation::Section::Tools,
+        available.0,
+    )
+    .into_response();
     if query.is_some_and(|query| {
         url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "portfolio")
     }) {

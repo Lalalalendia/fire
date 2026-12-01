@@ -23,6 +23,11 @@ for (const path of ["/", "/tools"]) {
     const html = await response.text();
     assert.match(html, /FIRE/);
     assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
+    const header = html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header, path);
+    assert.ok(!header.includes("/cabinet"), "Guest mode must not advertise unavailable routes");
+    assert.deepEqual([...header.matchAll(/<a href="([^"]+)"/g)].map(m=>m[1]), ["/", "/tools"]);
+    assert.equal((header.match(/aria-current="page"/g)||[]).length, 1);
 }
 for (const path of ["/styles.css", "/app.js", "/tools.js", "/loan-tools.js"]) {
     assert.ok((await (await request(path, 200)).text()).length > 100, path);

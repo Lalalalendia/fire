@@ -117,8 +117,12 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
 }
 
-async fn page() -> Html<&'static str> {
-    Html(include_str!("../../../static/objects.html"))
+async fn page() -> Html<String> {
+    crate::navigation::page(
+        include_str!("../../../static/objects.html"),
+        crate::navigation::Section::Objects,
+        true,
+    )
 }
 
 #[derive(Deserialize)]

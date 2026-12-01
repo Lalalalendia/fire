@@ -1,3 +1,5 @@
+import {formatMoney, metricGrid} from "/object-cards.js";
+
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
 async function showMargins(object,portfolio,api,report) {
@@ -137,12 +139,31 @@ export async function showPortfolio(object,api,report) {
   link.hidden=!portfolio;
   if(portfolio) {
     link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
-    const rows=[el("p",portfolio.label+" · "+portfolio.input.as_of)];
+    const overview=$("object-portfolio-value");
+    overview.replaceChildren(el("p","Расчёт портфеля на "+portfolio.input.as_of));
+    const metrics=[];
     for(const money of Object.values(portfolio.result.valued_market_by_currency??{}))
-      rows.push(el("strong","Рыночная стоимость: "+money.amount+" "+money.currency));
-    if(portfolio.result.missing_marks)rows.push(el("p","Нет котировок: "+portfolio.result.missing_marks));
-    if(!portfolio.input.trades.length)rows.push(el("p","Пока нет сделок."));
-    $("object-portfolio-value").replaceChildren(...rows);
+      metrics.push([portfolio.result.missing_marks?"Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
+    for(const money of Object.values(portfolio.result.realized_by_currency??{}))
+      metrics.push(["Реализованный результат",formatMoney(money),money.currency]);
+    if(metrics.length)metricGrid(overview,metrics);
+    if(portfolio.result.missing_marks)overview.append(el("p","Не оценено позиций: "+portfolio.result.missing_marks+". Стоимость неполная."));
+    if(!portfolio.input.trades.length)overview.append(el("p","Пока нет сделок."));
+    const positions=portfolio.result.positions.filter(p=>String(p.quantity)!=="0"&&Number(p.quantity)!==0);
+    if(positions.length){
+      const section=el("details","");section.open=true;section.append(el("summary","Открытые позиции ("+positions.length+")"));
+      const scroll=el("div","");scroll.className="scroll";
+      const table=el("table",""),head=el("thead",""),header=el("tr","");
+      for(const name of ["Бумага / счёт","Количество","Себестоимость","Оценка","Нереализованный результат","Дата котировки"])header.append(el("th",name));
+      head.append(header);table.append(head);
+      const body=el("tbody","");
+      for(const p of positions){
+        const row=el("tr","");
+        for(const value of [p.instrument+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date??"Нет котировки"])row.append(el("td",value));
+        body.append(row);
+      }
+      table.append(body);scroll.append(table);section.append(scroll);overview.append(section);
+    }
     showReconciliation(object,portfolio);
     await showMargins(object,portfolio,api,report);
     return true;

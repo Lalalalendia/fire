@@ -72,17 +72,28 @@
         </section>
         <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
-          <form method="post" id="object-calendar-form" class="compact-filters">
-            <label id="calendar-person-label">Человек<select name="person_id"></select></label>
-            <label>Дата остатка<input name="as_of" type="date" required></label>
-            <label>Горизонт<input name="through" type="date" required></label>
-            <button type="submit" class="secondary">Обновить</button>
-          </form>
-          <div id="object-calendar-totals" class="stack"></div>
-          <div id="object-calendar-table" class="panel scroll" hidden><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <div class="panel parameters stack">
+            <div class="calendar-presets" aria-label="Быстрый выбор периода">
+              <button type="button" class="secondary" data-calendar-months="1">До конца месяца</button>
+              <button type="button" class="secondary" data-calendar-months="3">3 месяца</button>
+              <button type="button" class="secondary" data-calendar-months="12">12 месяцев</button>
+            </div>
+            <form method="post" id="object-calendar-form" class="compact-filters">
+              <label id="calendar-person-label">Человек<select name="person_id"></select></label>
+              <label>Остатки на дату<input name="as_of" type="date" required></label>
+              <label>Прогноз до<input name="through" type="date" required></label>
+              <button type="submit" class="secondary">Показать период</button>
+            </form>
+          </div>
+          <div id="object-calendar-totals" class="stack" aria-live="polite"></div>
+          <section id="object-calendar-table" class="stack" hidden>
+            <h3>По месяцам</h3>
+            <div id="object-calendar-rows" class="stack"></div>
+          </section>
           <details class="explanation">
             <summary>Как работает календарь</summary>
-            <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
+            <p>Прогноз начинается с фактических остатков денежных счетов на выбранную дату. Затем учитывается только неисполненная часть планов. Просроченные планы учитываются в первый день прогноза с исходным сроком в названии. При неизвестном времени операций расходы проверяются раньше поступлений, поэтому дефицит внутри дня возможен даже при положительном остатке к вечеру.</p>
+            <p>Валюты показываются отдельно. Прогноз не является подтверждением исполнения. Включите графики в карточках объектов.</p>
             <p><a href="/cabinet/ledger">Операции и сопоставление исполнения</a></p>
           </details>
         </section>

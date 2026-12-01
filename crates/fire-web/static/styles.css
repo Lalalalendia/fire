@@ -267,6 +267,15 @@ textarea {
 .compact-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; }
 .compact-filters label { flex: 0 1 190px; }
 .compact-filters button { min-height: var(--control-height); }
+/* Calendar summaries reuse the existing panel, grid and table primitives. */
+.calendar-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.calendar-month > summary { overflow-wrap: anywhere; }
+.calendar-month > summary > span { display: block; margin-top: var(--space-1); }
+.calendar-month > section { margin-top: var(--space-4); }
+.calendar-currency { min-width: 0; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.calendar-currency h4 { margin: 0; font-size: var(--font-small); }
+.calendar-risk { color: var(--error); font-size: var(--font-label); font-weight: 650; }
+#object-calendar-rows .scroll { max-width: 100%; }
 .capital-card { display: grid; gap: 10px; padding: 18px; }
 .capital-value { display: block; font-size: var(--font-total); font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .capital-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); border-top: 1px solid var(--line); padding-top: 12px; }

@@ -7,6 +7,7 @@ mod credit_chain;
 mod day_count;
 mod deposit;
 mod loan;
+mod loan_payoff;
 mod margin;
 mod money;
 mod portfolio;
@@ -22,6 +23,9 @@ pub use credit_chain::{
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
+pub use loan_payoff::{
+    LoanDatedPayment, LoanPayoff, LoanPayoffPayment, LoanPayoffTerms, calculate_loan_payoff,
+};
 pub use money::{CalculationError, Currency, Money, allocate_money};
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

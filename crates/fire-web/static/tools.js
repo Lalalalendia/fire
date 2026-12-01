@@ -49,6 +49,36 @@ const tools = {
       ];
     },
   },
+  "loan-payoff": {
+    fields:[
+      ["principal","Остаток основного долга","text","100000"],
+      ["outstanding_interest","Неуплаченные проценты на дату остатка","text","",true],
+      ["annual_percent","Ставка, % годовых","text","12"],
+      ["balance_on","Дата выдачи или дата остатка","date","2024-02-20"],
+      ["payoff_on","Дата полного погашения","date","2024-02-29"],
+      ["day_count","База дней по договору","select","actual_by_calendar_year",false,[
+        ["actual_365_fixed","Всегда 365"], ["actual_by_calendar_year","365 или 366 по календарному году"],
+      ]],
+      ["payments","Платежи после расчёта остатка · дата;сумма взноса, по порядку списания","textarea","",true],
+    ],
+    input(v,c) {
+      return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),
+        outstanding_interest:v.outstanding_interest.trim()?money(v.outstanding_interest,c):undefined,
+        balance_on:v.balance_on,payoff_on:v.payoff_on,day_count:v.day_count,
+        payments:rows(v.payments).map(([date,amount])=>({date,amount:money(amount,c)}))};
+    },
+    render(r) {
+      return [
+        figures([["К полному погашению",format(r.total)],["Основной долг",format(r.principal)],
+          ["Неуплаченные проценты",format(r.interest)],["Дней начисления",String(r.accrued_days)]]),
+        notice("Прогноз для постоянной ставки. На дату взноса сначала начисляются проценты, затем взнос идёт на проценты и основной долг. Проверьте порядок списания, округление и комиссии в договоре."),
+        r.payments.length ? table("Распределение взносов",
+          ["Дата","Взнос","На проценты","На основной долг","Остаток долга","Остаток процентов","Излишек"],
+          r.payments.map(p=>[p.date,format(p.amount),format(p.paid_interest),format(p.paid_principal),
+            format(p.remaining_principal),format(p.remaining_interest),format(p.excess)])) : null,
+      ];
+    },
+  },
   bond: {
     fields:[
       ["settlement","Дата расчётов","date","2026-12-01"], ["nominal","Номинал на бумагу","text","1000"],
@@ -170,12 +200,13 @@ const tools = {
 
 function renderFields() {
   const inputs=[["currency","Валюта расчёта","select","RUB"], ...tools[kind.value].fields];
-  fields.replaceChildren(...inputs.map(([name, title, type, value, optional]) => {
+  fields.replaceChildren(...inputs.map(([name, title, type, value, optional, choices]) => {
     const label=node("label",title,type==="checkbox"?"inline-field":"");
     const control=document.createElement(type==="textarea"||type==="select"?type:"input");
     control.name=name;
     if(type==="checkbox") {control.type=type;control.checked=value;label.prepend(control);return label;}
-    if(type==="select") control.append(...currencies.map(code=>new Option(code)));
+    if(type==="select") control.append(...(choices??currencies.map(code=>[code,code]))
+      .map(([code,caption])=>new Option(caption,code)));
     if(control.tagName==="INPUT") {control.type=type;if(type==="text") control.inputMode="decimal";}
     control.value=value;
     control.required=!optional;

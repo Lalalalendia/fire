@@ -57,4 +57,21 @@ for (const variant of result.variants) {
 assert.equal(deposit.deposit_interest.amount, "338.80");
 assert.ok((await compare({...input, allocation:money(-1)}, 422)).error);
 assert.ok((await compare({...input, allocation:{amount:"100000", currency:"USD"}}, 422)).error);
-console.log("FIRE preview: pages, assets, health, loan strategies, leap-year deposit and invalid inputs passed.");
+
+const payoff = {
+    principal:money(100000), annual_percent:"12", balance_on:"2024-02-20",
+    payoff_on:"2024-02-29", day_count:"actual_by_calendar_year",
+    payments:[{date:"2024-02-25", amount:money(1000)}],
+};
+async function settle(body, status) {
+    return (await request("/api/v1/tools/loan-payoff", status, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+    })).json();
+}
+const settlement = await settle(payoff, 200);
+assert.equal(settlement.payments[0].paid_interest.amount, "163.93");
+assert.equal(settlement.payments[0].paid_principal.amount, "836.07");
+assert.equal(settlement.interest.amount, "130.05");
+assert.equal(settlement.total.amount, "99293.98");
+assert.ok((await settle({...payoff, payoff_on:"2024-02-24"}, 422)).error);
+console.log("FIRE preview: pages, assets, health, loan strategies and payoff, leap-year deposit and invalid inputs passed.");

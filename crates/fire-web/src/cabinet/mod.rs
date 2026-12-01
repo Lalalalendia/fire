@@ -3,6 +3,7 @@ mod fx;
 mod ledger;
 mod plan;
 mod planning;
+mod portfolio;
 
 use std::sync::Arc;
 
@@ -70,6 +71,9 @@ impl Cabinet {
                 .build()?,
         };
         auth::prepare(&cabinet).await?;
+        if std::env::var("FIRE_REFRESH_CBR").as_deref() == Ok("1") {
+            tokio::spawn(fx::sync_daily(cabinet.clone()));
+        }
         Ok(cabinet)
     }
 
@@ -132,6 +136,11 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
+        .route(
+            "/api/v1/cabinet/portfolios",
+            get(portfolio::list).post(portfolio::save),
+        )
+        .route("/api/v1/cabinet/portfolios/{id}", get(portfolio::load))
         .route("/api/v1/cabinet/export", get(export))
         .with_state(cabinet)
 }
@@ -268,7 +277,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
             'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
             'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
-            'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1)
+            'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
+            'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

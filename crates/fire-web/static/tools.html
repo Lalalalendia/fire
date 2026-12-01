@@ -34,6 +34,10 @@
         <h2 id="tool-heading">Результаты</h2>
         <p id="tool-status" role="status" aria-live="polite"></p>
         <div id="tool-output"></div>
+        <form method="post" id="portfolio-save-form" class="panel parameters grid tool-transfer" hidden>
+          <label>Название портфеля<input name="label" maxlength="120" required></label>
+          <button type="submit" class="secondary">Сохранить портфель</button>
+        </form>
       </section>
     </div>
   </main>

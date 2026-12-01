@@ -69,8 +69,8 @@ function choices(select, accounts) {
 
 async function refresh() {
   try {
-    const [accounts, operations, comparisons, plans, goals] = await Promise.all([
-      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"),
+    const [accounts, operations, comparisons, plans, goals, portfolios] = await Promise.all([
+      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"), api("/portfolios"),
     ]);
     access.hidden = true;
     workspace.hidden = false;
@@ -92,6 +92,12 @@ async function refresh() {
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
       o.happened_on, o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
     ])));
+    document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
+      const link=document.createElement("a");
+      link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
+      link.textContent="Открыть портфель";
+      return row([portfolio.label,portfolio.updated_at.slice(0,10),link]);
+    }));
     document.querySelector("#comparison-rows").replaceChildren(...comparisons.map(c => {
       const link = document.createElement("a");
       link.textContent = "Открыть сравнение";

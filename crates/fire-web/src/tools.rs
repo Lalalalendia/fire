@@ -1,6 +1,6 @@
 use axum::Router;
-use axum::extract::{Json, rejection::JsonRejection};
-use axum::http::{StatusCode, header};
+use axum::extract::{Json, RawQuery, rejection::JsonRejection};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use fire_core::{
@@ -13,10 +13,7 @@ use serde_json::json;
 
 pub(crate) fn routes() -> Router {
     Router::new()
-        .route(
-            "/tools",
-            get(|| async { Html(include_str!("../static/tools.html")) }),
-        )
+        .route("/tools", get(tools_page))
         .route(
             "/tools.js",
             get(|| async {
@@ -96,4 +93,17 @@ fn calculation<Input, Output: Serialize>(
         )
             .into_response(),
     }
+}
+
+async fn tools_page(RawQuery(query): RawQuery) -> Response {
+    let mut response = Html(include_str!("../static/tools.html")).into_response();
+    if query.is_some_and(|query| {
+        url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "portfolio")
+    }) {
+        response.headers_mut().insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
+    response
 }

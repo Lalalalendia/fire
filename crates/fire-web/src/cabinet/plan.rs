@@ -258,3 +258,58 @@ pub(super) async fn calendar(
         json!({"as_of": range.as_of, "through": range.through, "forecast": forecast}),
     ))
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ReminderKind {
+    Upcoming,
+    Overdue,
+}
+
+pub(super) async fn reminders(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let today = chrono::Utc::now().date_naive();
+    let rows = sqlx::query_scalar::<_, Value>(
+        "WITH obligations AS (
+            SELECT p.id, p.label, p.due_on, a.currency, abs(p.amount) - coalesce(sum(m.amount),0) AS remaining,
+                CASE WHEN p.due_on < $2 THEN 'overdue' ELSE 'upcoming' END AS kind
+            FROM planned_movements p
+            JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
+            LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id
+            WHERE p.profile_id=$1 AND p.amount < 0 AND p.due_on <= $2 + 7
+            GROUP BY p.profile_id, p.id, a.currency
+            HAVING abs(p.amount) > coalesce(sum(m.amount),0)
+        )
+        SELECT (to_jsonb(o) || jsonb_build_object('remaining', o.remaining::text))
+        FROM obligations o
+        WHERE NOT EXISTS (SELECT 1 FROM read_plan_reminders r
+            WHERE r.profile_id=$1 AND r.plan_id=o.id AND r.kind=o.kind)
+        ORDER BY o.due_on, o.id LIMIT 100",
+    ).bind(owner).bind(today).fetch_all(&cabinet.pool).await?;
+    Ok(Json(json!(rows)))
+}
+
+pub(super) async fn read_reminder(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path((id, kind)): Path<(Uuid, ReminderKind)>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let kind = match kind {
+        ReminderKind::Upcoming => "upcoming",
+        ReminderKind::Overdue => "overdue",
+    };
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM planned_movements WHERE profile_id=$1 AND id=$2 AND amount<0)",
+    ).bind(owner).bind(id).fetch_one(&cabinet.pool).await?;
+    if !exists {
+        return Err(ApiError::NotFound);
+    }
+    sqlx::query("INSERT INTO read_plan_reminders(profile_id,plan_id,kind) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+        .bind(owner).bind(id).bind(kind).execute(&cabinet.pool).await?;
+    Ok(Json(json!({"id": id, "kind": kind})))
+}

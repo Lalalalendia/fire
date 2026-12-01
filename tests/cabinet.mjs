@@ -54,6 +54,15 @@ assert.equal(Number(forecast.closing.RUB.amount), 400);
 const accounts = (await call("/accounts", 200, {cookie:c})).result;
 assert.equal(accounts.find(a => a.id === cash).balance, "470.00");
 assert.equal((await call("/accounts", 200, {cookie:other.cookie})).result.length, 0);
+const notices=(await call("/reminders",200,{cookie:c})).result;
+assert.equal(notices[0].id,planId);
+assert.equal(notices[0].remaining,"70.00");
+const noticePath="/reminders/"+planId+"/upcoming";
+await call(noticePath,404,{cookie:other.cookie,body:{}});
+await call(noticePath,200,{cookie:c,body:{}});
+await call(noticePath,200,{cookie:c,body:{}});
+assert.deepEqual((await call("/reminders",200,{cookie:c})).result,[]);
+
 
 const money = amount => ({amount:String(amount), currency:"RUB"});
 const inputs = {start:"2026-12-01", horizon:"2027-01-31", opening:money(100000), reserve:money(1000),

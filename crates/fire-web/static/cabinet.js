@@ -69,8 +69,8 @@ function choices(select, accounts) {
 
 async function refresh() {
   try {
-    const [accounts, operations, comparisons, plans, goals, portfolios] = await Promise.all([
-      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"), api("/portfolios"),
+    const [accounts, operations, comparisons, plans, goals, portfolios, reminders] = await Promise.all([
+      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"), api("/portfolios"), api("/reminders"),
     ]);
     access.hidden = true;
     workspace.hidden = false;
@@ -85,6 +85,7 @@ async function refresh() {
     choices(exchangeForm.elements.receive_to, cashAccounts);
     renderPlans(plans, operations);
     followUps(plans);
+    showReminders(reminders);
     document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
       goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
     ])));
@@ -299,6 +300,28 @@ handleSubmit(exchangeForm, async fields => {
   await refresh();
   report("Обмен записан.");
 });
+function showReminders(reminders) {
+  document.querySelector("#reminders").replaceChildren(...reminders.map(item=>{
+    const row=document.createElement("li");
+    const label=document.createElement("span");
+    label.textContent=(item.kind==="overdue"?"Просрочено: ":"К оплате: ")
+      +item.label+" · "+item.due_on+" · "+item.remaining+" "+item.currency;
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="secondary";
+    button.textContent="Прочитано";
+    button.addEventListener("click",async()=>{
+      button.disabled=true;
+      try {
+        await api("/reminders/"+encodeURIComponent(item.id)+"/"+item.kind,{});
+        row.remove();
+      } catch(error) {report(error.message,true);button.disabled=false;}
+    });
+    row.append(label,button);
+    return row;
+  }));
+}
+
 function followUps(plans) {
   const max = date.format(Date.now()+7*86400000);
   const transfers = plans.filter(plan=>plan.amount.startsWith("-") && Number(plan.remaining)>0 && plan.due_on<=max);

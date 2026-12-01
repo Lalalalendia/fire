@@ -148,3 +148,5 @@ textarea {
 #bond-comparison { margin-top: 14px; font-size: 13px; color: var(--muted); }
 #bond-comparison button { margin-top: 7px; }
 #allocation-status { font-size: 13px; color: var(--muted); }
+#reminders { padding: 0 16px; margin: 5px 0; list-style: none; }
+#reminders li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }

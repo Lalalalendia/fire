@@ -1,7 +1,7 @@
-use axum::{Json, Router};
-use serde_json::{Value, json};
 use axum::response::Html;
 use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::{Value, json};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Section {
@@ -128,7 +128,12 @@ mod tests {
         assert_eq!(validated_commit(Some("")), None);
         assert_eq!(validated_commit(Some("<script>")), None);
         for cabinet in [false, true] {
-            for section in [Section::Objects, Section::Ledger, Section::Strategies, Section::Tools] {
+            for section in [
+                Section::Objects,
+                Section::Ledger,
+                Section::Strategies,
+                Section::Tools,
+            ] {
                 let html = page("<body><!-- fire-navigation --></body>", section, cabinet).0;
                 assert_eq!(html.matches("class=\"build-info\"").count(), 1);
                 assert!(html.contains(&build_label()));

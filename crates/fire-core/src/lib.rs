@@ -16,6 +16,7 @@ mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
+mod savings;
 mod saved_strategy;
 mod utility;
 
@@ -40,6 +41,10 @@ pub use loan_calendar::{
 pub use loan_payoff::{LoanDatedPayment, LoanPayoff, LoanPayoffTerms, calculate_loan_payoff};
 pub use loan_rates::LoanRateChange;
 pub use money::{CalculationError, Currency, Money, allocate_balance, allocate_money};
+pub use savings::{
+    SavingsCredit, SavingsInput, SavingsMovement, SavingsPayment, SavingsRateChange, SavingsValue,
+    calculate_savings,
+};
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 
 pub use margin::{

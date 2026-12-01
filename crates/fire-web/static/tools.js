@@ -16,6 +16,11 @@ const reconcileStatus = document.querySelector("#portfolio-ledger-status");
 let reconciliationRequest = 0;
 let tradeMovements = [];
 let journalMatches = [];
+const postingAccountField = document.querySelector("#portfolio-posting-account-field");
+const postingAccount = document.querySelector("#portfolio-posting-account");
+const postingSummary = document.querySelector("#portfolio-posting-summary");
+const postButton = document.querySelector("#portfolio-posting-action");
+let pendingPost;
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const money = (amount, currency) => ({amount:decimal(amount),currency});
 const decimal = amount => amount.trim().replace(/\s/g,"").replace(",", ".");
@@ -383,6 +388,9 @@ async function refreshLedger() {
   reconcileStatus.textContent = "Проверяем движения…";
   reconcileButton.hidden = true;
   operationField.hidden = true;
+  postingAccountField.hidden = true;
+  postingSummary.hidden = true;
+  postButton.hidden = true;
   const snapshot = await journal("");
   if (request!==reconciliationRequest || reconciliation.hidden) return;
   if (snapshot.revision!==portfolioDraft.revision) throw new Error("Портфель изменился. Откройте его заново.");
@@ -390,7 +398,7 @@ async function refreshLedger() {
   tradeMovements = snapshot.trades;
   tradeSelect.replaceChildren(...tradeMovements.map(({trade, trade_index, cash_change, linked})=>
     new Option([trade_index+1, trade.date, trade.account, trade.instrument, kinds[trade.kind],
-      format(cash_change), linked ? "сверено" : "к сверке"].join(" · "), String(trade_index))));
+      format(cash_change), linked ? (linked.generated ? "проведено" : "сверено") : "к сверке"].join(" · "), String(trade_index))));
   tradeSelect.disabled = !tradeMovements.length;
   if (tradeMovements.some(row=>String(row.trade_index)===previous)) tradeSelect.value=previous;
   await showMovement();
@@ -401,13 +409,17 @@ async function showMovement() {
   const movement = tradeMovements.find(row=>String(row.trade_index)===tradeSelect.value);
   reconcileButton.hidden = true;
   operationField.hidden = true;
+  postingAccountField.hidden = true;
+  postingSummary.hidden = true;
+  postButton.hidden = true;
   if (!movement) {
     reconcileStatus.textContent = "К дате оценки денежных движений нет.";
     return;
   }
   if (movement.linked) {
-    reconcileStatus.textContent = "Сверено · "+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
-    reconcileButton.textContent = "Снять связь";
+    const action = movement.linked.generated ? "Проведено" : "Сверено";
+    reconcileStatus.textContent = action+" · "+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
+    reconcileButton.textContent = movement.linked.generated ? "Сторнировать проводки" : "Снять связь";
     reconcileButton.hidden = false;
     return;
   }
@@ -415,35 +427,73 @@ async function showMovement() {
   const matches = await journal("/"+movement.trade_index+"?revision="+portfolioDraft.revision);
   if (request!==reconciliationRequest || reconciliation.hidden) return;
   journalMatches = matches;
-  if (!matches.length) {
-    reconcileStatus.textContent = "Свободных совпадений нет. Проверьте сумму и дату движения по счёту в журнале.";
-    return;
+  if (matches.length) {
+    operationSelect.replaceChildren(...matches.map((entry,index)=>
+      new Option([entry.operation_label, entry.cash_account_label, entry.operation_id.slice(0,8)].join(" · "), String(index))));
+    operationField.hidden = false;
+    reconcileStatus.textContent = "Выберите совпадающую проводку для сверки.";
+    reconcileButton.textContent = "Связать с журналом";
+    reconcileButton.hidden = false;
   }
-  operationSelect.replaceChildren(...matches.map((entry,index)=>
-    new Option([entry.operation_label, entry.cash_account_label, entry.operation_id.slice(0,8)].join(" · "), String(index))));
-  operationField.hidden = false;
-  reconcileStatus.textContent = "Выберите фактическое движение по счёту.";
-  reconcileButton.textContent = "Связать с журналом";
-  reconcileButton.hidden = false;
+  const accountsResponse = await fetch("/api/v1/cabinet/accounts");
+  if (!accountsResponse.ok) throw new Error("Не удалось загрузить денежные счета.");
+  const matchedAccounts = new Set(matches.map(match=>match.cash_account_id));
+  const accounts = (await accountsResponse.json()).filter(account=>account.kind==="cash"
+    && account.currency===movement.cash_change.currency && !matchedAccounts.has(account.id));
+  if (request!==reconciliationRequest || reconciliation.hidden) return;
+  if (!matches.length) {
+    reconcileStatus.textContent = accounts.length ? "Выберите счёт, по которому прошло движение."
+      : "Добавьте в кабинете денежный счёт в валюте операции.";
+  }
+  if (!accounts.length) return;
+  const previous = postingAccount.value;
+  postingAccount.replaceChildren(...accounts.map(account=>new Option(account.label,account.id)));
+  if (accounts.some(account=>account.id===previous)) postingAccount.value=previous;
+  postingAccountField.hidden = false;
+  const accounting=movement.accounting;
+  const amount=value=>format({amount:value,currency:movement.cash_change.currency});
+  postingSummary.textContent = "Деньги "+format(accounting.cash)+" · Себестоимость "+amount(accounting.cost_change)
+    +" · Финансовый результат "+amount(accounting.realized);
+  postingSummary.hidden = false;
+  postButton.hidden = false;
 }
 
 reconciliation.addEventListener("toggle",()=>{
   if (reconciliation.open && !reconciliation.hidden) refreshLedger().catch(reconciliationError);
 });
 tradeSelect.addEventListener("change",()=>showMovement().catch(reconciliationError));
-reconcileButton.addEventListener("click",async()=>{
+reconcileButton.addEventListener("click",submitPortfolioMovement);
+postButton.addEventListener("click",submitPortfolioMovement);
+async function submitPortfolioMovement(event) {
   const movement = tradeMovements.find(row=>String(row.trade_index)===tradeSelect.value);
-  const target = movement?.linked ?? journalMatches[Number(operationSelect.value)];
-  if (!movement || !target) return;
+  if (!movement) return;
+  const path = "/"+movement.trade_index;
+  const revision = portfolioDraft.revision;
+  let operationPath = path;
+  let method = "POST";
+  let payload;
+  if (movement.linked) {
+    method = "DELETE";
+    operationPath += movement.linked.generated ? "/posting" : "";
+    payload = {revision, link_id:movement.linked.link_id};
+  } else if (event.currentTarget===postButton) {
+    operationPath += "/posting";
+    const cash_account_id = postingAccount.value;
+    const key = JSON.stringify([portfolioDraft.id,movement.trade_index,revision,cash_account_id]);
+    if (pendingPost?.key!==key) pendingPost={key,id:crypto.randomUUID()};
+    payload = {revision,cash_account_id,id:pendingPost.id};
+  } else {
+    const target = journalMatches[Number(operationSelect.value)];
+    if (!target) return;
+    payload = {revision,operation_id:target.operation_id,cash_account_id:target.cash_account_id};
+  }
   reconcileButton.disabled = true;
+  postButton.disabled = true;
   try {
-    const reference=movement.linked ? {link_id:target.link_id}
-      : {operation_id:target.operation_id,cash_account_id:target.cash_account_id};
-    await journal("/"+movement.trade_index, {
-      method:movement.linked ? "DELETE" : "POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({revision:portfolioDraft.revision,...reference}),
-    });
+    await journal(operationPath, {method,headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    pendingPost=undefined;
     await refreshLedger();
-  } catch(error) {reconciliationError(error);}
-  finally {reconcileButton.disabled=false;}
-});
+  } catch(error) {
+    reconcileStatus.textContent=error.message;
+  } finally {reconcileButton.disabled=false;postButton.disabled=false;}
+}

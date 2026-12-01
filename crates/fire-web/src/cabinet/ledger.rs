@@ -89,7 +89,10 @@ pub(super) async fn operations(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
-        "SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object('entries', (
+        "SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object(
+            'reversed', EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=o.profile_id
+                AND p.reversal_operation_id IS NOT NULL AND (p.operation_id=o.id OR p.reversal_operation_id=o.id)),
+            'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,
                 'amount', e.amount::text, 'account_id', e.account_id) ORDER BY a.label, a.id)
             FROM ledger_entries e JOIN ledger_accounts a ON a.profile_id = e.profile_id AND a.id = e.account_id
@@ -108,6 +111,19 @@ pub(super) async fn post_operation(
     let owner = auth::profile(&cabinet, &headers).await?;
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
+    let accounts: Vec<_> = request
+        .entries
+        .iter()
+        .map(|entry| entry.account_id)
+        .collect();
+    let protected: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM ledger_accounts WHERE profile_id=$1 AND id=ANY($2) AND system_key LIKE 'portfolio:%')",
+    ).bind(owner).bind(&accounts).fetch_one(&mut *tx).await?;
+    if protected {
+        return Err(ApiError::Bad(
+            "Проводки по служебным счетам портфеля создаются из портфеля.".into(),
+        ));
+    }
     write_operation(&mut tx, owner, request).await?;
     tx.commit().await?;
     Ok(Json(json!({"id": id})))
@@ -188,4 +204,20 @@ pub(super) async fn write_operation(
         ));
     }
     Ok(())
+}
+
+pub(super) async fn system_account(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    currency: &str,
+    key: &str,
+    kind: &str,
+    label: &str,
+) -> Result<Uuid, ApiError> {
+    sqlx::query_scalar(
+        "INSERT INTO ledger_accounts(profile_id,id,label,currency,kind,system_key) VALUES($1,$2,$3,$4,$5,$6)
+         ON CONFLICT(profile_id,currency,system_key) WHERE system_key IS NOT NULL DO UPDATE SET system_key=EXCLUDED.system_key
+         RETURNING id",
+    ).bind(owner).bind(Uuid::new_v4()).bind(label).bind(currency).bind(kind).bind(key)
+    .fetch_one(&mut **tx).await.map_err(ApiError::from)
 }

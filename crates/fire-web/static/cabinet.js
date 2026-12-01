@@ -184,7 +184,7 @@ function normalizedAmount(value) {
 
 function renderPlans(plans, operations) {
   document.querySelector("#plan-rows").replaceChildren(...plans.map(plan => {
-    const candidates = operations.filter(o => o.entries.some(e => e.account_id === plan.account_id
+    const candidates = operations.filter(o => !o.reversed && o.entries.some(e => e.account_id === plan.account_id
       && (e.amount.startsWith("-") === plan.amount.startsWith("-"))));
     let match = "Исполнено";
     if (Number(plan.remaining) > 0) {

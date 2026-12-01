@@ -198,6 +198,75 @@ assert.deepEqual(afterReconciliation.portfolio_ledger_links.map(entry=>entry.lin
 assert.equal(afterReconciliation.operations.filter(entry=>entry.id===brokerageBook.id).length,1);
 assert.deepEqual((await call("/export",200,{cookie:other.cookie})).result.portfolio_ledger_links,[]);
 
+const postingCash = (await add("cash","Брокерский счёт RUB")).result.id;
+const postingId=randomUUID();
+const buy={...portfolioInput.trades[0],instrument:"POSTING"};
+const sell={...buy,kind:"sell",quantity:"1",price:money(110),fee:money(5)};
+const income={...buy,kind:"income",quantity:"0",price:money(20),fee:money(2)};
+const expenseTrade={...income,kind:"expense",price:money(8),fee:money(1)};
+const asPosted={id:postingId,label:"Журнал портфеля",input:{as_of:date,trades:[buy,sell,income,expenseTrade]}};
+await call("/portfolios",200,{cookie:c,body:asPosted});
+const postLedger="/portfolios/"+postingId+"/ledger";
+const postingPath=index=>postLedger+"/"+index+"/posting";
+const request=(cash_account_id=postingCash)=>({id:randomUUID(),revision:1,cash_account_id});
+const buyRequest=request();
+await call(postingPath(0),404,{cookie:other.cookie,body:buyRequest});
+await call(postingPath(0),422,{cookie:c,body:request(usd)});
+await call(postingPath(1),422,{cookie:c,body:request()});
+const saleBeforeBuy=(await call("/export",200,{cookie:c})).result;
+assert.equal(saleBeforeBuy.portfolio_trade_postings.length,0);
+
+const duplicateCash = (await add("cash","Счёт для проверки дублей")).result.id;
+await call("/operations",200,{cookie:c,body:{...brokerageBook,id:randomUUID(),
+    entries:[{account_id:duplicateCash,amount:"-170"},{account_id:asset,amount:"170"}]}});
+await call(postingPath(0),422,{cookie:c,body:request(duplicateCash)});
+
+const postedBuy=await Promise.all([0,1].map(()=>call(postingPath(0),200,{cookie:c,body:buyRequest})));
+assert.equal(postedBuy[0].result.link_id,postedBuy[1].result.link_id);
+assert.equal(postedBuy[0].result.operation_id,buyRequest.id);
+const sellRequest=request(), incomeRequest=request(), expenseRequest=request();
+const postedSell=(await call(postingPath(1),200,{cookie:c,body:sellRequest})).result;
+await call(postingPath(2),200,{cookie:c,body:incomeRequest});
+await call(postingPath(3),200,{cookie:c,body:expenseRequest});
+const postedView=(await call(postLedger,200,{cookie:c})).result;
+assert.ok(postedView.trades.every(row=>row.linked.generated));
+const postedExport=(await call("/export",200,{cookie:c})).result;
+const lines=id=>postedExport.entries.filter(entry=>entry.operation_id===id);
+const amounts=id=>lines(id).map(entry=>Number(entry.amount)).sort((a,b)=>a-b);
+assert.deepEqual(amounts(buyRequest.id),[-170,170]);
+assert.deepEqual(amounts(sellRequest.id),[-85,-20,105]);
+assert.deepEqual(amounts(incomeRequest.id),[-18,18]);
+assert.deepEqual(amounts(expenseRequest.id),[-9,9]);
+const costAccount=lines(buyRequest.id).find(entry=>entry.account_id!==postingCash).account_id;
+assert.equal(lines(sellRequest.id).find(entry=>entry.account_id===costAccount).amount,"-85.00");
+await call("/operations",422,{cookie:c,body:{id:randomUUID(),happened_on:date,label:"Правка себестоимости",
+    entries:[{account_id:postingCash,amount:"-1"},{account_id:costAccount,amount:"1"}]}});
+
+const earlierDate=new Date(Date.now()-86400000).toISOString().slice(0,10);
+await call("/portfolios",422,{cookie:c,body:{...asPosted,revision:1,input:{...asPosted.input,
+    trades:[...asPosted.input.trades,{...buy,date:earlierDate}]}}});
+const reversedBuy={revision:1,link_id:postedBuy[0].result.link_id};
+const reversedSell={revision:1,link_id:postedSell.link_id};
+await call(postLedger+"/0",422,{cookie:c,method:"DELETE",body:reversedBuy});
+await call(postingPath(0),422,{cookie:c,method:"DELETE",body:reversedBuy});
+const salePlan=(await call("/plans",200,{cookie:c,body:{account_id:postingCash,due_on:date,label:"Поступление от продажи",amount:"105"}})).result.ids[0];
+await call("/plans/"+salePlan+"/match",200,{cookie:c,body:{operation_id:sellRequest.id,amount:"105"}});
+await call(postingPath(1),204,{cookie:c,method:"DELETE",body:reversedSell});
+await call(postingPath(1),204,{cookie:c,method:"DELETE",body:reversedSell});
+await call(postingPath(1),409,{cookie:c,body:sellRequest});
+const reopenedPlan=(await call("/plans",200,{cookie:c})).result.find(plan=>plan.id===salePlan);
+assert.equal(Number(reopenedPlan.remaining),105);
+await call("/plans/"+salePlan+"/match",422,{cookie:c,body:{operation_id:sellRequest.id,amount:"105"}});
+const reversalExport=(await call("/export",200,{cookie:c})).result;
+const reversal=reversalExport.portfolio_trade_postings.find(p=>p.operation_id===sellRequest.id).reversal_operation_id;
+assert.deepEqual(reversalExport.entries.filter(e=>e.operation_id===reversal).map(e=>Number(e.amount)).sort((a,b)=>a-b),[-105,20,85]);
+assert.ok((await call(postLedger+"/1?revision=1",200,{cookie:c})).result.every(entry=>entry.operation_id!==sellRequest.id));
+await call(postingPath(0),204,{cookie:c,method:"DELETE",body:reversedBuy});
+await call(postingPath(0),200,{cookie:c,body:request()});
+const reopened=(await call(postLedger,200,{cookie:c})).result.trades[0].linked.link_id;
+await call(postingPath(0),204,{cookie:c,method:"DELETE",body:reversedBuy});
+assert.equal((await call(postLedger,200,{cookie:c})).result.trades[0].linked.link_id,reopened);
+assert.deepEqual((await call("/export",200,{cookie:other.cookie})).result.portfolio_trade_postings,[]);
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);
@@ -207,4 +276,4 @@ await call("/accounts", 401, {cookie:registered.cookie});
 await call("/accounts", 200, {cookie:recovered.cookie});
 await call("/logout", 204, {cookie:recovered.cookie, body:{}});
 await call("/accounts", 401, {cookie:recovered.cookie});
-console.log("Cabinet: authentication, cross-account isolation, ledger, reconciliation, saved comparison, portfolio reconciliation, export and recovery passed.");
+console.log("Cabinet: authentication, cross-account isolation, ledger, reconciliation, saved comparison, portfolio reconciliation and posting, export and recovery passed.");

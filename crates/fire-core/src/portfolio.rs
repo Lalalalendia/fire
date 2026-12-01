@@ -28,6 +28,18 @@ pub struct Trade {
 }
 
 impl Trade {
+    pub fn position_key(&self) -> (&str, &str, Currency) {
+        (&self.account, &self.instrument, self.price.currency)
+    }
+
+    pub fn inventory_change(&self) -> Option<Decimal> {
+        match self.kind {
+            TradeKind::Buy => Some(self.quantity),
+            TradeKind::Sell => Some(-self.quantity),
+            _ => None,
+        }
+    }
+
     /// Signed movement on the brokerage cash account, with the fee included.
     pub fn cash_change(&self) -> Result<Money, CalculationError> {
         name(&self.account)?;
@@ -99,47 +111,76 @@ struct Position {
     realized: Decimal,
 }
 
-pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, CalculationError> {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TradeAccounting {
+    pub cash: Money,
+    pub quantity_before: Decimal,
+    pub cost_before: Decimal,
+    pub cost_change: Decimal,
+    pub realized: Decimal,
+}
+
+type Positions<'a> = BTreeMap<(&'a str, &'a str, Currency), Position>;
+
+fn account_trades(
+    input: &PortfolioInput,
+) -> Result<(Positions<'_>, BTreeMap<usize, TradeAccounting>), CalculationError> {
     if input.trades.len() > 3_000 || input.marks.len() > 3_000 {
         return Err(CalculationError::TooManyEvents);
     }
     let mut trades = input
         .trades
         .iter()
-        .filter(|trade| trade.date <= input.as_of)
+        .enumerate()
+        .filter(|(_, trade)| trade.date <= input.as_of)
         .collect::<Vec<_>>();
-    trades.sort_by_key(|trade| trade.date);
-    let mut positions = BTreeMap::<_, Position>::new();
-    for trade in trades {
+    trades.sort_by_key(|(index, trade)| (trade.date, *index));
+    let mut positions = Positions::new();
+    let mut accounting = BTreeMap::new();
+    for (index, trade) in trades {
         let cash = trade.cash_change()?;
-        let c = cash.currency;
-        let quantity = trade.quantity;
-        let position = positions
-            .entry((trade.account.as_str(), trade.instrument.as_str(), c))
-            .or_default();
-        match trade.kind {
-            TradeKind::Buy => {
-                position.quantity += quantity;
-                position.basis -= cash.amount;
+        let position = positions.entry(trade.position_key()).or_default();
+        let quantity_before = position.quantity;
+        let cost_before = position.basis;
+        let cost_change = match trade.kind {
+            TradeKind::Buy => -cash.amount,
+            TradeKind::Sell if trade.quantity == position.quantity => -position.basis,
+            TradeKind::Sell if trade.quantity < position.quantity => {
+                -round_money(position.basis * (trade.quantity / position.quantity))
             }
-            TradeKind::Sell if quantity <= position.quantity => {
-                let sold_basis = if quantity == position.quantity {
-                    position.basis
-                } else {
-                    round_money(position.basis * (quantity / position.quantity))
-                };
-                position.basis -= sold_basis;
-                position.quantity -= quantity;
-                position.realized += cash.amount - sold_basis;
-            }
-            TradeKind::Income | TradeKind::Expense => position.realized += cash.amount,
+            TradeKind::Income | TradeKind::Expense => Decimal::ZERO,
             _ => {
                 return Err(CalculationError::InvalidTerms(
                     "операция портфеля или доступная позиция",
                 ));
             }
-        }
+        };
+        let realized = cash.amount + cost_change;
+        position.quantity += trade.inventory_change().unwrap_or_default();
+        position.basis += cost_change;
+        position.realized += realized;
+        accounting.insert(
+            index,
+            TradeAccounting {
+                cash,
+                quantity_before,
+                cost_before,
+                cost_change,
+                realized,
+            },
+        );
     }
+    Ok((positions, accounting))
+}
+
+pub fn portfolio_trade_accounting(
+    input: &PortfolioInput,
+) -> Result<BTreeMap<usize, TradeAccounting>, CalculationError> {
+    account_trades(input).map(|(_, trades)| trades)
+}
+
+pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, CalculationError> {
+    let (positions, _) = account_trades(input)?;
     let mut marks = BTreeMap::new();
     for mark in input.marks.iter().filter(|mark| mark.date <= input.as_of) {
         name(&mark.instrument)?;

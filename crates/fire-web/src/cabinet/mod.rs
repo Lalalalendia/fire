@@ -5,6 +5,7 @@ mod plan;
 mod planning;
 mod portfolio;
 mod portfolio_ledger;
+mod portfolio_posting;
 
 use std::sync::Arc;
 
@@ -157,6 +158,10 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                 .post(portfolio_ledger::link)
                 .delete(portfolio_ledger::unlink),
         )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger/{index}/posting",
+            post(portfolio_posting::post).delete(portfolio_posting::reverse),
+        )
         .route("/api/v1/cabinet/export", get(export))
         .with_state(cabinet)
 }
@@ -296,6 +301,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
             'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
             'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
+            'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),
             'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;

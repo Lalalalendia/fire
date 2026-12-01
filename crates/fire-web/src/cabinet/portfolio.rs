@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, auth, label};
+use super::{ApiError, Cabinet, auth, label, portfolio_posting};
 
 #[derive(Deserialize)]
 pub(super) struct SavePortfolio {
@@ -46,6 +46,7 @@ pub(super) async fn save(
                 "Сначала снимите связь с журналом у изменённых строк портфеля.".into(),
             ));
         }
+        portfolio_posting::check_edit(&mut tx, owner, id, &input).await?;
     }
     let row: Option<i64> = match request.revision {
         None => sqlx::query_scalar(

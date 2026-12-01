@@ -372,7 +372,7 @@ pub(super) async fn exchange(
     headers: HeaderMap,
     Json(input): Json<ExchangeInput>,
 ) -> Result<Json<Value>, ApiError> {
-    use super::ledger::{Entry, NewOperation, write_operation};
+    use super::ledger::{Entry, NewOperation, system_account, write_operation};
 
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
@@ -471,20 +471,4 @@ pub(super) async fn exchange(
     tx.commit().await?;
     Ok(Json(json!({"id":input.id,"rate":input.received/input.paid,
         "paid_currency":paid_currency,"received_currency":received_currency})))
-}
-
-async fn system_account(
-    tx: &mut Transaction<'_, Postgres>,
-    owner: Uuid,
-    currency: &str,
-    key: &str,
-    kind: &str,
-    label: &str,
-) -> Result<Uuid, ApiError> {
-    sqlx::query_scalar(
-        "INSERT INTO ledger_accounts(profile_id,id,label,currency,kind,system_key) VALUES($1,$2,$3,$4,$5,$6)
-         ON CONFLICT(profile_id,currency,system_key) WHERE system_key IS NOT NULL DO UPDATE SET system_key=EXCLUDED.system_key
-         RETURNING id",
-    ).bind(owner).bind(Uuid::new_v4()).bind(label).bind(currency).bind(kind).bind(key)
-    .fetch_one(&mut **tx).await.map_err(ApiError::from)
 }

@@ -33,11 +33,6 @@ function billStatus(b) {
   if(zero(b.remaining))return "Оплата подтверждена";
   return (b.due_on<today()?"Просрочено · ":"")+ "Осталось "+money(b.remaining,b.currency);
 }
-function protectedBill(b) {
-  if(b.remaining===null)return false;
-  const cents=value=>{const [w,d=""]=String(value).split(".");return BigInt(w)*100n+BigInt(d.padEnd(2,"0"));};
-  return cents(b.remaining)<cents(b.amount);
-}
 function renderSummary(data) {
   const container=$("bill-month-summary");container.replaceChildren();
   if(!data.count)container.append(el("p","За этот месяц квитанций нет."));
@@ -128,7 +123,7 @@ export async function showBills(object,people,api,report,refreshMovements) {
       row.append(details);
     }
     if(!object.archived){
-      if(protectedBill(b)){
+      if(b.locked){
         const link=el("a","Связанная оплата в журнале");link.href="/cabinet/ledger";
         row.append(el("small","Изменение защищено: есть сопоставленная оплата."),link);
       }else{

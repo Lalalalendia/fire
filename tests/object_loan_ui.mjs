@@ -24,6 +24,7 @@ const html = `<!doctype html><html lang="ru"><meta charset="utf-8">
 <script type="module">
 import { renderFields, readSettings, renderResult } from "/object-settings.js";
 import { showAssetValuation } from "/object-assets.js";
+import { renderCardPreview, formatMoney } from "/object-cards.js";
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const form=document.querySelector("#object-form"), fields=document.querySelector("#object-fields");
 const editor=document.querySelector("#loan-editor");
@@ -139,6 +140,44 @@ try {
   await showAssetValuation({id:"loan-id",kind:"property"},mockApi,()=>{});
   check(!valuation.elements.currency.disabled,"Other asset currency still selectable");
   check(valuation.elements.amount.parentElement.textContent==="Сумма","Other asset label restored");
+  // Stored-object cards show server values without converting money to JS Number.
+  const card=document.createElement("div");document.body.append(card);
+  const basePreview={as_of:"2026-12-01",portfolio_linked:false,valuation:null,initial:null,monthly_actuals:[],next_event:null};
+  renderCardPreview(card,{kind:"loan",configured:false,preview:basePreview});
+  check(card.textContent.includes("Не указана"),"Unknown debt must not become zero");
+  check(!card.textContent.includes("0,00"),"No invented zero balance");
+  const actual={date:"2026-11-30",value:money("1000000000000.01")};
+  const contract={date:"2025-01-01",value:money("2000000")};
+  const plan={date:"2026-11-29",direction:"out",value:money("130.01")};
+  renderCardPreview(card,{kind:"mortgage",configured:true,preview:{...basePreview,valuation:actual,initial:contract,next_event:plan}});
+  check(card.textContent.includes("Сохранённый остаток долга"),"Statement labelled");
+  check(card.textContent.includes(formatMoney(actual.value)),"Exact saved balance");
+  check(!card.textContent.includes(formatMoney(contract.value)),"Do not call original sum current debt");
+  check(card.textContent.includes("Просроченный платёж"),"Past outstanding plan warning");
+  check(card.textContent.includes(formatMoney(plan.value)),"Unmatched remainder displayed");
+  renderCardPreview(card,{kind:"mortgage",configured:true,preview:{...basePreview,initial:contract}});
+  check(card.textContent.includes("не текущий остаток"),"Initial contract value distinguished");
+  renderCardPreview(card,{kind:"income",preview:{...basePreview,monthly_actuals:[{currency:"RUB",income:"1234.56",expense:"100",net:"1134.56"},{currency:"USD",income:"20.01",expense:"0",net:"20.01"}]}});
+  check(card.querySelectorAll(".object-card-fact").length===2,"Currency totals not merged");
+  check(card.textContent.includes("Доходы за месяц · факт"),"Actual-only monthly data");
+  renderCardPreview(card,{kind:"portfolio",configured:true,preview:{...basePreview,portfolio_linked:true}},
+    [{value:money("12.34"),valued_on:"2026-11-30",partial:true}]);
+  check(card.textContent.includes("неполная оценка"),"Partial marks flagged");
+  check(card.textContent.includes("без вычета маржи"),"Not mistaken for net portfolio value");
+  renderCardPreview(card,{kind:"loan",archived:true,preview:basePreview});
+  check(card.hidden&&!card.children.length,"Archived card has no active preview");
+  const deposit={kind:"deposit",settings:{type:"deposit",terms:{principal:money("10000"),annual_percent:"36.5",
+    start:"2026-11-26",maturity:"2026-12-06",payment:"monthly_payout",day_count:"actual_365_fixed"}}};
+  editor.open=true;renderFields(fields,deposit);
+  check(!fields.querySelector("details").open,"Deposit accrual rules collapsed");
+  check(JSON.stringify(read(deposit))===JSON.stringify(deposit.settings),"Deposit conditions preserved");
+  renderResult(overview,{type:"deposit",as_of:"2026-12-01",current:{locked_value:money("10050"),interest_earned:money("50")},
+    value:{interest_earned:money("100"),payouts:[["2026-12-06",money("100")],["2026-12-06",money("10000")]]},
+    next_payout:["2026-12-06",money("10100")]},deposit);
+  check(overview.textContent.includes("Обзор вклада"),"Deposit overview");
+  check(overview.textContent.includes("не подтверждает фактический остаток"),"Forecast caveat");
+  check(overview.textContent.includes(formatMoney(money("10100"))),"Same-day payout total");
+  check([...overview.querySelectorAll("details")].every(d=>!d.open),"Deposit schedule collapsed");
   document.body.dataset.result="passed";
 } catch(error) {
   document.body.dataset.result="failed";
@@ -146,7 +185,7 @@ try {
 }
 </script></body></html>`;
 
-const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js"]);
+const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js"]);
 const server = createServer(async (request, response) => {
   try {
     if (request.url === "/") {

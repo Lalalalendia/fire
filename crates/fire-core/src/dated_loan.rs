@@ -2,16 +2,24 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::loan::annuity;
-use crate::money::{check_amount, check_horizon, check_rate, round_money};
+use crate::dated_loan_state::{ScheduleState, Snapshot};
+use crate::loan_balance::{LoanPayoffPayment, MAX_LOAN_PAYMENTS, check_payment};
+use crate::loan_calendar::PaymentDates;
+use crate::loan_rates::LoanRateHistory;
+use crate::money::check_horizon;
 use crate::{
-    CalculationError, InterestDayCount, LoanKind, LoanPayment, LoanPaymentCalendar, Money,
+    CalculationError, InterestDayCount, LoanKind, LoanPayment, LoanPaymentCalendar, LoanRateChange,
+    Money, PrepaymentMode,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DatedLoanTerms {
     pub principal: Money,
     pub annual_percent: Decimal,
+    #[serde(default)]
+    pub rate_changes: Vec<LoanRateChange>,
+    #[serde(default)]
+    pub prepayments: Vec<ScheduledLoanPrepayment>,
     pub issued_on: NaiveDate,
     pub first_payment: NaiveDate,
     /// Explicit monthly day after the first scheduled payment.
@@ -32,27 +40,46 @@ pub struct DatedLoanPayment {
     pub scheduled_on: NaiveDate,
     pub accrual_start: NaiveDate,
     pub accrual_through: NaiveDate,
+    pub annual_percent_at_cutoff: Decimal,
     pub opening_principal: Money,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ScheduledLoanPrepayment {
+    pub date: NaiveDate,
+    pub amount: Money,
+    pub mode: PrepaymentMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatedLoanPrepayment {
+    pub mode: PrepaymentMode,
+    pub accrual_start: NaiveDate,
+    pub annual_percent_at_cutoff: Decimal,
+    pub opening_principal: Money,
+    #[serde(flatten)]
+    pub allocation: LoanPayoffPayment,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DatedLoanSchedule {
     pub calculation_version: &'static str,
     pub payments: Vec<DatedLoanPayment>,
+    #[serde(default)]
+    pub prepayments: Vec<DatedLoanPrepayment>,
     pub total_interest: Money,
     pub as_of: NaiveDate,
     pub outstanding_principal: Money,
     pub accrued_interest: Money,
 }
 
-/// Projects a fixed-rate schedule with interest on the selected accrual dates.
-/// The equal payment is determined by discounting each scheduled period.
-/// Period interest is posted to cents and the final installment clears the debt.
+/// Projects the dated schedule and applies extra contributions after any
+/// regular payment on the same day. Interest is booked at each settlement.
 pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, CalculationError> {
     let currency = terms.principal.currency;
     let money = |amount| Money::new(amount, currency);
     let principal = terms.principal.checked(currency, "сумма кредита")?;
-    check_rate(terms.annual_percent, 200, "ставка кредита")?;
+    let rates = LoanRateHistory::new(terms.annual_percent, terms.rate_changes, terms.issued_on)?;
     let as_of = terms.as_of.unwrap_or(terms.issued_on);
     check_horizon(terms.issued_on, as_of)?;
 
@@ -62,94 +89,74 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
         terms.payment_day,
         terms.months,
     )?;
-    let periods = std::iter::once(terms.issued_on)
-        .chain(dates.iter().map(|date| date.accrual_through))
-        .zip(dates.iter().copied());
-    let scheduled = match terms.kind {
-        LoanKind::Annuity => annuity(
-            principal,
-            periods.clone().map(|(from, dates)| {
-                terms
-                    .day_count
-                    .period_rate(terms.annual_percent, from, dates.accrual_through)
-            }),
-        ),
-        LoanKind::EqualPrincipal => round_money(principal / Decimal::from(terms.months)),
-    };
-
-    let mut remaining = principal;
-    let mut total_interest = Decimal::ZERO;
-    let mut outstanding = principal;
-    let mut paid_interest = Decimal::ZERO;
-    let mut booked_interest = Decimal::ZERO;
-    let mut accrual_balance = principal;
-    let mut last_accrual_date = terms.issued_on;
+    let mut events = terms.prepayments;
+    validate_prepayments(&mut events, terms.issued_on, &dates, terms.principal)?;
+    let mut events = events.into_iter().peekable();
+    let mut state = ScheduleState::new(
+        terms.principal,
+        terms.kind,
+        terms.day_count,
+        rates,
+        terms.issued_on,
+        &dates,
+    );
+    let mut snapshot = Snapshot::new(principal, terms.issued_on, as_of);
     let mut payments = Vec::new();
-    for (index, (from, dates_for_row)) in periods.enumerate() {
-        if remaining.is_zero() {
-            break;
+    let mut prepayments = Vec::new();
+    for (index, date) in dates.iter().enumerate() {
+        while let Some(event) = events.next_if(|event| event.date < date.accrual_through) {
+            prepayments.push(state.prepay(event, index, &dates, &mut snapshot)?);
         }
-        let interest = terms.day_count.interest(
-            remaining,
-            terms.annual_percent,
-            from,
-            dates_for_row.accrual_through,
-        );
-        let principal_due = if index + 1 == dates.len() {
-            remaining
-        } else {
-            match terms.kind {
-                LoanKind::Annuity if scheduled < interest => {
-                    return Err(CalculationError::InvalidTerms(
-                        "аннуитетный платёж меньше процентов за период",
-                    ));
-                }
-                LoanKind::Annuity => (scheduled - interest).min(remaining),
-                LoanKind::EqualPrincipal => scheduled.min(remaining),
-            }
-        };
-        let opening_principal = money(remaining);
-        remaining -= principal_due;
-        total_interest += interest;
-        let payment = principal_due + interest;
-        check_amount(payment, "платёж по кредиту")?;
-        payments.push(DatedLoanPayment {
-            scheduled_on: dates_for_row.scheduled,
-            accrual_start: from,
-            accrual_through: dates_for_row.accrual_through,
-            opening_principal,
-            payment: LoanPayment {
-                date: dates_for_row.debit,
-                payment: money(payment),
-                principal: money(principal_due),
-                interest: money(interest),
-                remaining: money(remaining),
-            },
-        });
-        if dates_for_row.debit <= as_of {
-            outstanding = remaining;
-            paid_interest += interest;
-        }
-        if dates_for_row.accrual_through <= as_of {
-            last_accrual_date = dates_for_row.accrual_through;
-            accrual_balance = remaining;
-            booked_interest += interest;
+        if index < state.maturity
+            && let Some(payment) =
+                state.regular_payment(&dates[index..state.maturity], &mut snapshot)?
+        {
+            payments.push(payment);
         }
     }
-    let since_last_accrual = terms.day_count.interest(
-        accrual_balance,
-        terms.annual_percent,
-        last_accrual_date,
-        as_of,
-    );
+    for event in events {
+        prepayments.push(state.prepay(event, dates.len(), &dates, &mut snapshot)?);
+    }
     Ok(DatedLoanSchedule {
-        calculation_version: "dated-loan-v2",
+        calculation_version: "dated-loan-v4",
         payments,
-        total_interest: money(total_interest),
+        prepayments,
+        total_interest: money(state.total_interest),
         as_of,
-        outstanding_principal: money(outstanding),
-        accrued_interest: money(
-            (booked_interest + since_last_accrual - paid_interest).max(Decimal::ZERO),
-        ),
+        outstanding_principal: money(snapshot.principal),
+        accrued_interest: state.snapshot_interest(&snapshot),
     })
+}
+
+fn validate_prepayments(
+    events: &mut [ScheduledLoanPrepayment],
+    issued_on: NaiveDate,
+    dates: &[PaymentDates],
+    principal: Money,
+) -> Result<(), CalculationError> {
+    if events.len() > MAX_LOAN_PAYMENTS {
+        return Err(CalculationError::TooManyEvents);
+    }
+    let last = dates.last().unwrap();
+    let maturity = last.debit.max(last.accrual_through);
+    // Keep the user's ordering for events on the same day.
+    events.sort_by_key(|event| event.date);
+    for event in events {
+        if !(issued_on..=maturity).contains(&event.date) {
+            return Err(CalculationError::InvalidDate("дата досрочного взноса"));
+        }
+        // An overlapping settlement needs a rule for applying its principal
+        // while the regular payment's accrual and cash balances differ.
+        if dates.iter().any(|date| {
+            let first = date.debit.min(date.accrual_through);
+            let last = date.debit.max(date.accrual_through);
+            (first..last).contains(&event.date)
+        }) {
+            return Err(CalculationError::InvalidDate(
+                "досрочный взнос между окончанием начисления и списанием планового платежа",
+            ));
+        }
+        check_payment(event.amount, principal.currency)?;
+    }
+    Ok(())
 }

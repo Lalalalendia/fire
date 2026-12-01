@@ -318,7 +318,6 @@ if (new URLSearchParams(location.search).get("tool")==="portfolio") kind.value="
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
-  document.querySelector("#cabinet-nav").hidden=!(response.ok||response.status===401);
   signedIn=response.ok;
   showSave();
 }).catch(()=>{});

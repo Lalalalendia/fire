@@ -23,6 +23,11 @@ for (const path of ["/", "/tools"]) {
     const html = await response.text();
     assert.match(html, /FIRE/);
     assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
+    const header = html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header, path);
+    assert.ok(!header.includes("/cabinet"), "Guest mode must not advertise unavailable routes");
+    assert.deepEqual([...header.matchAll(/<a href="([^"]+)"/g)].map(m=>m[1]), ["/", "/tools"]);
+    assert.equal((header.match(/aria-current="page"/g)||[]).length, 1);
 }
 for (const path of ["/styles.css", "/app.js", "/tools.js", "/loan-tools.js"]) {
     assert.ok((await (await request(path, 200)).text()).length > 100, path);
@@ -109,4 +114,54 @@ assert.deepEqual(shifted.payments.map(row=>[row.scheduled_on,row.date,row.accrua
 ]);
 assert.equal(Number(shifted.outstanding_principal.amount),36500);
 assert.equal(Number(shifted.accrued_interest.amount),30);
+const variable = await schedule({
+    ...scheduleInput, rate_changes:[{effective_on:"2024-02-10",annual_percent:"18"},
+        {effective_on:"2024-02-29",annual_percent:"6"}],
+}, 200);
+assert.deepEqual(variable.payments[0], scheduled.payments[0]);
+assert.equal(variable.payments[1].interest.amount, "1127.55");
+assert.equal(variable.payments[1].payment.amount, "30695.92");
+assert.equal(variable.accrued_interest.amount, "534.10");
+const prepaymentInput = {
+    principal:money(36500), annual_percent:"10", issued_on:"2024-01-30", first_payment:"2024-02-29",
+    months:4, kind:"equal_principal", day_count:"actual_365_fixed", as_of:"2024-02-09",
+};
+for (const [mode, length, principal] of [["reduce_term",3,"9125"],["reduce_payment",4,"6625"]]) {
+    const recalculated = await schedule({
+        ...prepaymentInput, prepayments:[{date:"2024-02-09",amount:money(10100),mode}],
+    }, 200);
+    assert.equal(recalculated.payments.length, length);
+    assert.equal(Number(recalculated.payments[0].principal.amount), Number(principal));
+    assert.equal(recalculated.payments[0].interest.amount, "145.21");
+    assert.equal(Number(recalculated.prepayments[0].paid_principal.amount), 10000);
+    assert.equal(Number(recalculated.prepayments[0].paid_interest.amount), 100);
+    assert.equal(Number(recalculated.outstanding_principal.amount), 26500);
+    assert.equal(Number(recalculated.accrued_interest.amount), 0);
+}
+assert.ok((await schedule({
+    ...prepaymentInput, prepayments:[{date:"2024-01-01", amount:money(100), mode:"reduce_term"}],
+}, 422)).error);
+const sameDay = await schedule({
+    ...prepaymentInput, as_of:"2024-02-29", prepayments:[
+        {date:"2024-02-29", amount:money(30000), mode:"reduce_term"},
+        {date:"2024-02-29", amount:money(500), mode:"reduce_payment"},
+    ],
+}, 200);
+assert.equal(sameDay.payments.length, 1);
+assert.equal(Number(sameDay.payments[0].interest.amount), 300);
+assert.equal(Number(sameDay.prepayments[0].paid_principal.amount), 27375);
+assert.equal(Number(sameDay.prepayments[0].paid_interest.amount), 0);
+assert.equal(Number(sameDay.prepayments[0].excess.amount), 2625);
+assert.equal(Number(sameDay.prepayments[1].excess.amount), 500);
+assert.equal(Number(sameDay.outstanding_principal.amount), 0);
+const overlap = await schedule({
+    ...prepaymentInput, first_payment:"2024-03-31",
+    calendar:{convention:"following",accrual_cutoff:"scheduled_date"},
+    prepayments:[{date:"2024-03-31", amount:money(100), mode:"reduce_term"}],
+}, 422);
+assert.match(overlap.error, /между окончанием начисления и списанием/);
+const payoffWithRates = await settle({
+    ...payoff, rate_changes:[{effective_on:"2024-02-29",annual_percent:"0"}],
+}, 200);
+assert.equal(payoffWithRates.total.amount, "99261.47");
 console.log("FIRE preview: pages, assets, health, loan strategies, schedule and payoff, leap-year deposit and invalid inputs passed.");

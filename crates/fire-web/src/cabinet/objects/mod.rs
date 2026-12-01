@@ -9,7 +9,6 @@ mod schedules;
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, header};
-use axum::response::Html;
 use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -34,8 +33,6 @@ const KINDS: &[&str] = &[
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
-        .route("/cabinet", get(page))
-        .route("/cabinet/objects/{id}", get(page))
         .route(
             "/objects.js",
             get(|| async {
@@ -54,14 +51,7 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
-        .route(
-            "/api/v1/cabinet/people",
-            get(people::list).post(people::create),
-        )
-        .route(
-            "/api/v1/cabinet/people/{id}",
-            axum::routing::post(people::change),
-        )
+        .merge(ownership::routes())
         .route(
             "/object-movements.js",
             get(|| async {
@@ -115,14 +105,6 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))
-        .route(
-            "/api/v1/cabinet/objects/{id}/ownership",
-            axum::routing::post(ownership::change),
-        )
-}
-
-async fn page() -> Html<&'static str> {
-    Html(include_str!("../../../static/objects.html"))
 }
 
 #[derive(Deserialize)]

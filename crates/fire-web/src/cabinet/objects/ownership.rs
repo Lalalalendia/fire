@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
+use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -10,6 +12,16 @@ use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth};
 use super::people;
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route(
+            "/api/v1/cabinet/people",
+            get(people::list).post(people::create),
+        )
+        .route("/api/v1/cabinet/people/{id}", post(people::change))
+        .route("/api/v1/cabinet/objects/{id}/ownership", post(change))
+}
 
 #[derive(Clone, Deserialize)]
 struct Share {

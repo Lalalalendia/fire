@@ -348,7 +348,6 @@ function applySavedInputs(input) {
 }
 
 fetch("/api/v1/cabinet/accounts", {method:"HEAD"}).then(response => {
-  document.querySelector("#cabinet-nav").hidden = !(response.ok || response.status === 401);
   document.querySelector("#save-comparison").hidden = !response.ok;
 }).catch(() => {});
 

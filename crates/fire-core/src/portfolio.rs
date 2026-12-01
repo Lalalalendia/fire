@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::money::round_money;
 use crate::{CalculationError, Currency, Money};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TradeKind {
     Buy,
@@ -16,7 +16,7 @@ pub enum TradeKind {
     Expense,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trade {
     pub date: NaiveDate,
     pub account: String,
@@ -25,6 +25,36 @@ pub struct Trade {
     pub quantity: Decimal,
     pub price: Money,
     pub fee: Money,
+}
+
+impl Trade {
+    /// Signed movement on the brokerage cash account, with the fee included.
+    pub fn cash_change(&self) -> Result<Money, CalculationError> {
+        name(&self.account)?;
+        name(&self.instrument)?;
+        let currency = self.price.currency;
+        let price = self.price.checked(currency, "цена или денежный поток")?;
+        let fee = self.fee.checked(currency, "комиссия")?;
+        let quantity = self.quantity;
+        if quantity.is_sign_negative()
+            || quantity > Decimal::from(1_000_000u32)
+            || quantity.normalize().scale() > 6
+        {
+            return Err(CalculationError::InvalidTerms("количество бумаг"));
+        }
+        let change = match self.kind {
+            TradeKind::Buy if quantity > Decimal::ZERO => -round_money(quantity * price) - fee,
+            TradeKind::Sell if quantity > Decimal::ZERO => round_money(quantity * price) - fee,
+            TradeKind::Income if quantity.is_zero() => price - fee,
+            TradeKind::Expense if quantity.is_zero() => -price - fee,
+            _ => {
+                return Err(CalculationError::InvalidTerms(
+                    "операция портфеля или доступная позиция",
+                ));
+            }
+        };
+        Ok(Money::new(change, currency))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -81,27 +111,18 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
     trades.sort_by_key(|trade| trade.date);
     let mut positions = BTreeMap::<_, Position>::new();
     for trade in trades {
-        name(&trade.account)?;
-        name(&trade.instrument)?;
-        let c = trade.price.currency;
-        let price = trade.price.checked(c, "цена или денежный поток")?;
-        let fee = trade.fee.checked(c, "комиссия")?;
+        let cash = trade.cash_change()?;
+        let c = cash.currency;
         let quantity = trade.quantity;
-        if quantity.is_sign_negative()
-            || quantity > Decimal::from(1_000_000u32)
-            || quantity.normalize().scale() > 6
-        {
-            return Err(CalculationError::InvalidTerms("количество бумаг"));
-        }
         let position = positions
             .entry((trade.account.as_str(), trade.instrument.as_str(), c))
             .or_default();
         match trade.kind {
-            TradeKind::Buy if quantity > Decimal::ZERO => {
+            TradeKind::Buy => {
                 position.quantity += quantity;
-                position.basis += round_money(quantity * price) + fee;
+                position.basis -= cash.amount;
             }
-            TradeKind::Sell if quantity > Decimal::ZERO && quantity <= position.quantity => {
+            TradeKind::Sell if quantity <= position.quantity => {
                 let sold_basis = if quantity == position.quantity {
                     position.basis
                 } else {
@@ -109,10 +130,9 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
                 };
                 position.basis -= sold_basis;
                 position.quantity -= quantity;
-                position.realized += round_money(quantity * price) - fee - sold_basis;
+                position.realized += cash.amount - sold_basis;
             }
-            TradeKind::Income if quantity.is_zero() => position.realized += price - fee,
-            TradeKind::Expense if quantity.is_zero() => position.realized -= price + fee,
+            TradeKind::Income | TradeKind::Expense => position.realized += cash.amount,
             _ => {
                 return Err(CalculationError::InvalidTerms(
                     "операция портфеля или доступная позиция",

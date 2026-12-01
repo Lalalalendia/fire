@@ -1,5 +1,9 @@
+mod reconciliation;
+
+use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
+use axum::routing::get;
 use fire_core::{PortfolioInput, calculate_portfolio};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -7,6 +11,22 @@ use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth, label};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route("/api/v1/cabinet/portfolios", get(list).post(save))
+        .route("/api/v1/cabinet/portfolios/{id}", get(load))
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger",
+            get(reconciliation::list),
+        )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/ledger/{index}",
+            get(reconciliation::candidates)
+                .post(reconciliation::link)
+                .delete(reconciliation::unlink),
+        )
+}
 
 #[derive(Deserialize)]
 pub(super) struct SavePortfolio {
@@ -53,6 +73,7 @@ pub(super) async fn save(
             "Нельзя удалить или переименовать счёт, связанный с маржинальным долгом.".into(),
         ));
     }
+    reconciliation::protect_trades(&mut tx, owner, id, &input).await?;
     let row: Option<i64> = match request.revision {
         None => sqlx::query_scalar(
             "INSERT INTO private_portfolios (profile_id,id,label,input,result)

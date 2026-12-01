@@ -402,7 +402,8 @@ pub(super) async fn remove(
             "SELECT o.id FROM ledger_operations o JOIN financial_object_actuals m
              ON m.profile_id=o.profile_id AND m.operation_id=o.id
              WHERE o.profile_id=$1 AND o.id=$2 AND m.object_id=$3 FOR UPDATE OF o",
-            "SELECT EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND operation_id=$2)",
+            "SELECT EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND operation_id=$2)
+                 OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=$2)",
             "DELETE FROM ledger_operations WHERE profile_id=$1 AND id=$2",
         ),
         "planned" => (
@@ -428,7 +429,7 @@ pub(super) async fn remove(
         .await?;
     if used {
         return Err(ApiError::Bad(
-            "Движение связано с исполнением плана. Сохраните связанную историю.".into(),
+            "Движение связано с планом или сделкой портфеля. Сохраните связанную историю.".into(),
         ));
     }
     sqlx::query(delete)

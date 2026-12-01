@@ -61,6 +61,7 @@ jobs:
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
+          node tests/portfolio_reconciliation.mjs
 
   container:
     runs-on: ubuntu-latest

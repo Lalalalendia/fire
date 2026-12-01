@@ -55,6 +55,31 @@ fn monthly_annuity_matches_reference_and_closes() {
 }
 
 #[test]
+fn loan_interest_rounds_exact_half_cents_up() {
+    for (annual_percent, principal_step, first_midpoint) in [(4, 300, 150), (17, 1200, 600)] {
+        for cents in 0..64 {
+            for offset in -1..=1 {
+                let principal_cents = principal_step * cents + first_midpoint + offset;
+                let terms = LoanTerms {
+                    principal: Money::new(Decimal::new(principal_cents, 2), Currency::Rub),
+                    annual_percent: Decimal::from(annual_percent),
+                    months: 1,
+                    ..loan()
+                };
+                let rows = loan_schedule(terms, None).unwrap();
+                // Exact integer rate in cents with a half-denominator rounding offset.
+                let expected_cents = (principal_cents * annual_percent + 600) / 1200;
+                assert_eq!(
+                    rows[0].interest.amount,
+                    Decimal::new(expected_cents, 2),
+                    "{principal_cents} cents at {annual_percent}% APR",
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn prepayment_preserves_comparison_budget_and_changes_planned_payment_or_duration() {
     let baseline = loan_schedule(loan(), None).unwrap();
     let term = loan_schedule(
@@ -398,6 +423,25 @@ fn accrual_uses_unrounded_monthly_interest_before_applying_money_rounding() {
 
     assert_eq!(baseline.loan_schedule[0].interest, rub("10.01"));
     assert_eq!(baseline.accrued_loan_interest, Some(rub("5.00")));
+}
+
+#[test]
+fn accrued_loan_interest_rounds_exact_half_cents_up() {
+    let mut input = short_horizon_comparison();
+    input.start = date("2026-03-01");
+    input.horizon = date("2026-03-16");
+    input.allocation = rub("0");
+    input.loan = LoanTerms {
+        principal: rub("1503.00"),
+        annual_percent: d("4"),
+        first_payment: date("2026-03-31"),
+        months: 1,
+        ..loan()
+    };
+
+    let baseline = &compare(&input).unwrap().variants[0];
+    assert_eq!(baseline.loan_schedule[0].interest, rub("5.01"));
+    assert_eq!(baseline.accrued_loan_interest, Some(rub("2.51")));
 }
 
 #[test]

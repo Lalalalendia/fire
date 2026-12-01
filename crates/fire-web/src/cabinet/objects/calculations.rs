@@ -223,6 +223,7 @@ fn loan_history(
         .filter_map(|(event, status)| (*status == ExtraStatus::Recorded).then_some(*event))
         .collect();
     let recorded = schedule(recorded_terms)?;
+    let initial = (terms.issued_on, terms.principal);
     let mut baseline_terms = terms;
     baseline_terms.prepayments.clear();
     let baseline = schedule(baseline_terms)?;
@@ -246,6 +247,30 @@ fn loan_history(
         "recorded_interest_savings":money(baseline.total_interest.amount-recorded.total_interest.amount),
         "forecast_interest_savings":money(baseline.total_interest.amount-forecast.total_interest.amount),
         "forecast_future_interest":money(future_interest),
-        "forecast_payoff_on":payoff_on
+        "forecast_payoff_on":payoff_on,
+        "baseline_balances":balance_curve(initial, &baseline),
+        "forecast_balances":balance_curve(initial, forecast)
     }))
+}
+
+fn balance_curve(
+    initial: (NaiveDate, Money),
+    schedule: &DatedLoanSchedule,
+) -> Vec<(NaiveDate, Money)> {
+    let mut curve = vec![initial];
+    curve.extend(
+        schedule
+            .payments
+            .iter()
+            .map(|row| (row.payment.date, row.payment.remaining)),
+    );
+    curve.extend(
+        schedule
+            .prepayments
+            .iter()
+            .map(|row| (row.allocation.date, row.allocation.remaining_principal)),
+    );
+    // Stable ordering retains regular settlement before extras on the same day.
+    curve.sort_by_key(|(date, _)| *date);
+    curve
 }

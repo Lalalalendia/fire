@@ -25,7 +25,7 @@ const html = `<!doctype html><html lang="ru"><meta charset="utf-8">
 import { renderFields, readSettings, renderResult } from "/object-settings.js";
 import { showAssetValuation } from "/object-assets.js";
 const check=(condition,message)=>{if(!condition)throw Error(message);};
-const form=document.querySelector("form"), fields=document.querySelector("#object-fields");
+const form=document.querySelector("#object-form"), fields=document.querySelector("#object-fields");
 const editor=document.querySelector("#loan-editor");
 const money=amount=>({amount,currency:"RUB"});
 const read=object=>readSettings(object,Object.fromEntries(new FormData(form)));

@@ -1,0 +1,210 @@
+import {renderFields, readSettings, renderResult} from "/object-settings.js";
+
+const $=id=>document.getElementById(id);
+const root="/api/v1/cabinet";
+const access=$("object-access"), workspace=$("object-workspace"), status=$("objects-status");
+const createDialog=$("object-create"), createForm=$("create-object-form");
+const objectForm=$("object-form"), ownershipForm=$("ownership-form");
+const path=location.pathname.match(/^\/cabinet\/objects\/([^/]+)$/);
+const types={cash:"Деньги и счета",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
+  credit_card:"Кредитная карта",installment:"Рассрочка",portfolio:"Инвестиционный портфель",
+  margin:"Маржинальное кредитование",property:"Недвижимость / аренда",income:"Доход",expense:"Расход",other:"Другой объект"};
+const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
+const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+let people=[], current=null, nextCursor=null, pendingId=null;
+let loadSequence=0;
+for(const [kind,title] of Object.entries(types)) createForm.elements.kind.append(new Option(title,kind));
+
+async function api(path, body) {
+  const options=body===undefined?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
+  const response=await fetch(root+path,options);
+  if(response.status===204)return;
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) {
+    const error=new Error(data.error??"Не удалось выполнить операцию.");
+    error.unauthorized=response.status===401;
+    throw error;
+  }
+  return data;
+}
+function report(message="",error=false) {
+  status.textContent=message;
+  status.toggleAttribute("data-error",error);
+}
+function hideCode() {
+  $("object-recovery-code").value="";
+  $("object-recovery-result").hidden=true;
+}
+function showCode(code) {
+  $("object-recovery-code").value=code;
+  $("object-recovery-result").hidden=false;
+}
+function hidePrivate() {
+  loadSequence++;
+  people=[];current=null;nextCursor=null;pendingId=null;
+  workspace.hidden=true;
+  $("object-list").replaceChildren();
+  $("people-list").replaceChildren();
+  $("object-fields").replaceChildren();
+  $("object-result").replaceChildren();
+  $("ownership-history").replaceChildren();
+  $("share-fields").replaceChildren();
+  objectForm.reset();
+  ownershipForm.reset();
+  if(createDialog.open)createDialog.close();
+  hideCode();
+}
+function handle(form,action,errorTarget=null) {
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const button=form.querySelector('button[type="submit"]');
+    button.disabled=true;report();
+    if(errorTarget)errorTarget.textContent="";
+    try{await action(Object.fromEntries(new FormData(form)));}
+    catch(error){if(errorTarget)errorTarget.textContent=error.message;else report(error.message,true);}
+    finally{button.disabled=false;}
+  });
+}
+function renderPeople() {
+  $("people-list").replaceChildren(...people.map(person=>{
+    const row=el("div");row.className="panel-heading";
+    row.append(el("span",person.label+(person.archived?" · Архив":"")));
+    if(!person.is_self) {
+      const button=el("button",person.archived?"Восстановить":"Архивировать");
+      button.type="button";button.className="secondary";
+      button.addEventListener("click",async()=>{
+        button.disabled=true;
+        try{await api("/people/"+person.id,{label:person.label,archived:!person.archived});await refresh();}
+        catch(e){report(e.message,true);}finally{button.disabled=false;}
+      });
+      row.append(button);
+    }
+    return row;
+  }));
+}
+function appendObjects(objects) {
+  for(const object of objects) {
+    const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
+    link.append(el("strong",object.label),el("span",types[object.kind]),
+      el("small",object.archived?"В архиве":object.configured?"Настроен":"Не настроен"));
+    $("object-list").append(link);
+  }
+  $("empty-objects").hidden=$("object-list").children.length>0;
+}
+async function loadList(after=null) {
+  const page=await api("/objects"+(after?"?after="+encodeURIComponent(after):""));
+  if(!after)$("object-list").replaceChildren();
+  appendObjects(page.objects);nextCursor=page.next_cursor;
+  $("more-objects").hidden=!nextCursor;
+}
+function showOwnership(object) {
+  const history=object.ownership??[], latest=history[0];
+  const panel=$("ownership-panel");
+  panel.hidden=people.length<=1;
+  if(panel.hidden||!latest)return;
+  const active=people.filter(p=>!p.archived);
+  const names=new Map(people.map(p=>[p.id,p.label]));
+  const shares=new Map(latest.shares.map(s=>[s.person_id,s.share_bps]));
+  for(const name of ["contract_person_id","flow_person_id"]) {
+    const select=ownershipForm.elements[name];
+    select.replaceChildren(...active.map(p=>new Option(p.label,p.id)));
+    select.value=latest[name];
+  }
+  ownershipForm.elements.effective_on.value=latest.effective_on>today()?latest.effective_on:today();
+  $("share-fields").replaceChildren(...active.map(p=>{
+    const label=el("label",p.label+" · доля, %"), input=el("input");
+    input.name="share_"+p.id;input.inputMode="decimal";input.value=String((shares.get(p.id)??0)/100);
+    label.append(input);return label;
+  }));
+  $("ownership-history").replaceChildren(el("h3","История принадлежности"),...history.map(h=>
+    el("p",h.effective_on+" · "+h.shares.map(s=>(names.get(s.person_id)??"Архив")+" "+s.share_bps/100+"%").join(", ")
+      +" · оформлен: "+(names.get(h.contract_person_id)??"—")+" · денежный поток: "+(names.get(h.flow_person_id)??"—"))));
+  ownershipForm.querySelector('button[type="submit"]').disabled=object.archived;
+}
+async function loadDetail() {
+  current=await api("/objects/"+encodeURIComponent(path[1]));
+  $("page-title").textContent=current.label;
+  $("object-type").textContent=types[current.kind];
+  objectForm.elements.label.value=current.label;
+  $("object-state").textContent=current.archived?"В архиве":current.settings?"Настроен":"Черновик";
+  $("save-object").disabled=current.archived;
+  $("archive-object").textContent=current.archived?"Восстановить":"Архивировать";
+  renderFields($("object-fields"),current);
+  renderResult($("object-result"),current.result);
+  showOwnership(current);
+}
+async function refresh() {
+  const seq=++loadSequence;
+  try {
+    const result=await api("/people");
+    if(seq!==loadSequence)return;
+    people=result;
+    $("object-overview").hidden=Boolean(path);
+    $("object-detail").hidden=!path;
+    if(path)await loadDetail();else{renderPeople();await loadList();}
+    if(seq!==loadSequence)return;
+    access.hidden=true;workspace.hidden=false;
+  } catch(error) {
+    if(!error.unauthorized)throw error;
+    hidePrivate();access.hidden=false;
+  }
+}
+access.elements.mode.addEventListener("change",()=>{
+  const mode=access.elements.mode.value;
+  $("object-recovery-input").hidden=mode!=="recover";
+  access.elements.recovery_code.required=mode==="recover";
+  access.elements.password.autocomplete=mode==="login"?"current-password":"new-password";
+});
+handle(access,async({mode,...fields})=>{
+  const result=await api("/"+mode,fields);
+  access.reset();access.elements.mode.dispatchEvent(new Event("change"));
+  await refresh();
+  if(result.recovery_code)showCode(result.recovery_code);
+});
+$("object-hide-code").addEventListener("click",hideCode);
+$("object-logout").addEventListener("click",async()=>{
+  try{await api("/logout",{});hidePrivate();access.hidden=false;report();}
+  catch(e){report(e.message,true);}
+});
+$("new-object").addEventListener("click",()=>{
+  createForm.reset();pendingId=null;$("create-status").textContent="";createDialog.showModal();
+});
+$("cancel-create").addEventListener("click",()=>createDialog.close());
+handle(createForm,async fields=>{
+  pendingId??=crypto.randomUUID();
+  await api("/objects",{id:pendingId,...fields});
+  pendingId=null;createDialog.close();await loadList();report("Объект создан.");
+},$("create-status"));
+$("more-objects").addEventListener("click",async()=>{
+  const button=$("more-objects");button.disabled=true;
+  try{if(nextCursor)await loadList(nextCursor);}catch(e){report(e.message,true);}finally{button.disabled=false;}
+});
+handle($("add-person"),async fields=>{
+  await api("/people",fields);$("add-person").reset();await refresh();report("Человек добавлен.");
+});
+handle(objectForm,async fields=>{
+  await api("/objects/"+current.id,{revision:current.revision,label:fields.label,
+    archived:false,settings:readSettings(current,fields)});
+  await loadDetail();report("Объект сохранён.");
+});
+$("archive-object").addEventListener("click",async()=>{
+  const button=$("archive-object");button.disabled=true;
+  try{
+    await api("/objects/"+current.id,{revision:current.revision,label:current.label,
+      archived:!current.archived,settings:current.settings});
+    await loadDetail();report("Состояние объекта изменено.");
+  }catch(e){report(e.message,true);}finally{button.disabled=false;}
+});
+function bps(raw) {
+  const match=String(raw).trim().replace(",",".").match(/^(\d{1,3})(?:\.(\d{1,2}))?$/);
+  if(!match)throw new Error("Укажите долю с точностью до 0,01%.");
+  return Number(match[1])*100+Number((match[2]??"").padEnd(2,"0"));
+}
+handle(ownershipForm,async fields=>{
+  const shares=people.filter(p=>!p.archived).map(p=>({person_id:p.id,share_bps:bps(fields["share_"+p.id])})).filter(s=>s.share_bps>0);
+  if(shares.reduce((sum,s)=>sum+s.share_bps,0)!==10000)throw new Error("Сумма долей должна быть 100%.");
+  await api("/objects/"+current.id+"/ownership",{revision:current.revision,effective_on:fields.effective_on,
+    contract_person_id:fields.contract_person_id,flow_person_id:fields.flow_person_id,shares});
+  await loadDetail();report("Принадлежность сохранена.");
+});
+refresh().catch(e=>report(e.message,true));

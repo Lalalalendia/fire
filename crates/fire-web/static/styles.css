@@ -150,3 +150,13 @@ textarea {
 #allocation-status { font-size: 13px; color: var(--muted); }
 #reminders { padding: 0 16px; margin: 5px 0; list-style: none; }
 #reminders li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+.object-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap: 12px; }
+.object-card { display: grid; gap: 6px; min-height: 100px; text-decoration: none; overflow-wrap: anywhere; }
+.object-card:hover { border-color: var(--accent); }
+.object-card small, .object-card span { color: var(--muted); font-size: 13px; }
+#object-create { width: min(440px,calc(100% - 32px)); max-height: 90vh; overflow: auto; }
+#object-create::backdrop { background: rgba(15,35,30,.4); }
+#objects-status { margin-bottom: 12px; }
+#objects-status[data-error], #create-status { color: #90361f; }
+#object-fields p { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }

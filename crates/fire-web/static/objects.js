@@ -149,10 +149,15 @@ window.addEventListener("hashchange",()=>{
 });
 function portfolioRows(object) {
   if(!portfolioReport||portfolioReport.person_id||portfolioReport.date!==object.preview?.as_of)return null;
-  return portfolioReport.details.filter(row=>row.kind==="portfolio"&&row.id===object.id);
+  return portfolioReport.byId.get(object.id)??[];
 }
 function showPortfolioCards(data) {
-  portfolioReport=data;
+  const byId=new Map();
+  for(const row of data.details.filter(row=>row.kind==="portfolio")){
+    if(!byId.has(row.id))byId.set(row.id,[]);
+    byId.get(row.id).push(row);
+  }
+  portfolioReport={date:data.date,person_id:data.person_id,byId};
   for(const [object,preview] of linkedCards.values())renderCardPreview(preview,object,portfolioRows(object));
 }
 function appendObjects(objects) {

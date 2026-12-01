@@ -1,0 +1,185 @@
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::money::check_horizon;
+use crate::{
+    CalculationError, CashEvent, DepositTerms, Flow, Forecast, InterestPayment, LoanPayment,
+    LoanTerms, Money, Prepayment, PrepaymentMode, forecast, loan_schedule, value_deposit,
+};
+
+pub const CALCULATION_VERSION: &str = "2026-12-01.1";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ComparisonInput {
+    pub start: NaiveDate,
+    pub horizon: NaiveDate,
+    pub opening: Money,
+    pub reserve: Money,
+    pub allocation: Money,
+    pub loan: LoanTerms,
+    pub deposit_annual_percent: Decimal,
+    pub deposit_maturity: NaiveDate,
+    #[serde(default)]
+    pub deposit_payment: InterestPayment,
+    #[serde(default)]
+    pub cash_events: Vec<CashEvent>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Strategy {
+    Baseline,
+    ReduceTerm,
+    ReducePayment,
+    Deposit,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Variant {
+    pub strategy: Strategy,
+    pub loan_schedule: Vec<LoanPayment>,
+    pub outstanding_debt: Money,
+    pub loan_interest: Money,
+    pub deposit_interest: Money,
+    pub locked_assets: Money,
+    pub net_worth: Money,
+    pub conditional: bool,
+    pub forecast: Forecast,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Comparison {
+    pub calculation_version: String,
+    pub variants: Vec<Variant>,
+}
+
+pub fn compare(input: &ComparisonInput) -> Result<Comparison, CalculationError> {
+    let currency = input.opening.currency;
+    let opening = input.opening.checked(currency, "начальный остаток")?;
+    input.reserve.checked(currency, "резерв")?;
+    let principal = input.loan.principal.checked(currency, "остаток кредита")?;
+    let allocation = input.allocation.checked(currency, "сумма для сравнения")?;
+    if allocation > opening || allocation > principal {
+        return Err(CalculationError::InvalidAmount("сумма для сравнения"));
+    }
+    check_horizon(input.start, input.horizon)?;
+    if !(1..=31).contains(&(input.loan.first_payment - input.start).num_days()) {
+        return Err(CalculationError::InvalidDate("первый месячный платёж"));
+    }
+    if input.cash_events.len() > 512 {
+        return Err(CalculationError::TooManyEvents);
+    }
+    for event in &input.cash_events {
+        event.amount.checked(currency, "сумма события")?;
+        if !(input.start..=input.horizon).contains(&event.date) {
+            return Err(CalculationError::InvalidDate("дата события"));
+        }
+    }
+
+    let variants = [
+        Strategy::Baseline,
+        Strategy::ReduceTerm,
+        Strategy::ReducePayment,
+        Strategy::Deposit,
+    ]
+    .into_iter()
+    .map(|strategy| variant(input, strategy))
+    .collect::<Result<_, _>>()?;
+
+    Ok(Comparison {
+        calculation_version: CALCULATION_VERSION.into(),
+        variants,
+    })
+}
+
+fn variant(input: &ComparisonInput, strategy: Strategy) -> Result<Variant, CalculationError> {
+    let currency = input.opening.currency;
+    let prepayment = match strategy {
+        Strategy::ReduceTerm => Some(PrepaymentMode::ReduceTerm),
+        Strategy::ReducePayment => Some(PrepaymentMode::ReducePayment),
+        _ => None,
+    };
+    let loan_schedule = loan_schedule(
+        input.loan,
+        prepayment.map(|mode| Prepayment {
+            amount: input.allocation,
+            mode,
+        }),
+    )?;
+    let mut debt = input.loan.principal.amount;
+    let mut loan_interest = Decimal::ZERO;
+    let mut deposit_interest = Decimal::ZERO;
+    let mut locked_assets = Decimal::ZERO;
+    let mut events = input.cash_events.clone();
+    if prepayment.is_some() {
+        debt -= input.allocation.amount;
+        events.push(CashEvent {
+            date: input.start,
+            direction: Flow::Out,
+            amount: input.allocation,
+            label: "Досрочное погашение".into(),
+        });
+    }
+
+    events.push(CashEvent {
+        date: input.start,
+        direction: Flow::In,
+        amount: Money::new(Decimal::ZERO, currency),
+        label: "Дата начала расчёта".into(),
+    });
+    for payment in loan_schedule
+        .iter()
+        .take_while(|row| row.date <= input.horizon)
+    {
+        debt = payment.remaining.amount;
+        loan_interest += payment.interest.amount;
+        events.push(CashEvent {
+            date: payment.date,
+            direction: Flow::Out,
+            amount: payment.payment,
+            label: "Платёж по кредиту".into(),
+        });
+    }
+
+    if strategy == Strategy::Deposit {
+        let value = value_deposit(
+            DepositTerms {
+                principal: input.allocation,
+                annual_percent: input.deposit_annual_percent,
+                start: input.start,
+                maturity: input.deposit_maturity,
+                payment: input.deposit_payment,
+            },
+            input.horizon,
+        )?;
+        locked_assets = value.locked_value.amount;
+        deposit_interest = value.interest_earned.amount;
+        events.push(CashEvent {
+            date: input.start,
+            direction: Flow::Out,
+            amount: input.allocation,
+            label: "Открытие вклада".into(),
+        });
+        events.extend(value.payouts.into_iter().map(|(date, amount)| CashEvent {
+            date,
+            direction: Flow::In,
+            amount,
+            label: "Выплата по вкладу".into(),
+        }));
+    }
+
+    let forecast = forecast(&[input.opening], &[input.reserve], &events)?;
+    let free_cash = forecast.closing[&currency].amount;
+    Ok(Variant {
+        strategy,
+        loan_schedule,
+        outstanding_debt: Money::new(debt, currency),
+        loan_interest: Money::new(loan_interest, currency),
+        deposit_interest: Money::new(deposit_interest, currency),
+        locked_assets: Money::new(locked_assets, currency),
+        net_worth: Money::new(free_cash + locked_assets - debt, currency),
+        conditional: !forecast.first_shortfall.is_empty(),
+        forecast,
+    })
+}

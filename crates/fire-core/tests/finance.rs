@@ -1,0 +1,255 @@
+use chrono::NaiveDate;
+use fire_core::{
+    CalculationError, CashEvent, ComparisonInput, Currency, DepositTerms, Flow, InterestPayment,
+    LoanKind, LoanTerms, Money, Prepayment, PrepaymentMode, Strategy, compare, forecast,
+    loan_schedule, value_deposit,
+};
+use rust_decimal::Decimal;
+
+fn d(value: &str) -> Decimal {
+    value.parse().unwrap()
+}
+
+fn date(value: &str) -> NaiveDate {
+    value.parse().unwrap()
+}
+
+fn rub(value: &str) -> Money {
+    Money::new(d(value), Currency::Rub)
+}
+
+fn loan() -> LoanTerms {
+    LoanTerms {
+        principal: rub("120000"),
+        annual_percent: d("12"),
+        first_payment: date("2026-01-31"),
+        months: 12,
+        kind: LoanKind::Annuity,
+    }
+}
+
+fn deposit(payment: InterestPayment) -> DepositTerms {
+    DepositTerms {
+        principal: rub("73000"),
+        annual_percent: d("10"),
+        start: date("2026-01-31"),
+        maturity: date("2026-03-31"),
+        payment,
+    }
+}
+
+#[test]
+fn monthly_annuity_matches_reference_and_closes() {
+    let rows = loan_schedule(loan(), None).unwrap();
+    // Independently calculated with 120000 * 0.01 / (1 - 1.01^-12).
+    assert_eq!(rows[0].payment, rub("10661.85"));
+    assert_eq!(rows[0].interest, rub("1200.00"));
+    assert_eq!(rows[0].principal, rub("9461.85"));
+    assert_eq!(rows[1].date, date("2026-02-28"));
+    assert_eq!(rows[2].date, date("2026-03-31"));
+    assert_eq!(rows.last().unwrap().remaining, rub("0"));
+    assert_eq!(
+        rows.iter().map(|row| row.principal.amount).sum::<Decimal>(),
+        d("120000")
+    );
+}
+
+#[test]
+fn prepayment_preserves_comparison_budget_and_changes_planned_payment_or_duration() {
+    let baseline = loan_schedule(loan(), None).unwrap();
+    let term = loan_schedule(
+        loan(),
+        Some(Prepayment {
+            amount: rub("30000"),
+            mode: PrepaymentMode::ReduceTerm,
+        }),
+    )
+    .unwrap();
+    let payment = loan_schedule(
+        loan(),
+        Some(Prepayment {
+            amount: rub("30000"),
+            mode: PrepaymentMode::ReducePayment,
+        }),
+    )
+    .unwrap();
+    assert_eq!(term[0].payment, baseline[0].payment);
+    assert!(term.len() < baseline.len());
+    assert_eq!(payment.len(), baseline.len());
+    assert_eq!(payment[0].payment, rub("7996.39"));
+    assert_eq!(
+        term.iter().map(|row| row.principal.amount).sum::<Decimal>(),
+        d("90000")
+    );
+    assert_eq!(
+        payment
+            .iter()
+            .map(|row| row.principal.amount)
+            .sum::<Decimal>(),
+        d("90000")
+    );
+}
+
+#[test]
+fn zero_interest_and_differentiated_schedules_close_to_the_cent() {
+    let terms = LoanTerms {
+        principal: rub("100.01"),
+        annual_percent: d("0"),
+        months: 3,
+        kind: LoanKind::EqualPrincipal,
+        ..loan()
+    };
+    let schedule = loan_schedule(terms, None).unwrap();
+    assert_eq!(
+        schedule
+            .iter()
+            .map(|row| row.payment.amount)
+            .collect::<Vec<_>>(),
+        vec![d("33.34"), d("33.34"), d("33.33")]
+    );
+}
+
+#[test]
+fn deposit_distinguishes_accrual_payout_and_capitalization() {
+    let midpoint = date("2026-02-28");
+    let end = date("2026-03-31");
+    let simple = value_deposit(deposit(InterestPayment::AtMaturity), midpoint).unwrap();
+    assert_eq!(simple.interest_earned, rub("560"));
+    assert_eq!(simple.locked_value, rub("73560"));
+    assert!(simple.payouts.is_empty());
+    let paid = value_deposit(deposit(InterestPayment::MonthlyPayout), end).unwrap();
+    assert_eq!(paid.interest_earned, rub("1180"));
+    assert_eq!(
+        paid.payouts,
+        vec![
+            (midpoint, rub("560")),
+            (end, rub("620")),
+            (end, rub("73000"))
+        ]
+    );
+    let capitalized = value_deposit(deposit(InterestPayment::MonthlyCapitalization), end).unwrap();
+    assert_eq!(capitalized.payouts, vec![(end, rub("74184.76"))]);
+}
+
+#[test]
+fn deposit_uses_actual_days_in_leap_year_under_fixed_365_convention() {
+    let terms = DepositTerms {
+        start: date("2028-02-28"),
+        maturity: date("2028-03-01"),
+        ..deposit(InterestPayment::AtMaturity)
+    };
+    assert_eq!(
+        value_deposit(terms, terms.maturity)
+            .unwrap()
+            .interest_earned,
+        rub("40")
+    );
+}
+
+#[test]
+fn spending_cannot_use_another_currency_or_an_undated_intraday_receipt() {
+    let day = date("2026-12-11");
+    let usd = |amount| Money::new(d(amount), Currency::Usd);
+    let events = [
+        CashEvent {
+            date: day,
+            direction: Flow::In,
+            amount: usd("80"),
+            label: "Поступление".into(),
+        },
+        CashEvent {
+            date: day,
+            direction: Flow::Out,
+            amount: usd("70"),
+            label: "Оплата".into(),
+        },
+    ];
+    let result = forecast(&[rub("100000"), usd("30")], &[], &events).unwrap();
+    assert_eq!(result.first_shortfall[&Currency::Usd], day);
+    assert_eq!(result.minimum[&Currency::Usd], usd("-40"));
+    assert_eq!(result.closing[&Currency::Usd], usd("40"));
+    assert_eq!(result.closing[&Currency::Rub], rub("100000"));
+}
+
+#[test]
+fn deposit_keeps_capital_but_exposes_cash_gap() {
+    let input = ComparisonInput {
+        start: date("2026-12-01"),
+        horizon: date("2026-12-31"),
+        opening: rub("100000"),
+        reserve: rub("0"),
+        allocation: rub("70000"),
+        loan: LoanTerms {
+            first_payment: date("2026-12-31"),
+            ..loan()
+        },
+        deposit_annual_percent: d("0"),
+        deposit_maturity: date("2026-12-31"),
+        deposit_payment: InterestPayment::AtMaturity,
+        cash_events: vec![CashEvent {
+            date: date("2026-12-11"),
+            direction: Flow::Out,
+            amount: rub("60000"),
+            label: "Обязательный платёж".into(),
+        }],
+    };
+
+    let result = compare(&input).unwrap();
+    assert_eq!(result.variants.len(), 4);
+    let baseline = &result.variants[0];
+    let deposited = result
+        .variants
+        .iter()
+        .find(|row| row.strategy == Strategy::Deposit)
+        .unwrap();
+    let day = &deposited.forecast.days[1];
+    assert_eq!(day.lowest, rub("-30000"));
+    assert_eq!(
+        deposited.forecast.first_shortfall[&Currency::Rub],
+        date("2026-12-11")
+    );
+    assert!(deposited.conditional);
+    assert!(!baseline.conditional);
+    assert_eq!(baseline.net_worth, deposited.net_worth);
+    assert_eq!(
+        serde_json::to_value(&result).unwrap()["variants"][0]["net_worth"]["amount"].as_str(),
+        Some("-81200.00")
+    );
+}
+
+#[test]
+fn rejects_fractional_minor_units_and_incompatible_currency() {
+    assert_eq!(
+        loan_schedule(
+            LoanTerms {
+                principal: rub("1.234"),
+                ..loan()
+            },
+            None
+        ),
+        Err(CalculationError::InvalidAmount("остаток кредита"))
+    );
+    let usd = Money::new(d("50"), Currency::Usd);
+    assert_eq!(
+        loan_schedule(
+            loan(),
+            Some(Prepayment {
+                amount: usd,
+                mode: PrepaymentMode::ReduceTerm
+            })
+        ),
+        Err(CalculationError::CurrencyMismatch)
+    );
+}
+
+#[test]
+fn large_deposit_input_returns_a_validation_error() {
+    let terms = DepositTerms {
+        principal: rub("1000000000000"),
+        annual_percent: d("100"),
+        start: date("2026-01-01"),
+        maturity: date("2075-01-01"),
+        payment: InterestPayment::MonthlyCapitalization,
+    };
+    assert!(value_deposit(terms, terms.maturity).is_err());
+}

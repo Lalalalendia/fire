@@ -43,7 +43,10 @@ fn share_rounding_is_exact_and_stable_for_signed_amounts() {
         let amount = Decimal::new(cents, 2);
         for shares in [[3333, 3333, 3334], [1, 2999, 7000], [1000, 2000, 7000]] {
             let parts = allocate_money(Money::new(amount, Currency::Usd), &shares).unwrap();
-            assert_eq!(parts.iter().map(|part| part.amount).sum::<Decimal>(), amount);
+            assert_eq!(
+                parts.iter().map(|part| part.amount).sum::<Decimal>(),
+                amount
+            );
             assert!(parts.iter().all(|part| part.currency == Currency::Usd));
         }
     }
@@ -51,7 +54,13 @@ fn share_rounding_is_exact_and_stable_for_signed_amounts() {
 
 #[test]
 fn invalid_shares_and_money_are_rejected() {
-    for shares in [vec![], vec![9999], vec![10001], vec![0, 10000], vec![5000, 6000]] {
+    for shares in [
+        vec![],
+        vec![9999],
+        vec![10001],
+        vec![0, 10000],
+        vec![5000, 6000],
+    ] {
         assert!(allocate_money(money("10"), &shares).is_err());
     }
     assert!(allocate_money(money("1.001"), &[10000]).is_err());

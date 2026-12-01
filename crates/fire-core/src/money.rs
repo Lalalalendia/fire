@@ -87,7 +87,6 @@ pub(crate) fn check_horizon(start: NaiveDate, end: NaiveDate) -> Result<(), Calc
     Ok(())
 }
 
-
 /// Distribute signed money by positive shares in basis points (10_000 = 100%).
 /// The largest-remainder rule assigns leftover minor units by descending
 /// remainder, then by input order. Callers must provide a stable owner order.

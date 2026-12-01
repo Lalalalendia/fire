@@ -45,3 +45,14 @@ jobs:
           trap 'kill "$fire_pid"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/health
           node tests/cabinet.mjs
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fire:ci .
+      - name: Check container startup
+        run: |
+          docker run --rm -d --name fire-ci -p 127.0.0.1:8080:8080 fire:ci
+          trap 'docker stop fire-ci' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ready

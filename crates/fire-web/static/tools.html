@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Расчёт кредитной цепочки, облигаций, стоимости маржи и оценки портфеля по вашим данным.">
+  <title>Финансовые расчёты — FIRE</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/tools.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
+    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a aria-current="page" href="/tools">Расчёты</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
+  </div></header>
+  <main class="page">
+    <div class="title"><h1>Финансовые расчёты</h1></div>
+    <div class="workspace">
+      <form method="post" class="panel parameters" id="tool-form">
+        <h2>Параметры</h2>
+        <fieldset class="stack">
+          <label>Расчёт<select name="selected_tool">
+            <option value="credit-chain">Рассрочка и кредитная карта</option>
+            <option value="bond">Облигация</option>
+            <option value="portfolio">Портфель</option>
+            <option value="margin">Маржинальное кредитование</option>
+            <option value="ladder">Лестница вкладов и облигаций</option>
+          </select></label>
+          <div id="tool-fields" class="stack"></div>
+          <button type="submit" class="primary">Рассчитать</button>
+        </fieldset>
+      </form>
+      <section aria-labelledby="tool-heading">
+        <h2 id="tool-heading">Результаты</h2>
+        <p id="tool-status" role="status" aria-live="polite"></p>
+        <div id="tool-output"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

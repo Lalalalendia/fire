@@ -6,9 +6,10 @@ const cards = document.querySelector("#strategy-cards");
 const chart = document.querySelector("#chart");
 const textDate = new Intl.DateTimeFormat("ru", {dateStyle: "medium", timeZone: "UTC"});
 const axisDate = new Intl.DateTimeFormat("ru", {day: "numeric", month: "short", timeZone: "UTC"});
-const names = {baseline: "По графику", reduce_term: "Сократить срок", reduce_payment: "Снизить платёж", deposit: "Открыть вклад"};
+const names = {baseline: "По графику", reduce_term: "Сократить срок", reduce_payment: "Снизить платёж", deposit: "Открыть вклад", bond: "Купить облигации"};
 
 let current;
+let pickedBond;
 let selected = "baseline";
 let requestRevision = 0;
 
@@ -30,7 +31,14 @@ function eventEditor(values = {}) {
   events.append(node);
 }
 
+function showBond(bond) {
+  pickedBond=bond;
+  document.querySelector("#bond-comparison").hidden=!bond;
+}
+document.querySelector("#remove-bond").addEventListener("click",()=>{showBond(undefined);markChanged();});
+
 function sample() {
+  showBond(undefined);
   const values = {
     opening: "100000", currency: "RUB", allocation: "70000", reserve: "20000",
     start: "2026-12-01", horizon: "2027-03-31", principal: "360000", loanRate: "15",
@@ -63,6 +71,7 @@ function readInput() {
       principal: money(fields.get("principal")), annual_percent: decimal(fields.get("loanRate")),
       first_payment: fields.get("firstPayment"), months: Number(fields.get("months")), kind: fields.get("loanKind"),
     },
+    bond: pickedBond,
     deposit_annual_percent: decimal(fields.get("depositRate")),
     deposit_maturity: fields.get("depositMaturity"), deposit_payment: fields.get("depositPayment"),
     cash_events: Array.from(events.children, node => {
@@ -106,6 +115,9 @@ form.addEventListener("submit", async event => {
 
 function showComparison(input, data) {
   current = {input, data};
+  if (!data.variants.some(item=>item.strategy===selected)) selected="baseline";
+  document.querySelector("#allocation-status").textContent="";
+  document.querySelector("#allocation-rows").replaceChildren();
   status.textContent = "";
   resultBody.hidden = false;
   document.querySelector("#result-period").textContent = textDate.format(date(input.start)) + " — " + textDate.format(date(input.horizon));
@@ -272,10 +284,45 @@ if (saved) {
   });
 } else {
   sample();
-  form.requestSubmit();
+  const params=new URLSearchParams(location.search);
+  if (params.has("bond")) {
+    try {
+      const value=sessionStorage.getItem("fire-bond");
+      sessionStorage.removeItem("fire-bond");
+      if (!value) throw new Error("Missing bond");
+      const {input,cost}=JSON.parse(value);
+      showBond(input);
+      form.elements.currency.value=cost.currency;
+      form.elements.allocation.value=cost.amount;
+      form.elements.start.value=input.settlement;
+      const last=input.flows.map(flow=>flow.date).sort().at(-1);
+      if (last>form.elements.horizon.value) form.elements.horizon.value=last;
+      status.textContent="Облигации добавлены. Проверьте остаток, даты кредита и горизонт.";
+    } catch { status.textContent="Не удалось загрузить облигацию."; }
+  } else if (params.has("flows")) {
+    try {
+      const value = sessionStorage.getItem("fire-cash-events");
+      sessionStorage.removeItem("fire-cash-events");
+      const flows = value ? JSON.parse(value) : [];
+      if (flows.length > 512) throw new Error("Too many cash events");
+      if (flows.length) {
+        events.replaceChildren();
+        form.elements.currency.value = flows[0].amount.currency;
+        for (const event of flows) {
+          eventEditor({date:event.date, direction:event.direction, label:event.label, amount:event.amount.amount});
+        }
+        status.textContent = "Денежные потоки добавлены. Проверьте свои остатки, даты и горизонт расчёта.";
+      }
+    } catch {
+      status.textContent = "Не удалось загрузить денежные потоки.";
+    }
+  } else {
+    form.requestSubmit();
+  }
 }
 
 function applySavedInputs(input) {
+  showBond(input.bond);
   const values = {
     opening:input.opening.amount, currency:input.opening.currency, allocation:input.allocation.amount,
     reserve:input.reserve.amount, start:input.start, horizon:input.horizon,
@@ -312,4 +359,32 @@ document.querySelector("#save-form").addEventListener("submit", async event => {
   } catch (error) {
     saveStatus.textContent = error.message;
   } finally { button.disabled = false; }
+});
+
+
+document.querySelector("#allocation-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  if (!current) return;
+  const snapshot=current;
+  const form=event.target;
+  const info=document.querySelector("#allocation-status");
+  const button=form.querySelector("button");
+  const amounts=form.elements.amounts.value.split(";").map(value=>value.trim().replace(/\s/g,"").replace(",",".")).filter(Boolean);
+  const allocations=amounts.map(amount=>({amount,currency:snapshot.input.opening.currency}));
+  info.textContent="Считаем варианты по последнему расчёту…";
+  button.disabled=true;
+  try {
+    const response=await fetch("/api/v1/tools/allocations",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({comparison:snapshot.input,allocations})});
+    const candidates=await response.json();
+    if (snapshot!==current) return;
+    if (!response.ok) throw new Error(candidates.error??"Не удалось рассчитать суммы.");
+    document.querySelector("#allocation-rows").replaceChildren(...candidates.map(candidate=>tableRow([
+      names[candidate.strategy],moneyText(candidate.allocation),moneyText(candidate.net_worth),
+      candidate.first_shortfall??"—",candidate.first_below_reserve??"—",
+    ],0)));
+    info.textContent="Выше варианты без дефицита, затем варианты с сохранением резерва.";
+  } catch(error) {
+    if (snapshot===current) info.textContent=error.message;
+  } finally {button.disabled=false;}
 });

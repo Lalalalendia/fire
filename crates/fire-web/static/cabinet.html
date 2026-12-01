@@ -11,7 +11,7 @@
 <body>
   <header class="topbar"><div class="topbar-inner">
     <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a aria-current="page" href="/cabinet">Кабинет</a></nav>
+    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a href="/tools">Расчёты</a> <a aria-current="page" href="/cabinet">Кабинет</a></nav>
   </div></header>
   <main class="page">
     <div class="title"><h1>Личный кабинет</h1></div>
@@ -86,6 +86,7 @@
           </section>
           <section class="panel table-panel">
             <h2>Календарь денег</h2>
+            <p id="agenda-status" class="parameters" role="status"></p>
             <form method="post" id="calendar-form" class="parameters grid">
               <label>Дата остатка<input name="as_of" type="date" required></label>
               <label>Горизонт<input name="through" type="date" required></label>
@@ -126,6 +127,30 @@
               </form>
             </details>
           </section>
+          <section class="panel table-panel">
+            <h2>Цели по доходу</h2>
+            <form method="post" id="goal-form" class="parameters grid">
+              <label>Цель<input name="label" maxlength="120" required></label>
+              <label>Сумма<input name="target" inputmode="decimal" required></label>
+              <label>Начало<input name="starts_on" type="date" required></label>
+              <label>Конец<input name="ends_on" type="date" required></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <button type="submit" class="secondary">Добавить цель</button>
+            </form>
+            <div class="scroll"><table><thead><tr><th>Название</th><th>Период</th><th>Получено</th><th>Цель</th></tr></thead><tbody id="goal-rows"></tbody></table></div>
+          </section>
+          <details class="panel table-panel">
+            <summary>Импорт операций FIRE CSV</summary>
+            <form method="post" id="import-form" class="parameters grid">
+              <label>Источник<input name="source" placeholder="Например, выписка марта" maxlength="120" required></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label class="span">Вставьте CSV с колонками id;date;label;from;to;amount. В from и to укажите названия счетов.<textarea name="csv" required>id;date;label;from;to;amount</textarea></label>
+              <label class="span">Или откройте файл CSV<input type="file" id="import-file" accept=".csv,text/csv"></label>
+              <button type="submit" class="secondary span">Предпросмотр</button>
+            </form>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Комментарий</th><th>Со счёта</th><th>На счёт</th><th>Сумма</th></tr></thead><tbody id="import-rows"></tbody></table></div>
+            <button type="button" class="secondary import-apply" id="apply-import" hidden>Подтвердить импорт</button>
+          </details>
           <section class="panel table-panel">
             <h2>Сохранённые расчёты</h2>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Версия расчёта</th><th>Результат</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>

@@ -103,6 +103,18 @@ if (process.env.FIRE_TEST_CBR_DATE) {
     console.log("Historical CBR XML fetched and cross-valuation verified.");
 }
 
+await add("income","Доход от работы");
+await call("/goals", 200, {cookie:c, body:{label:"Заработок",currency:"RUB",starts_on:date,ends_on:date,target:"1000"}});
+const bankImport={source:"test account export", currency:"RUB",
+    csv:"id;date;label;from;to;amount\nrow1;"+date+";Работа;Доход от работы;Денежный счёт;130,50"};
+const preview=await call("/import",200,{cookie:c,body:{...bankImport,commit:false}});
+assert.equal(preview.result.count,1);
+assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),0);
+await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
+await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
+await call("/import",409,{cookie:c,body:{...bankImport,csv:bankImport.csv.replace("130,50","131,50"),commit:true}});
+assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),130.50);
+assert.deepEqual((await call("/goals",200,{cookie:other.cookie})).result,[]);
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);

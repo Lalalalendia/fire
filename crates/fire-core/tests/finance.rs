@@ -183,6 +183,7 @@ fn deposit_keeps_capital_but_exposes_cash_gap() {
             first_payment: date("2026-12-31"),
             ..loan()
         },
+        bond: None,
         deposit_annual_percent: d("0"),
         deposit_maturity: date("2026-12-31"),
         deposit_payment: InterestPayment::AtMaturity,
@@ -252,4 +253,48 @@ fn large_deposit_input_returns_a_validation_error() {
         payment: InterestPayment::MonthlyCapitalization,
     };
     assert!(value_deposit(terms, terms.maturity).is_err());
+}
+
+#[test]
+fn bond_comparison_uses_the_same_budget_and_only_changes_its_own_cash_flows() {
+    use fire_core::{BondFlow, BondInput};
+    let mut input = ComparisonInput {
+        start: date("2026-12-01"),
+        horizon: date("2027-12-01"),
+        opening: rub("10000"),
+        reserve: rub("0"),
+        allocation: rub("2000"),
+        loan: LoanTerms {
+            first_payment: date("2026-12-31"),
+            principal: rub("12000"),
+            ..loan()
+        },
+        deposit_annual_percent: d("0"),
+        deposit_maturity: date("2027-12-01"),
+        deposit_payment: InterestPayment::AtMaturity,
+        cash_events: vec![],
+        bond: Some(BondInput {
+            settlement: date("2026-12-01"),
+            nominal: rub("1000"),
+            quantity: 2,
+            clean_price_percent: d("98"),
+            commission: rub("10"),
+            accrued_coupon_per_unit: rub("15"),
+            flows: vec![BondFlow {
+                date: date("2027-12-01"),
+                coupon_per_unit: rub("75"),
+                redemption_per_unit: rub("1000"),
+            }],
+            projected_coupon: false,
+        }),
+    };
+    let result = compare(&input).unwrap();
+    assert_eq!(result.variants.len(), 5);
+    assert_eq!(result.variants[4].strategy, Strategy::Bond);
+    assert_eq!(
+        result.variants[4].net_worth.amount - result.variants[0].net_worth.amount,
+        d("150")
+    );
+    input.allocation = rub("1900");
+    assert!(compare(&input).is_err());
 }

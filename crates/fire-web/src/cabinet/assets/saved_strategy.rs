@@ -1,3 +1,4 @@
+mod accounts;
 mod storage;
 
 use axum::Router;
@@ -6,7 +7,7 @@ use axum::http::{HeaderMap, header};
 use axum::routing::get;
 use chrono::{Days, NaiveDate, Utc};
 use fire_core::{
-    CashEvent, Currency, DepositTerms, Flow, Money, SavedStrategyInput, compare_saved_alternatives,
+    DepositTerms, Money, SavedAccountScope, SavedStrategyInput, compare_saved_accounts,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,8 @@ struct Selection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     extra_deposits: Vec<Uuid>,
     account: Uuid,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_accounts: Vec<Uuid>,
     allocation: Decimal,
     reserve: Decimal,
     horizon: NaiveDate,
@@ -111,7 +114,9 @@ async fn compare(
     request.reserve = request.reserve.normalize();
     let loan_ids = selection_ids(request.loan, &request.extra_loans)?;
     let deposit_ids = selection_ids(request.deposit, &request.extra_deposits)?;
-    let grouped = loan_ids.len() > 1 || deposit_ids.len() > 1;
+    let account_ids = selection_ids(request.account, &request.extra_accounts)?;
+    let multi_account = account_ids.len() > 1;
+    let grouped = multi_account || loan_ids.len() > 1 || deposit_ids.len() > 1;
     let save = storage::requested(input.save_id, input.save_label.as_deref())?;
     let selection = json!(request);
     if let Some(save) = &save
@@ -146,14 +151,17 @@ async fn compare(
     if loans.len() != loan_ids.len() {
         return Err(ApiError::NotFound);
     }
-    if loans
+    let loan_accounts = loans
         .iter()
-        .any(|row| row.3.is_some_and(|account| account != request.account))
-    {
-        return Err(ApiError::Bad(
-            "Все выбранные кредиты должны использовать выбранный денежный счёт.".into(),
-        ));
-    }
+        .map(|row| {
+            account_ids
+                .iter()
+                .position(|&id| id == row.3.unwrap_or(request.account))
+                .ok_or_else(|| {
+                    ApiError::Bad("Добавьте денежный счёт, связанный с графиком кредита.".into())
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut loan_terms = loans
         .iter()
         .map(|row| scenario_loan(&row.2, today))
@@ -177,16 +185,6 @@ async fn compare(
             serde_json::from_value::<DepositTerms>(row.2.clone()).map_err(|_| ApiError::Internal)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let (code, balance): (String, Decimal) = sqlx::query_as(
-        "SELECT a.currency,coalesce(sum(e.amount) FILTER (WHERE op.happened_on<=$3),0)
-         FROM ledger_accounts a
-         JOIN financial_people p ON p.profile_id=a.profile_id AND p.id=coalesce(a.person_id,a.profile_id)
-         LEFT JOIN ledger_entries e ON e.profile_id=a.profile_id AND e.account_id=a.id
-         LEFT JOIN ledger_operations op ON op.profile_id=e.profile_id AND op.id=e.operation_id
-         WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND NOT p.archived
-         GROUP BY a.currency",
-    ).bind(owner).bind(request.account).bind(today).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
-    let currency: Currency = serde_json::from_value(json!(code)).map_err(|_| ApiError::Internal)?;
     let ambiguous: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM financial_object_plans m
@@ -198,52 +196,43 @@ async fn compare(
     if ambiguous {
         return Err(ApiError::Bad("В будущем графике кредита есть ручные или уже сопоставленные платежи. Сверьте график перед сравнением.".into()));
     }
-    let plans: Vec<(NaiveDate, String, Decimal, Decimal)> = sqlx::query_as(
-        "SELECT p.due_on,p.label,p.amount,
-            abs(p.amount)-coalesce(sum(x.amount) FILTER (WHERE op.happened_on<=$4),0)
-         FROM planned_movements p
-         LEFT JOIN plan_matches x ON x.profile_id=p.profile_id AND x.plan_id=p.id
-         LEFT JOIN ledger_operations op ON op.profile_id=x.profile_id AND op.id=x.operation_id
-         LEFT JOIN financial_object_plans m ON m.profile_id=p.profile_id AND m.plan_id=p.id
-         WHERE p.profile_id=$1 AND p.account_id=$2 AND p.due_on<=$3
-           AND (m.object_id IS NULL OR NOT (m.object_id=ANY($5)) OR p.due_on<=$4)
-         GROUP BY p.profile_id,p.id
-         HAVING abs(p.amount)>coalesce(sum(x.amount) FILTER (WHERE op.happened_on<=$4),0)
-         ORDER BY p.due_on,p.id LIMIT 4097",
+    let mut cash = accounts::load(
+        &mut tx,
+        owner,
+        &account_ids,
+        &loan_ids,
+        today,
+        first,
+        request.horizon,
     )
-    .bind(owner)
-    .bind(request.account)
-    .bind(request.horizon)
-    .bind(today)
-    .bind(&loan_ids)
-    .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
+    let currency = cash[0].opening.currency;
     let money = |amount| Money::new(amount, currency);
-    let other_plans = plans
-        .into_iter()
-        .map(|(date, label, amount, remaining)| CashEvent {
-            date: date.max(first),
-            amount: money(remaining),
-            label,
-            direction: if amount.is_sign_negative() {
-                Flow::Out
-            } else {
-                Flow::In
-            },
-        })
-        .collect();
+    let account_info = if multi_account {
+        Some(json!(cash.iter().map(|account| json!({"id":account.id,"label":account.label,"opening":account.opening})).collect::<Vec<_>>()))
+    } else {
+        None
+    };
+    let primary = cash.remove(0);
+    let scope = SavedAccountScope {
+        extra_accounts: cash
+            .into_iter()
+            .map(accounts::AccountData::into_input)
+            .collect(),
+        loan_accounts,
+    };
     let source = SavedStrategyInput {
         as_of: today,
         horizon: request.horizon,
-        opening: money(balance),
+        opening: primary.opening,
         reserve: money(request.reserve),
         allocation: money(request.allocation),
         loan: loan_terms.remove(0),
         deposit_template: deposit_terms.remove(0),
-        other_plans,
+        other_plans: primary.plans,
     };
-    let calculated = compare_saved_alternatives(&source, &loan_terms, &deposit_terms)
+    let calculated = compare_saved_accounts(&source, &loan_terms, &deposit_terms, &scope)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut result = json!(calculated);
     if grouped {
@@ -264,8 +253,18 @@ async fn compare(
             "loan_count": loans.len(), "deposit_template_count": deposits.len()
         });
     }
+    if let Some(info) = account_info {
+        result["accounts"] = info;
+        result["scope"]["account_count"] = json!(account_ids.len());
+        result["scope"]["loan_count"] = json!(loan_ids.len());
+        result["scope"]["deposit_template_count"] = json!(deposit_ids.len());
+    }
     if let Some(save) = save {
         let mut snapshot = json!(source);
+        if multi_account {
+            snapshot["account_scope"] = json!(scope);
+            snapshot["accounts"] = result["accounts"].clone();
+        }
         snapshot["object_revisions"] = json!({"loan": loans[0].4, "deposit": deposits[0].3});
         if grouped {
             snapshot["extra_loans"] = json!(loan_terms);

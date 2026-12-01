@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id);
 const form=$("object-strategy-form"), message=$("object-strategy-message");
 const result=$("object-strategy-result"), rows=$("object-strategy-rows");
 const history=$("object-strategy-history"), historyList=$("object-strategy-history-list");
+const accountDetails=$("object-strategy-account-details"), accountRows=$("object-strategy-account-rows");
 const labels={baseline:"По графику",reduce_term:"Сократить срок",reduce_payment:"Снизить платёж",deposit:"Открыть вклад"};
 let load=null, generation=0;
 
@@ -22,7 +23,11 @@ export function clearSavedStrategies() {
   historyList.replaceChildren();
   for(const name of ["loan","deposit","account"])form.elements[name].replaceChildren();
   $("object-strategy-alternatives").open=false;
-  for(const id of ["object-strategy-extra-loans","object-strategy-extra-deposits"])$(id).replaceChildren();
+  for(const id of ["object-strategy-extra-accounts","object-strategy-extra-loans","object-strategy-extra-deposits"])$(id).replaceChildren();
+  $("object-strategy-account-note").textContent="";
+  accountDetails.hidden=true;
+  accountDetails.open=false;
+  accountRows.replaceChildren();
   result.hidden=true;
   rows.replaceChildren();
   $("object-strategy-period").textContent="";
@@ -31,29 +36,50 @@ export function clearSavedStrategies() {
 export function showSavedStrategies() {
   if(load)load();
 }
+function variantName(variant) {
+  return labels[variant.strategy]+(variant.target?" · "+variant.target.label:"");
+}
+function tableRow(columns) {
+  const row=document.createElement("tr");
+  for(const value of columns){
+    const cell=document.createElement("td");
+    cell.textContent=value;
+    row.append(cell);
+  }
+  return row;
+}
+function firstAccountDate(variant,data,key) {
+  const currency=variant.cash.currency;
+  if(!variant.account_forecasts)return variant.forecast[key][currency]??"—";
+  const dates=variant.account_forecasts.map((forecast,index)=>({date:forecast[key][currency],label:data.accounts[index].label}))
+    .filter(row=>row.date).sort((a,b)=>a.date.localeCompare(b.date));
+  return dates.length?dates[0].date+" · "+dates[0].label:"—";
+}
 function render(data,savedLabel="") {
   const prefix=savedLabel?savedLabel+" · ":"";
-  $("object-strategy-period").textContent=prefix+"Остаток по журналу на "+data.as_of+" — "+formatMoney(data.opening)
-    +". Решение на "+data.decision_on+". Горизонт до "+data.horizon+"."
-    +(data.scope?" Кредиты: "+data.scope.loan_count+"; шаблоны вклада: "+data.scope.deposit_template_count+".":"");
-  rows.replaceChildren(...data.variants.map(variant=>{
+  $("object-strategy-period").textContent=prefix+(data.accounts?"Счёт для решения · "+data.accounts[0].label+": ":"Остаток по журналу: ")
+    +formatMoney(data.opening)+" на "+data.as_of+". Решение на "+data.decision_on+". Горизонт до "+data.horizon+"."
+    +(data.scope?" Кредиты: "+data.scope.loan_count+"; шаблоны вклада: "+data.scope.deposit_template_count+".":"")
+    +(data.accounts?" Счетов: "+data.accounts.length+". Переводы между ними не предполагаются.":"");
+  rows.replaceChildren(...data.variants.map(variant=>tableRow([
+    variantName(variant),formatMoney(variant.cash),formatMoney(variant.debt),
+    formatMoney(variant.locked_deposit),formatMoney(variant.net),
+    firstAccountDate(variant,data,"first_shortfall"),firstAccountDate(variant,data,"first_below_reserve")
+  ])));
+  accountDetails.hidden=!data.accounts;
+  accountDetails.open=false;
+  accountRows.replaceChildren(...(data.accounts?data.variants.flatMap(variant=>variant.account_forecasts.map((forecast,index)=>{
     const currency=variant.cash.currency;
-    const name=labels[variant.strategy]+(variant.target?" · "+variant.target.label:"");
-    const columns=[name,formatMoney(variant.cash),formatMoney(variant.debt),
-      formatMoney(variant.locked_deposit),formatMoney(variant.net),
-      variant.forecast.first_shortfall[currency]??"—",variant.forecast.first_below_reserve[currency]??"—"];
-    const row=document.createElement("tr");
-    for(const value of columns){
-      const cell=document.createElement("td");
-      cell.textContent=value;
-      row.append(cell);
-    }
-    return row;
-  }));
+    return tableRow([variantName(variant),data.accounts[index].label,formatMoney(data.accounts[index].opening),
+      formatMoney(forecast.closing[currency]),formatMoney(forecast.minimum[currency]),
+      forecast.first_shortfall[currency]??"—",forecast.first_below_reserve[currency]??"—"]);
+  })):[]));
   result.hidden=false;
   $("object-strategy-results-heading").focus();
-  const warning=data.variants.some(variant=>Object.keys(variant.forecast.first_shortfall).length);
-  displayMessage([data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":""].filter(Boolean).join(" "));
+  const warning=data.variants.some(variant=>(variant.account_forecasts??[variant.forecast])
+    .some(forecast=>Object.keys(forecast.first_shortfall).length));
+  displayMessage([data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":""
+  ].filter(Boolean).join(" "));
 }
 export function setupSavedStrategies(people,api) {
   const scope=++generation;
@@ -89,17 +115,25 @@ export function setupSavedStrategies(people,api) {
       fields.account.value=selection.account;
       fields.deposit.value=selection.deposit;
       fields.account.onchange?.();
-      const extras=[...(selection.extra_loans??[]),...(selection.extra_deposits??[])];
-      for(const field of form.querySelectorAll('input[name="extra_loans"],input[name="extra_deposits"]'))field.checked=extras.includes(field.value);
-      $("object-strategy-alternatives").open=extras.length>0;
+      const groups=["extra_accounts","extra_loans","extra_deposits"];
+      function restoreGroup(name) {
+        for(const field of form.querySelectorAll('input[name="'+name+'"]'))field.checked=(selection[name]??[]).includes(field.value);
+      }
+      restoreGroup("extra_accounts");
+      fields.account.onchange?.();
+      restoreGroup("extra_loans");restoreGroup("extra_deposits");
+      $("object-strategy-alternatives").open=groups.some(name=>selection[name]?.length);
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
       fields.save_label.value="";
       render(saved.result,saved.label);
-      const selected=new Set([...form.querySelectorAll('input[name="extra_loans"]:checked,input[name="extra_deposits"]:checked')].map(field=>field.value));
+      const incomplete=groups.some(name=>{
+        const selected=new Set([...form.querySelectorAll('input[name="'+name+'"]:checked')].map(field=>field.value));
+        return (selection[name]??[]).some(id=>!selected.has(id));
+      });
       if(fields.loan.value!==selection.loan||fields.account.value!==selection.account||
-          fields.deposit.value!==selection.deposit||extras.some(id=>!selected.has(id))){
+          fields.deposit.value!==selection.deposit||incomplete){
         // The historical result is still valid, but copying an incomplete
         // selection would silently change the scope of a fresh calculation.
         fields.loan.value="";
@@ -130,11 +164,8 @@ export function setupSavedStrategies(people,api) {
       }
       function extraChoices() {
         const loan=eligible.find(loan=>loan.id===fields.loan.value);
-        const account=fields.account.value;
-        for(const [id,name,title,items] of [
-          ["object-strategy-extra-loans","extra_loans","Другие кредиты",loan?eligible.filter(item=>item.id!==loan.id&&item.currency===loan.currency&&(!item.account||item.account===account)):[]],
-          ["object-strategy-extra-deposits","extra_deposits","Другие условия вклада",loan?deposits.filter(item=>item.id!==fields.deposit.value&&item.currency===loan.currency):[]]
-        ]){
+        const account=cash.find(account=>account.id===fields.account.value);
+        function group(id,name,title,items) {
           const container=$(id), selected=new Set([...container.querySelectorAll("input:checked")].map(input=>input.value));
           const heading=document.createElement("strong");heading.textContent=title+" (до 3)";
           container.replaceChildren(heading);
@@ -147,11 +178,24 @@ export function setupSavedStrategies(people,api) {
                 input.checked=false;
                 displayMessage("Выберите не более трёх дополнительных объектов каждого типа.",true);
               }
+              if(name==="extra_accounts")extraChoices();
             };
             label.append(input,document.createTextNode(item.label));container.append(label);
           }
           if(!items.length)container.append(document.createTextNode("Нет подходящих объектов."));
         }
+        group("object-strategy-extra-accounts","extra_accounts","Другие денежные счета",account?cash.filter(item=>
+          item.id!==account.id&&item.currency===account.currency&&item.person_id===account.person_id):[]);
+        const ids=new Set([account?.id,...[...$("object-strategy-extra-accounts").querySelectorAll("input:checked")].map(input=>input.value)]);
+        group("object-strategy-extra-loans","extra_loans","Другие кредиты",loan?eligible.filter(item=>
+          item.id!==loan.id&&item.currency===loan.currency&&(!item.account||ids.has(item.account))):[]);
+        group("object-strategy-extra-deposits","extra_deposits","Другие условия вклада",loan?deposits.filter(item=>
+          item.id!==fields.deposit.value&&item.currency===loan.currency):[]);
+        const missing=loan?.account&&!ids.has(loan.account);
+        const note=missing?"Добавьте счёт обычных платежей: "+(cash.find(item=>item.id===loan.account)?.label??"недоступен")+"."
+          :"Резерв и новая сумма относятся только к счёту для решения.";
+        $("object-strategy-account-note").textContent=loan?note:"";
+        fields.account.setCustomValidity(missing?note:"");
       }
       function choicesForLoan() {
         const loan=eligible.find(loan=>loan.id===fields.loan.value);
@@ -163,8 +207,10 @@ export function setupSavedStrategies(people,api) {
         }
         fields.deposit.replaceChildren(...deposits.filter(deposit=>deposit.currency===loan.currency)
           .map(deposit=>new Option(deposit.label,deposit.id)));
-        fields.account.replaceChildren(...cash.filter(account=>account.currency===loan.currency&&(!loan.account||account.id===loan.account))
+        const linked=cash.find(account=>account.id===loan.account);
+        fields.account.replaceChildren(...cash.filter(account=>account.currency===loan.currency&&(!linked||account.person_id===linked.person_id))
           .map(account=>new Option(account.label+" · "+names.get(account.person_id),account.id)));
+        if(linked)fields.account.value=linked.id;
         extraChoices();
       }
       fields.account.onchange=extraChoices;
@@ -195,7 +241,7 @@ export function setupSavedStrategies(people,api) {
     const active=()=>current()&&request===revision;
     const formData=new FormData(form);
     const fields=Object.fromEntries(formData);
-    for(const name of ["extra_loans","extra_deposits"]){
+    for(const name of ["extra_accounts","extra_loans","extra_deposits"]){
       const ids=formData.getAll(name);
       if(ids.length)fields[name]=ids;
       else delete fields[name];

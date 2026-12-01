@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Сравните график кредита, досрочное погашение и вклад. Проверьте свободные деньги и обязательства по датам.">
+  <title>Сравнение стратегий — FIRE</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
+      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a></nav>
+    </div>
+  </header>
+  <main id="comparison" class="page">
+    <div class="title">
+      <h1>Как распорядиться<br class="wide-only"> свободными деньгами?</h1>
+      <p>Сравните вклад и досрочное погашение. Проверьте, хватит ли денег к датам платежей.</p>
+    </div>
+    <div class="workspace">
+      <form id="strategy-form" method="post" class="panel parameters">
+        <div class="panel-heading"><h2>Параметры</h2><button id="sample" type="button" class="link">Заполнить пример</button></div>
+        <fieldset>
+          <legend>Деньги и горизонт</legend>
+          <div class="grid">
+            <label>Свободные деньги<input name="opening" inputmode="decimal" required></label>
+            <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
+            <label>Резерв<input name="reserve" inputmode="decimal" required></label>
+            <label>Начало расчёта<input name="start" type="date" required></label>
+            <label>Горизонт<input name="horizon" type="date" required></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Кредит</legend>
+          <div class="grid">
+            <label>Основной долг<input name="principal" inputmode="decimal" required></label>
+            <label>Ставка, % годовых<input name="loanRate" inputmode="decimal" required></label>
+            <label>Ближайший платёж<input name="firstPayment" type="date" required></label>
+            <label>Количество платежей<input name="months" type="number" min="1" max="600" required></label>
+            <label class="span">График<select name="loanKind"><option value="annuity">Аннуитетный</option><option value="equal_principal">Дифференцированный</option></select></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Вклад</legend>
+          <div class="grid">
+            <label>Ставка, % годовых<input name="depositRate" inputmode="decimal" required></label>
+            <label>Дата закрытия<input name="depositMaturity" type="date" required></label>
+            <label class="span">Выплата процентов<select name="depositPayment"><option value="at_maturity">В конце срока</option><option value="monthly_payout">На счёт каждый месяц</option><option value="monthly_capitalization">Капитализация каждый месяц</option></select></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Другие платежи и поступления</legend>
+          <div id="events"></div>
+          <button type="button" id="add-event" class="secondary">Добавить событие</button>
+        </fieldset>
+        <div class="submit"><button type="submit" class="primary">Сравнить варианты</button></div>
+      </form>
+      <section class="results" aria-labelledby="results-heading">
+        <div class="panel-heading"><h2 id="results-heading">Результаты</h2><span id="result-period"></span></div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div id="result-body" hidden>
+          <div id="strategy-cards" class="strategy-cards" aria-label="Выбор варианта"></div>
+          <section class="panel analysis" aria-labelledby="chart-heading">
+            <div class="panel-heading"><h3 id="chart-heading">Свободные деньги по датам</h3></div>
+            <canvas id="chart" role="img"></canvas>
+            <div class="chart-key"><span class="line-key">Свободные деньги</span><span class="reserve-key">Резерв</span></div>
+            <p id="conditional" class="conditional" hidden></p>
+            <div id="strategy-details" class="details"></div>
+          </section>
+          <details class="panel table-panel" open>
+            <summary>Платежи и поступления</summary>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Событие</th><th>Сумма</th><th>Остаток к концу дня</th></tr></thead><tbody id="flow-rows"></tbody></table></div>
+          </details>
+          <details class="panel table-panel">
+            <summary>График кредита</summary>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Платёж</th><th>Основной долг</th><th>Проценты</th><th>Остаток долга</th></tr></thead><tbody id="loan-rows"></tbody></table></div>
+          </details>
+          <details class="panel table-panel">
+            <summary>Условия расчёта</summary>
+            <div class="assumptions">
+              <p>Платежи по кредиту приходятся на день месяца первого платежа. Начисление за каждый месяц равно годовой ставке, делённой на 12. Досрочный платёж уменьшает основной долг в дату начала расчёта.</p>
+              <p>Проценты по вкладу начисляются за фактическое число дней с делением на 365. Тело вклада доступно в дату закрытия. Оценка капитала до закрытия включает заработанные проценты.</p>
+              <p>При совпадении дат списания идут раньше поступлений. Комиссии, налоги, штрафы и банковские правила можно учитывать отдельными событиями в пределах горизонта.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+  <template id="event-template">
+    <div class="event-editor">
+      <label class="span">Название<input data-field="label" maxlength="160" required></label>
+      <div class="grid">
+        <label>Дата<input data-field="date" type="date" required></label>
+        <label>Движение<select data-field="direction"><option value="out">Списание</option><option value="in">Поступление</option></select></label>
+      </div>
+      <div class="event-last">
+        <label>Сумма<input data-field="amount" inputmode="decimal" required></label>
+        <button type="button" data-remove aria-label="Удалить событие">Удалить</button>
+      </div>
+    </div>
+  </template>
+</body>
+</html>

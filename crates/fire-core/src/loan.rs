@@ -1,0 +1,122 @@
+use chrono::{Months, NaiveDate};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::money::{check_rate, round_money};
+use crate::{CalculationError, Money};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoanKind {
+    #[default]
+    Annuity,
+    EqualPrincipal,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrepaymentMode {
+    ReduceTerm,
+    ReducePayment,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct LoanTerms {
+    pub principal: Money,
+    pub annual_percent: Decimal,
+    pub first_payment: NaiveDate,
+    pub months: u32,
+    #[serde(default)]
+    pub kind: LoanKind,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Prepayment {
+    pub amount: Money,
+    pub mode: PrepaymentMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoanPayment {
+    pub date: NaiveDate,
+    pub payment: Money,
+    pub principal: Money,
+    pub interest: Money,
+    pub remaining: Money,
+}
+
+pub fn loan_schedule(
+    terms: LoanTerms,
+    prepayment: Option<Prepayment>,
+) -> Result<Vec<LoanPayment>, CalculationError> {
+    let currency = terms.principal.currency;
+    let principal = terms.principal.checked(currency, "остаток кредита")?;
+    check_rate(terms.annual_percent, 200, "ставка кредита")?;
+    if !(1..=600).contains(&terms.months) {
+        return Err(CalculationError::InvalidTerms("число платежей по кредиту"));
+    }
+
+    let prepaid = match prepayment {
+        Some(prepayment) => prepayment.amount.checked(currency, "досрочное погашение")?,
+        None => Decimal::ZERO,
+    };
+    if prepaid > principal {
+        return Err(CalculationError::InvalidAmount("досрочное погашение"));
+    }
+    let mut remaining = principal - prepaid;
+    if remaining.is_zero() {
+        return Ok(Vec::new());
+    }
+
+    let monthly_rate = terms.annual_percent / Decimal::from(1200);
+    let schedule_basis = match prepayment {
+        Some(Prepayment {
+            mode: PrepaymentMode::ReduceTerm,
+            ..
+        }) => principal,
+        _ => remaining,
+    };
+    let scheduled = match terms.kind {
+        LoanKind::Annuity => annuity(schedule_basis, monthly_rate, terms.months),
+        LoanKind::EqualPrincipal => round_money(schedule_basis / Decimal::from(terms.months)),
+    };
+    let mut rows = Vec::new();
+    for month in 0..terms.months {
+        let interest = round_money(remaining * monthly_rate);
+        let principal_due = match terms.kind {
+            LoanKind::Annuity => (scheduled - interest).max(Decimal::ZERO),
+            LoanKind::EqualPrincipal => scheduled,
+        };
+        let principal_due = if month + 1 == terms.months {
+            remaining
+        } else {
+            principal_due.min(remaining)
+        };
+        remaining -= principal_due;
+        let date = terms
+            .first_payment
+            .checked_add_months(Months::new(month))
+            .ok_or(CalculationError::InvalidDate("даты платежей по кредиту"))?;
+        rows.push(LoanPayment {
+            date,
+            payment: Money::new(principal_due + interest, currency),
+            principal: Money::new(principal_due, currency),
+            interest: Money::new(interest, currency),
+            remaining: Money::new(remaining, currency),
+        });
+        if remaining.is_zero() {
+            break;
+        }
+    }
+    Ok(rows)
+}
+
+fn annuity(principal: Decimal, monthly_rate: Decimal, months: u32) -> Decimal {
+    let mut discount = Decimal::ONE;
+    let mut present_value_factor = Decimal::ZERO;
+    for _ in 0..months {
+        discount /= Decimal::ONE + monthly_rate;
+        present_value_factor += discount;
+    }
+    round_money(principal / present_value_factor)
+}

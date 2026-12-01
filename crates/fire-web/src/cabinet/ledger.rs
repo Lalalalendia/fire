@@ -124,7 +124,11 @@ pub(super) async fn post_operation(
     let owner = auth::profile(&cabinet, &headers).await?;
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
-    let accounts: Vec<_> = request.entries.iter().map(|entry| entry.account_id).collect();
+    let accounts: Vec<_> = request
+        .entries
+        .iter()
+        .map(|entry| entry.account_id)
+        .collect();
     let protected: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM ledger_accounts WHERE profile_id=$1 AND id=ANY($2) AND system_key LIKE 'portfolio:%')",
     ).bind(owner).bind(&accounts).fetch_one(&mut *tx).await?;

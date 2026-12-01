@@ -125,7 +125,7 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .topbar-inner, .page { padding-left: 24px; padding-right: 24px; }
 }
 @media (max-width: 780px) {
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
   .page { padding-top: 30px; }
   .wide-only { display: none; }
 }
@@ -138,7 +138,7 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
 }
 
 .workspace > * { min-width: 0; }
-.stack { display: grid; gap: var(--space-3); min-width: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
 .compact { max-width: 425px; }
 .cabinet-actions { margin-bottom: var(--space-4); }
 #cabinet-status:not(:empty) { margin-bottom: var(--space-3); }

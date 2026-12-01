@@ -249,7 +249,7 @@ export function readSettings(object, fields) {
   return object.settings;
 }
 
-const fmt = money => money.amount+" "+money.currency;
+const fmt = loanMoney;
 function table(container, headers, rows) {
   const scroll=element("div");scroll.className="scroll";
   const table=element("table"), head=element("thead"), tr=element("tr");

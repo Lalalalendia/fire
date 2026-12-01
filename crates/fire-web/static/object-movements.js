@@ -56,8 +56,8 @@ export async function showMovements(object,people,api,report) {
     const accountNames=new Map(accounts.map(a=>[a.id,a.label]));
     $("object-movement-rows").replaceChildren(...data.rows.map(item=>{
       const row=el("tr");
-      const status=item.kind==="actual"?"Факт":"План · остаток "+item.remaining;
-      for(const value of [item.date+" · "+item.label,item.amount+" "+item.currency,status,
+      const status=item.kind==="actual"?"Факт":"План · остаток "+formatMoney({amount:item.remaining,currency:item.currency});
+      for(const value of [item.date+" · "+item.label,formatMoney({amount:item.amount,currency:item.currency}),status,
         (accountNames.get(item.account_id)??"Счёт")+" · "+(names.get(item.person_id)??"Архив")])row.append(el("td",value));
       const cell=el("td"), button=el("button","Удалить");
       button.type="button";button.className="secondary";

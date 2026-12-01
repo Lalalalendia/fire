@@ -32,6 +32,12 @@ pages.set("/fixture", `<!doctype html><html lang="ru"><meta charset="utf-8">
 <button id="secondary" type="button" class="secondary">Добавить досрочный платёж</button></form>
 <div class="scroll"><table><thead><tr><th>Дата</th><th>Основной долг</th><th>Проценты</th><th>Остаток</th></tr></thead>
 <tbody><tr><td class="data">2050-12-31</td><td class="data">999 999 999 999,99</td><td class="data">999 999 999 999,99</td><td class="data">999 999 999 999,99</td></tr></tbody></table></div>
+</section>
+<section id="nested-portfolio" class="panel parameters stack">
+  <h2>Портфель</h2><div class="stack"><details open><summary>Открытые позиции</summary>
+  <div class="scroll"><table><thead><tr><th>Бумага / счёт</th><th>Количество</th><th>Себестоимость</th><th>Рыночная стоимость</th><th>Результат</th><th>Дата котировки</th></tr></thead>
+  <tbody><tr><td class="data">ABC · Брокер</td><td>100</td><td class="data">999 999 999 999,99 ₽</td><td class="data">999 999 999 999,99 ₽</td><td class="data">999 999 999 999,99 ₽</td><td>2050-12-31</td></tr></tbody></table></div>
+  </details></div>
 </section></main><footer class="build-info">FIRE v0.1.1</footer></body></html>`);
 
 const harness = `<!doctype html><html><meta charset="utf-8"><body data-result="pending">
@@ -73,7 +79,12 @@ try {
         check(cols(".grid")===(width===375?1:2),"Form columns");
         check(cols(".loan-metrics")===(width===375?1:3),"Metric columns");
         const scroll=doc.querySelector(".scroll");
-        if(width===375)check(scroll.scrollWidth>scroll.clientWidth,"Wide table scrolls internally");
+        if(width===375){
+          check(scroll.scrollWidth>scroll.clientWidth,"Wide table scrolls internally");
+          const nested=doc.querySelector("#nested-portfolio .scroll");
+          check(nested.scrollWidth>nested.clientWidth,"Portfolio table scrolls inside disclosure");
+          check(nested.getBoundingClientRect().right<=doc.documentElement.clientWidth,"Nested disclosure stays within viewport");
+        }
       }
       frame.remove();
     }

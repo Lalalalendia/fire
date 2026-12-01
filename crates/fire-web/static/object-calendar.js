@@ -1,7 +1,9 @@
+import {formatMoney} from "/object-cards.js";
+
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const date=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
-const money=value=>value.amount+" "+value.currency;
+const money=formatMoney;
 const nonzero=event=>!(/^-?0+(?:\.0+)?$/).test(String(event.amount.amount));
 const monthName=value=>new Intl.DateTimeFormat("ru",{month:"long",year:"numeric",timeZone:"UTC"})
   .format(new Date(value.slice(0,7)+"-01T00:00:00Z"));

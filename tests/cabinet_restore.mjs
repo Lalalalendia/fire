@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const date="2024-02-29";
+const owner="restore-fixture-owner", other="restore-fixture-other";
+const password="synthetic backup exercise password";
+const object="c841f81f-905c-45a5-aed4-1e4a062f3e07";
+const label="Поступление для проверки восстановления";
+
+async function call(path,status,{body,cookie}={}){
+    const headers=cookie?{Cookie:cookie}:{};
+    if(body!==undefined){headers["Content-Type"]="application/json";headers.Origin=origin;}
+    const response=await fetch(origin+"/api/v1/cabinet"+path,{method:body===undefined?"GET":"POST",
+        headers,body:body===undefined?undefined:JSON.stringify(body)});
+    assert.equal(response.status,status,path);
+    return {
+        data:await response.json(),
+        cookie:response.headers.get("set-cookie")?.split(";")[0],
+    };
+}
+
+async function seed(){
+    const {cookie}=await call("/register",201,{body:{login:owner,password}});
+    await call("/register",201,{body:{login:other,password}});
+    const account=(await call("/accounts",200,{cookie,
+        body:{kind:"cash",label:"Счёт для восстановления",currency:"RUB"}})).data.id;
+    await call("/objects",200,{cookie,body:{id:object,kind:"income",label:"Разовые доходы"}});
+    await call("/objects/"+object+"/movements",200,{cookie,body:{
+        account_id:account,id:randomUUID(),date,label,amount:"12345.67",kind:"actual",
+    }});
+}
+
+async function verify(){
+    const login=async name=>(await call("/login",200,{body:{login:name,password}})).cookie;
+    const cookie=await login(owner);
+    const accounts=(await call("/accounts",200,{cookie})).data;
+    assert.equal(accounts.length,1);
+    assert.equal(accounts[0].balance,"12345.67");
+    const objectPath="/objects/"+object+"/movements";
+    const record=(await call(objectPath+"?from="+date+"&through="+date,200,{cookie})).data.rows[0];
+    assert.equal(record.label,label);
+    assert.equal(record.amount,"12345.67");
+    assert.equal(record.account_id,accounts[0].id);
+    const saved=(await call("/export",200,{cookie})).data;
+    assert.equal(saved.operations.length,1);
+    assert.equal(saved.objects[0].id,object);
+    assert.equal(saved.object_actuals[0].operation_id,record.id);
+    const otherCookie=await login(other);
+    assert.deepEqual((await call("/accounts",200,{cookie:otherCookie})).data,[]);
+    await call(objectPath+"?from="+date+"&through="+date,404,{cookie:otherCookie});
+}
+
+const action=process.argv[2];
+assert.ok(action==="seed"||action==="verify");
+await (action==="seed"?seed():verify());
+console.log(action==="seed"?"Synthetic cabinet prepared for backup."
+    :"Restored PostgreSQL: login, exact balances, recorded operation, export and profile isolation passed.");

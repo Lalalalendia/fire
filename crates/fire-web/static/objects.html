@@ -87,6 +87,34 @@
               <button type="submit" class="secondary">Показать период</button>
             </form>
           </div>
+          <details id="calendar-actual" class="panel parameters stack">
+            <summary>Фактические операции</summary>
+            <div class="stack">
+              <div class="panel-heading">
+                <form method="post" id="calendar-actual-period" class="compact-filters">
+                  <label>С<input name="from" type="date" required></label>
+                  <label>По<input name="through" type="date" required></label>
+                  <button type="submit" class="secondary">Показать операции</button>
+                </form>
+                <button type="button" id="calendar-actual-add" class="secondary">Добавить доход или расход</button>
+              </div>
+              <form method="post" id="calendar-actual-editor" class="grid" hidden>
+                <label>Объект<select name="object_id" required></select></label>
+                <label>Денежный счёт<select name="account_id" required></select></label>
+                <label>Дата<input name="date" type="date" required></label>
+                <label>Движение<select name="direction"><option value="in">Доход</option><option value="out">Расход</option></select></label>
+                <label>Сумма<input name="amount" inputmode="decimal" required></label>
+                <label>Название<input name="label" maxlength="120" required></label>
+                <button type="submit" class="primary">Записать операцию</button>
+                <button type="button" id="calendar-actual-cancel" class="secondary">Отмена</button>
+              </form>
+              <p id="calendar-actual-status" role="status"></p>
+              <div id="calendar-actual-table" class="scroll" hidden>
+                <table><thead><tr><th>Дата</th><th>Операция</th><th>Счёт</th><th>Сумма</th><th>Действие</th></tr></thead>
+                <tbody id="calendar-actual-rows"></tbody></table>
+              </div>
+            </div>
+          </details>
           <div id="object-calendar-totals" class="stack" aria-live="polite"></div>
           <section id="object-calendar-table" class="stack" hidden>
             <h3>По месяцам</h3>

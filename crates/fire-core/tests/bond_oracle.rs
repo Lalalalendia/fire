@@ -36,7 +36,12 @@ fn aggregate_bond_cash_matches_integer_cent_oracle() {
                             commission: cash(fee, currency),
                             accrued_coupon_per_unit: cash(accrued, currency),
                             flows: vec![
-                                payment(date("2025-01-01"), coupon, nominal - nominal / 2, currency),
+                                payment(
+                                    date("2025-01-01"),
+                                    coupon,
+                                    nominal - nominal / 2,
+                                    currency,
+                                ),
                                 payment(date("2024-02-29"), coupon, nominal / 2, currency),
                             ],
                             projected_coupon: true,
@@ -49,21 +54,37 @@ fn aggregate_bond_cash_matches_integer_cent_oracle() {
                         let redemption = nominal * quantity_cents;
                         let result = calculate_bond(&input).unwrap();
                         assert_eq!(result.clean_price, cash(clean, currency));
-                        assert_eq!(result.accrued_coupon, cash(accrued * quantity_cents, currency));
+                        assert_eq!(
+                            result.accrued_coupon,
+                            cash(accrued * quantity_cents, currency)
+                        );
                         assert_eq!(result.purchase_cost, cash(cost, currency));
                         assert_eq!(result.coupon_total, cash(coupons, currency));
                         assert_eq!(result.redemption_total, cash(redemption, currency));
                         assert_eq!(result.remaining_nominal, cash(0, currency));
-                        assert_eq!(result.gross_profit, cash(coupons + redemption - cost, currency));
+                        assert_eq!(
+                            result.gross_profit,
+                            cash(coupons + redemption - cost, currency)
+                        );
                         assert!(result.projected_coupon);
                         assert_eq!(result.cash_events[0].direction, Flow::Out);
                         assert_eq!(result.cash_events[0].amount, cash(cost, currency));
-                        assert!(result.cash_events.windows(2).all(|w| w[0].date <= w[1].date));
-                        let incoming: Decimal = result.cash_events.iter().skip(1).map(|e| {
-                            assert_eq!(e.direction, Flow::In);
-                            assert_eq!(e.amount.currency, currency);
-                            e.amount.amount
-                        }).sum();
+                        assert!(
+                            result
+                                .cash_events
+                                .windows(2)
+                                .all(|w| w[0].date <= w[1].date)
+                        );
+                        let incoming: Decimal = result
+                            .cash_events
+                            .iter()
+                            .skip(1)
+                            .map(|e| {
+                                assert_eq!(e.direction, Flow::In);
+                                assert_eq!(e.amount.currency, currency);
+                                e.amount.amount
+                            })
+                            .sum();
                         assert_eq!(incoming, cash(coupons + redemption, currency).amount);
                     }
                 }
@@ -99,7 +120,12 @@ fn one_payment_yield_matches_closed_form_and_reports_outside_range() {
             if !(-99.99..=10_000.0).contains(&expected) {
                 assert_eq!(result.annual_yield_percent, None);
             } else {
-                let actual: f64 = result.annual_yield_percent.unwrap().to_string().parse().unwrap();
+                let actual: f64 = result
+                    .annual_yield_percent
+                    .unwrap()
+                    .to_string()
+                    .parse()
+                    .unwrap();
                 assert!((actual - expected).abs() <= 0.000_001);
             }
         }
@@ -122,7 +148,12 @@ fn irregular_cash_flows_match_microsoft_xirr_reference() {
         payment(date("2009-04-01"), 275_000, 0, currency),
     ];
     let result = calculate_bond(&input).unwrap();
-    let actual: f64 = result.annual_yield_percent.unwrap().to_string().parse().unwrap();
+    let actual: f64 = result
+        .annual_yield_percent
+        .unwrap()
+        .to_string()
+        .parse()
+        .unwrap();
     assert!((actual - 37.336_253_5).abs() <= 0.000_001);
 }
 

@@ -69,6 +69,25 @@ jobs:
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
           node tests/ui_release.mjs
+          node tests/cabinet_restore.mjs seed
+      - name: Restore the synthetic cabinet from a PostgreSQL backup
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          FIRE_DATABASE_URL: postgres://postgres:fire_ci@127.0.0.1:5432/fire_restore
+          FIRE_LISTEN: 127.0.0.1:8081
+          FIRE_PUBLIC_ORIGIN: http://127.0.0.1:8081
+          FIRE_TEST_ORIGIN: http://127.0.0.1:8081
+        run: |
+          fire_backup="$RUNNER_TEMP/fire_test.dump"
+          trap 'rm -f "$fire_backup"' EXIT
+          docker exec "$PG_CONTAINER" pg_dump -U postgres -Fc fire_test > "$fire_backup"
+          docker exec "$PG_CONTAINER" createdb -U postgres fire_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U postgres --exit-on-error -d fire_restore < "$fire_backup"
+          target/debug/fire-web &
+          fire_pid=$!
+          trap 'kill "$fire_pid" || true; rm -f "$fire_backup"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS "$FIRE_TEST_ORIGIN/ready"
+          node tests/cabinet_restore.mjs verify
       - name: Save synthetic UI screenshots
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

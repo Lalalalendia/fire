@@ -264,40 +264,41 @@ async fn load_comparison(
 async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Response, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     // One transaction keeps accounts, entries and snapshots on the same point in time.
+    // Primary-key order makes unchanged exports comparable across query plans.
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
     let content = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object(
-            'accounts', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'profile_id'), '[]') FROM ledger_accounts a WHERE profile_id = $1),
-            'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request'), '[]') FROM ledger_operations o WHERE profile_id = $1),
-            'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM ledger_entries e WHERE profile_id = $1),
-            'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_comparisons s WHERE profile_id = $1),
-            'object_strategies', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_object_strategies s WHERE profile_id = $1),
-            'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
-            'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1),
-            'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text)), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
-            'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
-            'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
-            'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
-            'portfolio_cash_accounts', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id'), '[]') FROM portfolio_cash_accounts b WHERE profile_id = $1),
-            'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),
-            'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
-            'margin_links', (SELECT coalesce(jsonb_agg(to_jsonb(m) - 'profile_id'), '[]') FROM financial_margin_links m WHERE profile_id=$1),
-            'portfolio_objects', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM financial_portfolio_objects l WHERE profile_id = $1),
-            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
-            'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM financial_people p WHERE profile_id = $1),
-            'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id'), '[]') FROM financial_objects o WHERE profile_id = $1),
-            'cash_objects', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id'), '[]') FROM financial_cash_objects c WHERE profile_id = $1),
-            'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
-            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1),
-            'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
-            'movement_corrections', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id'), '[]') FROM financial_movement_corrections c WHERE profile_id = $1),
-            'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_plans s WHERE profile_id = $1),
-            'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
-            'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text)), '[]') FROM financial_object_valuations v WHERE profile_id = $1),
-            'property_bills', (SELECT coalesce(jsonb_agg((to_jsonb(b) - 'profile_id' - 'request') || jsonb_build_object('amount',amount::text,'computed_amount',computed_amount::text)), '[]') FROM financial_property_bills b WHERE profile_id = $1)
+            'accounts', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'profile_id' ORDER BY a.id), '[]') FROM ledger_accounts a WHERE profile_id = $1),
+            'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request' ORDER BY o.id), '[]') FROM ledger_operations o WHERE profile_id = $1),
+            'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text) ORDER BY e.operation_id,e.account_id), '[]') FROM ledger_entries e WHERE profile_id = $1),
+            'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.id), '[]') FROM saved_comparisons s WHERE profile_id = $1),
+            'object_strategies', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.id), '[]') FROM saved_object_strategies s WHERE profile_id = $1),
+            'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text) ORDER BY p.id), '[]') FROM planned_movements p WHERE profile_id = $1),
+            'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text) ORDER BY m.plan_id,m.operation_id), '[]') FROM plan_matches m WHERE profile_id = $1),
+            'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text) ORDER BY r.id), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
+            'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text) ORDER BY e.operation_id), '[]') FROM exchange_operations e WHERE profile_id = $1),
+            'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text) ORDER BY g.id), '[]') FROM income_goals g WHERE profile_id = $1),
+            'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.id), '[]') FROM private_portfolios p WHERE profile_id = $1),
+            'portfolio_cash_accounts', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.portfolio_id,b.broker_account,b.currency), '[]') FROM portfolio_cash_accounts b WHERE profile_id = $1),
+            'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.operation_id), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),
+            'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id' ORDER BY l.portfolio_id,l.trade_index), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
+            'margin_links', (SELECT coalesce(jsonb_agg(to_jsonb(m) - 'profile_id' ORDER BY m.margin_id), '[]') FROM financial_margin_links m WHERE profile_id=$1),
+            'portfolio_objects', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id' ORDER BY l.object_id), '[]') FROM financial_portfolio_objects l WHERE profile_id = $1),
+            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id' ORDER BY r.plan_id,r.kind), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
+            'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.id), '[]') FROM financial_people p WHERE profile_id = $1),
+            'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' ORDER BY o.id), '[]') FROM financial_objects o WHERE profile_id = $1),
+            'cash_objects', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id' ORDER BY c.object_id), '[]') FROM financial_cash_objects c WHERE profile_id = $1),
+            'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.object_id,s.revision), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
+            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.object_id,s.ownership_revision,s.person_id), '[]') FROM financial_object_shares s WHERE profile_id = $1),
+            'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.operation_id), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
+            'movement_corrections', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id' ORDER BY c.operation_id,c.revision), '[]') FROM financial_movement_corrections c WHERE profile_id = $1),
+            'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.plan_id), '[]') FROM financial_object_plans s WHERE profile_id = $1),
+            'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.object_id), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
+            'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text) ORDER BY v.object_id,v.valued_on), '[]') FROM financial_object_valuations v WHERE profile_id = $1),
+            'property_bills', (SELECT coalesce(jsonb_agg((to_jsonb(b) - 'profile_id' - 'request') || jsonb_build_object('amount',amount::text,'computed_amount',computed_amount::text) ORDER BY b.id), '[]') FROM financial_property_bills b WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

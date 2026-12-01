@@ -1,4 +1,5 @@
 import {loanTools} from "/loan-tools.js";
+import {formatMoney as loanMoney, metricGrid as loanMetrics} from "/object-cards.js";
 
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const element = (tag, text) => {
@@ -202,7 +203,10 @@ export function renderFields(container, object) {
     field(container,"start","Начало вклада",terms.start,null,"date");
     field(container,"maturity","Окончание вклада",terms.maturity,null,"date");
     field(container,"payment","Выплата процентов",terms.payment??"at_maturity",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячная выплата"],["monthly_capitalization","Ежемесячная капитализация"]]);
-    field(container,"day_count","База дней",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
+    const advanced=disclosure(container,"Расширенные условия вклада");
+    advanced.classList.add("span");
+    field(advanced,"day_count","База начисления процентов",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);
+    advanced.append(element("p","Сверьте правило начисления с договором. Проценты за неполный период зависят от календарной базы."));
     if(object.kind==="savings") container.append(element("p","Пока поддерживается модель фиксированной суммы и ставки до выбранной даты, без пополнений и снятий."));
   }
 }
@@ -258,21 +262,6 @@ function table(container, headers, rows) {
     body.append(row);
   }
   table.append(body);scroll.append(table);container.append(scroll);
-}
-const loanMoney=money=>{
-  const [whole,fraction=""]=String(money.amount).split(".");
-  const symbol=({RUB:"₽",USD:"$",EUR:"€"})[money.currency]??money.currency;
-  return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0")+","+fraction.padEnd(2,"0")+" "+symbol;
-};
-function loanMetrics(container,entries) {
-  const grid=element("div");grid.className="loan-metrics";
-  for(const [label,value,detail] of entries){
-    const item=element("div");item.className="loan-metric";
-    item.append(element("small",label),element("strong",value));
-    if(detail)item.append(element("small",detail));
-    grid.append(item);
-  }
-  container.append(grid);
 }
 function disclosure(container,title) {
   const details=element("details");details.className="loan-disclosure";
@@ -373,10 +362,30 @@ export function renderResult(container,result,object=null) {
   } else if(result.type==="margin") {
     container.append(element("h2","Начисления маржи"),element("p","За период: "+fmt(result.value.total)));
     table(container,["Дата","Долг","Начисление"],result.value.daily.map(row=>[row.date,fmt(row.debt),fmt(row.charged)]));
-  } else {
-    container.append(element("h2","График выплат"),
-      element("p","Проценты за весь срок: "+fmt(result.value.interest_earned)),
-      element("p","Капитализированные проценты не являются выплатой до возврата вклада."));
-    table(container,["Дата","Сумма поступления"],result.value.payouts.map(([date,amount])=>[date,fmt(amount)]));
+  } else if(result.type==="deposit") {
+    const terms=object?.settings?.terms??{};
+    const entries=[];
+    if(result.current&&result.as_of<terms.maturity){
+      entries.push(["Расчётная сумма с процентами",loanMoney(result.current.locked_value),"На "+result.as_of],
+        ["Начисленные проценты по графику",loanMoney(result.current.interest_earned),"На "+result.as_of]);
+    }else if(terms.principal){
+      entries.push(["Первоначальная сумма",loanMoney(terms.principal),"На "+terms.start]);
+      entries.push(["Срок по договору",result.as_of>=terms.maturity?"Завершён":"Ещё не начался",terms.maturity]);
+    }
+    entries.push(["Проценты за весь срок",loanMoney(result.value.interest_earned),"Расчёт по условиям договора"]);
+    if(terms.maturity)entries.push(["Дата окончания",terms.maturity]);
+    if(result.next_payout)entries.push(["Ближайшее поступление по графику",loanMoney(result.next_payout[1]),result.next_payout[0]]);
+    container.append(element("h2","Обзор вклада"));
+    loanMetrics(container,entries);
+    container.append(element("p","Расчёт по договору не подтверждает фактический остаток, выплату или продление вклада. Капитализация не является денежным поступлением до выплаты."));
+    const actions=element("div");actions.className="loan-actions";
+    for(const [href,title] of [["#object-form","Условия вклада"],["#object-valuation","Указать остаток по выписке"],["#object-schedule","Добавить в календарь"]]){
+      const link=element("a",title);link.href=href;link.className="secondary";
+      link.addEventListener("click",()=>{const editor=document.querySelector(href)?.closest("details");if(editor)editor.open=true;});
+      actions.append(link);
+    }
+    container.append(actions);
+    const schedule=disclosure(container,"График выплат ("+result.value.payouts.length+")");
+    table(schedule,["Дата","Сумма поступления"],result.value.payouts.map(([date,amount])=>[date,loanMoney(amount)]));
   }
 }

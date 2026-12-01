@@ -1,4 +1,4 @@
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use chrono::{Datelike, NaiveDate, Utc};
 use fire_core::{Money, UtilityInput, calculate_utility};
@@ -61,10 +61,16 @@ async fn property(
     Ok(())
 }
 
+#[derive(Deserialize)]
+pub(super) struct BillRange {
+    period_on: Option<NaiveDate>,
+}
+
 pub(super) async fn list(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
     Path(object): Path<Uuid>,
+    Query(range): Query<BillRange>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let exists: bool = sqlx::query_scalar(
@@ -76,6 +82,12 @@ pub(super) async fn list(
     .await?;
     if !exists {
         return Err(ApiError::NotFound);
+    }
+    if let Some(period) = range.period_on {
+        if period.day() != 1 {
+            return Err(ApiError::Bad("Выберите расчётный месяц.".into()));
+        }
+        return Ok(Json(period_overview(&cabinet, owner, object, period).await?));
     }
     let rows = sqlx::query_scalar::<_, Value>(
         "SELECT (to_jsonb(b)-'profile_id'-'object_id'-'request')
@@ -92,6 +104,53 @@ pub(super) async fn list(
     .fetch_all(&cabinet.pool)
     .await?;
     Ok(Json(json!(rows)))
+}
+
+// Keep totals exact even when the visible history is limited to 200 rows.
+async fn period_overview(
+    cabinet: &Cabinet,
+    owner: Uuid,
+    object: Uuid,
+    period: NaiveDate,
+) -> Result<Value, ApiError> {
+    let overview = sqlx::query_scalar::<_, Value>(
+        "WITH bills AS (
+            SELECT b.*,p.account_id,
+                CASE WHEN p.id IS NULL THEN NULL ELSE
+                    abs(p.amount)-coalesce((SELECT sum(m.amount) FROM plan_matches m
+                    WHERE m.profile_id=p.profile_id AND m.plan_id=p.id),0) END AS remaining
+            FROM financial_property_bills b LEFT JOIN planned_movements p
+              ON p.profile_id=b.profile_id AND p.id=b.plan_id
+            WHERE b.profile_id=$1 AND b.object_id=$2 AND b.period_on=$3
+         ), totals AS (
+            SELECT currency,count(*) AS count,sum(amount) AS charged,
+                coalesce(sum(amount-remaining) FILTER (WHERE plan_id IS NOT NULL),0) AS matched,
+                coalesce(sum(remaining),0) AS remaining,
+                coalesce(sum(amount) FILTER (WHERE payer<>'tenant' AND plan_id IS NULL),0) AS unlinked,
+                coalesce(sum(amount) FILTER (WHERE payer='tenant' AND paid_on IS NOT NULL),0) AS tenant_paid,
+                coalesce(sum(amount) FILTER (WHERE payer='tenant' AND paid_on IS NULL),0) AS tenant_pending
+            FROM bills GROUP BY currency
+         ), visible AS (
+            SELECT * FROM bills ORDER BY due_on,id LIMIT 200
+         )
+         SELECT jsonb_build_object('period_on',$3::date,'count',(SELECT count(*) FROM bills),
+            'totals',coalesce((SELECT jsonb_agg(jsonb_build_object(
+                'currency',currency,'count',count,'charged',charged::text,
+                'matched',matched::text,'remaining',remaining::text,'unlinked',unlinked::text,
+                'tenant_paid',tenant_paid::text,'tenant_pending',tenant_pending::text)
+                ORDER BY currency) FROM totals),'[]'::jsonb),
+            'rows',coalesce((SELECT jsonb_agg(
+                (to_jsonb(v)-'profile_id'-'object_id'-'request')
+                || jsonb_build_object('amount',v.amount::text,'computed_amount',v.computed_amount::text,
+                    'remaining',v.remaining::text)
+                ORDER BY v.due_on,v.id) FROM visible v),'[]'::jsonb))",
+    )
+    .bind(owner)
+    .bind(object)
+    .bind(period)
+    .fetch_one(&cabinet.pool)
+    .await?;
+    Ok(overview)
 }
 
 async fn protect_plan(

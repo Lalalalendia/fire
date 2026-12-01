@@ -97,4 +97,16 @@ assert.equal(scheduled.payments.at(-1).remaining.amount, "0.00");
 assert.equal(scheduled.outstanding_principal.amount, "90500.33");
 assert.equal(scheduled.accrued_interest.amount, "445.08");
 assert.ok((await schedule({...scheduleInput, payment_day:32}, 422)).error);
+const shifted = await schedule({
+    principal:money(36500), annual_percent:"10", issued_on:"2024-03-29", first_payment:"2024-03-31",
+    months:2, kind:"equal_principal", day_count:"actual_365_fixed", as_of:"2024-04-02",
+    calendar:{convention:"following", holidays:["2024-04-01","2024-04-02"], accrual_cutoff:"scheduled_date",
+        day_changes:[{effective_on:"2024-04-05",day:25}]},
+}, 200);
+assert.deepEqual(shifted.payments.map(row=>[row.scheduled_on,row.date,row.accrual_through]), [
+    ["2024-03-31","2024-04-03","2024-03-31"],
+    ["2024-04-25","2024-04-25","2024-04-25"],
+]);
+assert.equal(Number(shifted.outstanding_principal.amount),36500);
+assert.equal(Number(shifted.accrued_interest.amount),30);
 console.log("FIRE preview: pages, assets, health, loan strategies, schedule and payoff, leap-year deposit and invalid inputs passed.");

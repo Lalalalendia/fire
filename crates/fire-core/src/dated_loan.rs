@@ -1,31 +1,37 @@
-use chrono::{Datelike, Months, NaiveDate};
+use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::loan::annuity;
 use crate::money::{check_amount, check_horizon, check_rate, round_money};
-use crate::{CalculationError, InterestDayCount, LoanKind, LoanPayment, Money};
+use crate::{
+    CalculationError, InterestDayCount, LoanKind, LoanPayment, LoanPaymentCalendar, Money,
+};
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DatedLoanTerms {
     pub principal: Money,
     pub annual_percent: Decimal,
     pub issued_on: NaiveDate,
     pub first_payment: NaiveDate,
-    /// Monthly anchor after the first payment. Defaults to its day of month.
+    /// Explicit monthly day after the first scheduled payment.
     pub payment_day: Option<u32>,
     pub months: u32,
     #[serde(default)]
     pub kind: LoanKind,
     pub day_count: InterestDayCount,
     pub as_of: Option<NaiveDate>,
+    #[serde(default)]
+    pub calendar: LoanPaymentCalendar,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DatedLoanPayment {
     #[serde(flatten)]
     pub payment: LoanPayment,
+    pub scheduled_on: NaiveDate,
     pub accrual_start: NaiveDate,
+    pub accrual_through: NaiveDate,
     pub opening_principal: Money,
 }
 
@@ -39,7 +45,7 @@ pub struct DatedLoanSchedule {
     pub accrued_interest: Money,
 }
 
-/// Projects a fixed-rate schedule with interest on the actual payment dates.
+/// Projects a fixed-rate schedule with interest on the selected accrual dates.
 /// The equal payment is determined by discounting each scheduled period.
 /// Period interest is posted to cents and the final installment clears the debt.
 pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, CalculationError> {
@@ -50,17 +56,22 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
     let as_of = terms.as_of.unwrap_or(terms.issued_on);
     check_horizon(terms.issued_on, as_of)?;
 
-    let dates = payment_dates(terms)?;
+    let dates = terms.calendar.dates(
+        terms.issued_on,
+        terms.first_payment,
+        terms.payment_day,
+        terms.months,
+    )?;
     let periods = std::iter::once(terms.issued_on)
-        .chain(dates.iter().copied())
+        .chain(dates.iter().map(|date| date.accrual_through))
         .zip(dates.iter().copied());
     let scheduled = match terms.kind {
         LoanKind::Annuity => annuity(
             principal,
-            periods.clone().map(|(from, through)| {
+            periods.clone().map(|(from, dates)| {
                 terms
                     .day_count
-                    .period_rate(terms.annual_percent, from, through)
+                    .period_rate(terms.annual_percent, from, dates.accrual_through)
             }),
         ),
         LoanKind::EqualPrincipal => round_money(principal / Decimal::from(terms.months)),
@@ -69,15 +80,21 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
     let mut remaining = principal;
     let mut total_interest = Decimal::ZERO;
     let mut outstanding = principal;
-    let mut last_paid = terms.issued_on;
+    let mut paid_interest = Decimal::ZERO;
+    let mut booked_interest = Decimal::ZERO;
+    let mut accrual_balance = principal;
+    let mut last_accrual_date = terms.issued_on;
     let mut payments = Vec::new();
-    for (index, (from, date)) in periods.enumerate() {
+    for (index, (from, dates_for_row)) in periods.enumerate() {
         if remaining.is_zero() {
             break;
         }
-        let interest = terms
-            .day_count
-            .interest(remaining, terms.annual_percent, from, date);
+        let interest = terms.day_count.interest(
+            remaining,
+            terms.annual_percent,
+            from,
+            dates_for_row.accrual_through,
+        );
         let principal_due = if index + 1 == dates.len() {
             remaining
         } else {
@@ -97,64 +114,42 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
         let payment = principal_due + interest;
         check_amount(payment, "платёж по кредиту")?;
         payments.push(DatedLoanPayment {
+            scheduled_on: dates_for_row.scheduled,
             accrual_start: from,
+            accrual_through: dates_for_row.accrual_through,
             opening_principal,
             payment: LoanPayment {
-                date,
+                date: dates_for_row.debit,
                 payment: money(payment),
                 principal: money(principal_due),
                 interest: money(interest),
                 remaining: money(remaining),
             },
         });
-        if date <= as_of {
-            last_paid = date;
+        if dates_for_row.debit <= as_of {
             outstanding = remaining;
+            paid_interest += interest;
+        }
+        if dates_for_row.accrual_through <= as_of {
+            last_accrual_date = dates_for_row.accrual_through;
+            accrual_balance = remaining;
+            booked_interest += interest;
         }
     }
+    let since_last_accrual = terms.day_count.interest(
+        accrual_balance,
+        terms.annual_percent,
+        last_accrual_date,
+        as_of,
+    );
     Ok(DatedLoanSchedule {
-        calculation_version: "dated-loan-v1",
+        calculation_version: "dated-loan-v2",
         payments,
         total_interest: money(total_interest),
         as_of,
         outstanding_principal: money(outstanding),
-        accrued_interest: money(terms.day_count.interest(
-            outstanding,
-            terms.annual_percent,
-            last_paid,
-            as_of,
-        )),
+        accrued_interest: money(
+            (booked_interest + since_last_accrual - paid_interest).max(Decimal::ZERO),
+        ),
     })
-}
-
-fn payment_dates(terms: DatedLoanTerms) -> Result<Vec<NaiveDate>, CalculationError> {
-    if !(1..=600).contains(&terms.months) {
-        return Err(CalculationError::InvalidTerms("число платежей по кредиту"));
-    }
-    if terms.first_payment <= terms.issued_on {
-        return Err(CalculationError::InvalidDate("первый платёж по кредиту"));
-    }
-    let day = terms.payment_day.unwrap_or(terms.first_payment.day());
-    if !(1..=31).contains(&day) {
-        return Err(CalculationError::InvalidTerms("число месяца для платежа"));
-    }
-    let date_error = CalculationError::InvalidDate("даты платежей по кредиту");
-    let first_month = terms.first_payment.with_day(1).ok_or(date_error)?;
-    let mut dates = vec![terms.first_payment];
-    for offset in 1..terms.months {
-        let month = first_month
-            .checked_add_months(Months::new(offset))
-            .ok_or(CalculationError::InvalidDate("даты платежей по кредиту"))?;
-        let date = month
-            .with_day(day)
-            .or_else(|| {
-                month
-                    .checked_add_months(Months::new(1))
-                    .and_then(|next| next.pred_opt())
-            })
-            .ok_or(CalculationError::InvalidDate("даты платежей по кредиту"))?;
-        dates.push(date);
-    }
-    check_horizon(terms.issued_on, *dates.last().unwrap())?;
-    Ok(dates)
 }

@@ -1,8 +1,8 @@
-use axum::{Extension, Router};
 use axum::extract::{Json, RawQuery, rejection::JsonRejection};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use fire_core::{
     AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, DatedLoanTerms,
     LoanPayoffTerms, MarginInput, PortfolioInput, calculate_bond, calculate_credit_chain,

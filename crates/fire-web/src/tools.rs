@@ -4,9 +4,9 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use fire_core::{
-    AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, MarginInput,
-    PortfolioInput, calculate_bond, calculate_credit_chain, calculate_margin, calculate_portfolio,
-    cash_ladder, search_allocations,
+    AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, LoanPayoffTerms,
+    MarginInput, PortfolioInput, calculate_bond, calculate_credit_chain, calculate_loan_payoff,
+    calculate_margin, calculate_portfolio, cash_ladder, search_allocations,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -28,6 +28,14 @@ pub(crate) fn routes() -> Router {
             post(
                 |input: Result<Json<CreditChainInput>, JsonRejection>| async move {
                     calculation(input, |input| calculate_credit_chain(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/loan-payoff",
+            post(
+                |input: Result<Json<LoanPayoffTerms>, JsonRejection>| async move {
+                    calculation(input, |input| calculate_loan_payoff(&input))
                 },
             ),
         )

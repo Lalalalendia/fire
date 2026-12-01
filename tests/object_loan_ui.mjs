@@ -9,12 +9,23 @@ import { promisify } from "node:util";
 const html = `<!doctype html><html lang="ru"><meta charset="utf-8">
 <body data-result="pending">
 <section id="result"></section>
+<section id="object-valuation" hidden>
+<h2 id="valuation-title"></h2><p id="valuation-note"></p>
+<form id="object-valuation-form">
+<label>Дата<input name="valued_on" type="date" required></label>
+<label>Сумма<input name="amount" required></label>
+<label>Валюта<select name="currency"><option>RUB</option><option>USD</option></select></label>
+<button type="submit">Сохранить</button>
+</form>
+<div id="object-valuation-history"></div>
+</section>
 <details id="loan-editor"><summary>Условия</summary>
 <form id="object-form"><div id="object-fields" class="grid"></div></form></details>
 <script type="module">
 import { renderFields, readSettings, renderResult } from "/object-settings.js";
+import { showAssetValuation } from "/object-assets.js";
 const check=(condition,message)=>{if(!condition)throw Error(message);};
-const form=document.querySelector("form"), fields=document.querySelector("#object-fields");
+const form=document.querySelector("#object-form"), fields=document.querySelector("#object-fields");
 const editor=document.querySelector("#loan-editor");
 const money=amount=>({amount,currency:"RUB"});
 const read=object=>readSettings(object,Object.fromEntries(new FormData(form)));
@@ -95,6 +106,39 @@ try {
   check([...overview.querySelectorAll("details")].every(d=>!d.open),"Schedules collapsed");
   overview.querySelector('a[href="#loan-prepayments"]').click();
   check(editor.open,"Extra payment action opens settings");
+  // Saving the existing valuation form performs a read-only comparison afterwards.
+  const valuationPath="/objects/loan-id/valuations", rows=[];
+  const calls=[];
+  const mockApi=async(path,body)=>{
+    calls.push({path,body});
+    if(path===valuationPath){
+      if(body){rows.unshift(body);return body;}
+      return rows;
+    }
+    if(path===valuationPath+"/2024-02-29/reconciliation")return {
+      reported_principal:money("1001.01"),estimated_principal:money("1001.00"),
+      difference:money("0.01"),matches:false,unconfirmed_count:1
+    };
+    throw Error("Unexpected API request: "+path);
+  };
+  const notices=[];
+  await showAssetValuation({...saved,id:"loan-id"},mockApi,(message,error)=>notices.push({message,error}));
+  const valuation=document.querySelector("#object-valuation-form");
+  check(valuation.elements.currency.disabled,"Contract currency locked");
+  check(valuation.elements.amount.parentElement.textContent.includes("Основной долг"),"Principal-only input");
+  valuation.elements.valued_on.value="2024-02-29";
+  valuation.elements.amount.value="1001,01";
+  await valuation.onsubmit(new Event("submit",{cancelable:true}));
+  check(calls.filter(c=>c.body).length===1,"One saved statement, no ledger mutation");
+  check(calls.find(c=>c.body).body.value.currency==="RUB","Disabled currency still sent");
+  const valuationHistory=document.querySelector("#object-valuation-history");
+  check(valuationHistory.textContent.includes("Есть расхождение"),"Mismatch rendered");
+  check(valuationHistory.textContent.includes("0.01 RUB"),"Exact difference displayed");
+  check(valuationHistory.textContent.includes("Не учтены неподтверждённые досрочные платежи: 1"),"Pending payment warning");
+  check(notices.some(n=>n.message==="Остаток сохранён."&&!n.error),"Save confirmed independently");
+  await showAssetValuation({id:"loan-id",kind:"property"},mockApi,()=>{});
+  check(!valuation.elements.currency.disabled,"Other asset currency still selectable");
+  check(valuation.elements.amount.parentElement.textContent==="Сумма","Other asset label restored");
   document.body.dataset.result="passed";
 } catch(error) {
   document.body.dataset.result="failed";
@@ -102,7 +146,7 @@ try {
 }
 </script></body></html>`;
 
-const assets = new Set(["/object-settings.js", "/loan-tools.js"]);
+const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js"]);
 const server = createServer(async (request, response) => {
   try {
     if (request.url === "/") {

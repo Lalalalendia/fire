@@ -29,6 +29,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             get(valuations::list).post(valuations::save),
         )
         .route(
+            "/api/v1/cabinet/objects/{id}/valuations/{date}/reconciliation",
+            get(valuations::reconcile),
+        )
+        .route(
             "/object-assets.js",
             get(|| async {
                 (

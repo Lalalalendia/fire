@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::super::{ApiError, Cabinet, auth};
+use super::super::{ApiError, Cabinet, auth, objects::calculations};
 use super::asset_kind;
 
 #[derive(Deserialize)]
@@ -64,8 +64,8 @@ pub(super) async fn save(
         ));
     }
     let mut tx = cabinet.pool.begin().await?;
-    let (kind, archived): (String, bool) = sqlx::query_as(
-        "SELECT kind,archived FROM financial_objects WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    let (kind, archived, settings): (String, bool, Option<Value>) = sqlx::query_as(
+        "SELECT kind,archived,settings FROM financial_objects WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(owner)
     .bind(object)
@@ -78,6 +78,14 @@ pub(super) async fn save(
         ));
     }
     let currency = json!(input.value.currency);
+    if matches!(kind.as_str(), "loan" | "mortgage")
+        && settings
+            .as_ref()
+            .and_then(|value| value["terms"]["principal"]["currency"].as_str())
+            .is_some_and(|code| currency.as_str() != Some(code))
+    {
+        return Err(ApiError::Bad("Укажите остаток в валюте договора.".into()));
+    }
     let linked_currency: Option<String> = sqlx::query_scalar(
         "SELECT currency FROM financial_margin_links WHERE profile_id=$1 AND margin_id=$2",
     )
@@ -107,4 +115,31 @@ pub(super) async fn save(
     Ok(Json(
         json!({"valued_on":input.valued_on,"value":input.value}),
     ))
+}
+
+pub(super) async fn reconcile(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path((object, date)): Path<(Uuid, NaiveDate)>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let row: Option<(String, Option<Value>, Decimal, String)> = sqlx::query_as(
+        "SELECT o.kind,o.settings,v.amount,v.currency FROM financial_objects o
+         JOIN financial_object_valuations v ON v.profile_id=o.profile_id AND v.object_id=o.id
+         WHERE o.profile_id=$1 AND o.id=$2 AND v.valued_on=$3",
+    )
+    .bind(owner)
+    .bind(object)
+    .bind(date)
+    .fetch_optional(&cabinet.pool)
+    .await?;
+    let (kind, settings, amount, code) = row.ok_or(ApiError::NotFound)?;
+    let settings = settings.ok_or_else(|| ApiError::Bad("Сначала настройте договор.".into()))?;
+    let currency = serde_json::from_value(json!(code)).map_err(|_| ApiError::Internal)?;
+    Ok(Json(calculations::reconcile_loan(
+        &kind,
+        &settings,
+        date,
+        Money::new(amount, currency),
+    )?))
 }

@@ -1,4 +1,5 @@
 mod cash;
+mod daily_savings;
 mod links;
 mod report_currency;
 mod saved_strategy;
@@ -15,6 +16,7 @@ pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(saved_strategy::routes())
         .merge(cash::routes())
+        .merge(daily_savings::routes())
         .route("/api/v1/cabinet/summary", get(summary::report))
         .route(
             "/api/v1/cabinet/objects/{id}/portfolio",

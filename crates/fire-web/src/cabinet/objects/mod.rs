@@ -145,7 +145,7 @@ async fn list(
                 'cash',CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
                     'amount',b.balance,'currency',a.currency) ELSE NULL END,
                 'initial',CASE WHEN o.kind IN ('loan','mortgage','deposit','savings')
-                    AND o.settings IS NOT NULL THEN jsonb_build_object(
+                    AND o.settings IS NOT NULL AND o.settings->>'type' <> 'daily_savings' THEN jsonb_build_object(
                     'date',coalesce(o.settings->>'balance_on',o.settings#>>'{terms,start}'),
                     'value',jsonb_build_object('amount',o.settings#>>'{terms,principal,amount}',
                     'currency',o.settings#>>'{terms,principal,currency}')) ELSE NULL END,
@@ -270,6 +270,7 @@ async fn load(
     row["schedule_binding"] = schedules::describe(&mut tx, owner, id).await?;
     tx.commit().await?;
     let result = match row.get("settings").filter(|value| !value.is_null()) {
+        Some(settings) if settings["type"] == "daily_savings" => json!({"type":"daily_savings"}),
         Some(settings) => {
             calculations::calculate(row["kind"].as_str().ok_or(ApiError::Internal)?, settings)?
         }
@@ -315,8 +316,14 @@ async fn update(
             "Настроенный объект можно архивировать, но нельзя очистить его параметры.".into(),
         ));
     }
+    let daily = previous.as_ref().is_some_and(|settings| settings["type"] == "daily_savings");
+    if daily && request.settings != previous {
+        return Err(ApiError::Bad("Условия накопительного счёта меняются в его собственном редакторе.".into()));
+    }
     if let Some(settings) = &request.settings {
-        calculations::calculate(&kind, settings)?;
+        if !daily {
+            calculations::calculate(&kind, settings)?;
+        }
         if let Some(currency) = &linked_currency
             && (settings["terms"]["currency"].as_str() != Some(currency.as_str())
                 || settings["terms"]["collateral"]

@@ -156,6 +156,18 @@ async fn connect(
             (id, person_id.unwrap_or(owner))
         }
     };
+    let next = bind_account(&mut tx, owner, object, account, account_person).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"account_id":account,"revision":next})))
+}
+
+pub(super) async fn bind_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: Uuid,
+    object: Uuid,
+    account: Uuid,
+    account_person: Uuid,
+) -> Result<i64, ApiError> {
     let linked_on = Utc::now().date_naive();
     let inserted = sqlx::query(
         "INSERT INTO financial_cash_objects (profile_id,object_id,account_id,linked_on)
@@ -165,7 +177,7 @@ async fn connect(
     .bind(object)
     .bind(account)
     .bind(linked_on)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     if inserted.rows_affected() == 0 {
         return Err(ApiError::Bad("У этого счёта уже есть карточка.".into()));
@@ -176,7 +188,7 @@ async fn connect(
     )
     .bind(owner)
     .bind(object)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if account_person != owner {
         sqlx::query(
@@ -197,9 +209,8 @@ async fn connect(
         .bind(next)
         .bind(linked_on)
         .bind(account_person)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
-    Ok(Json(json!({"account_id":account,"revision":next})))
+    Ok(next)
 }

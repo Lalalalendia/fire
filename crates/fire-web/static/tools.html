@@ -38,6 +38,15 @@
           <label>Название портфеля<input name="label" maxlength="120" required></label>
           <button type="submit" class="secondary">Сохранить портфель</button>
         </form>
+        <details id="portfolio-ledger" class="panel table-panel" hidden>
+          <summary>Сверка с журналом</summary>
+          <div class="parameters stack">
+            <label>Движение портфеля<select id="portfolio-ledger-trade"></select></label>
+            <label id="portfolio-ledger-match" hidden>Операция в журнале<select id="portfolio-ledger-operation"></select></label>
+            <button type="button" class="secondary" id="portfolio-ledger-action" hidden></button>
+            <p id="portfolio-ledger-status" role="status"></p>
+          </div>
+        </details>
       </section>
     </div>
   </main>

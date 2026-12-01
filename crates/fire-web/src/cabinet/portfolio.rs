@@ -1,6 +1,6 @@
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
-use fire_core::{PortfolioInput, calculate_portfolio};
+use fire_core::{PortfolioInput, Trade, calculate_portfolio};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
@@ -28,15 +28,34 @@ pub(super) async fn save(
     let result =
         DbJson(calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?);
     let id = request.id;
+    let mut tx = cabinet.pool.begin().await?;
+    if request.revision.is_some() {
+        // A concurrent reconciliation must finish before the linked rows are checked.
+        sqlx::query("SELECT id FROM private_portfolios WHERE profile_id=$1 AND id=$2 FOR UPDATE")
+            .bind(owner)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let linked: Vec<(i32, DbJson<Trade>)> = sqlx::query_as(
+            "SELECT trade_index,trade FROM portfolio_ledger_links WHERE profile_id=$1 AND portfolio_id=$2",
+        ).bind(owner).bind(id).fetch_all(&mut *tx).await?;
+        if linked.into_iter().any(|(index, trade)| {
+            input.trades.get(index as usize) != Some(&trade.0) || trade.date > input.as_of
+        }) {
+            return Err(ApiError::Bad(
+                "Сначала снимите связь с журналом у изменённых строк портфеля.".into(),
+            ));
+        }
+    }
     let row: Option<i64> = match request.revision {
         None => sqlx::query_scalar(
             "INSERT INTO private_portfolios (profile_id,id,label,input,result)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING revision",
-        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).fetch_optional(&cabinet.pool).await?,
+        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).fetch_optional(&mut *tx).await?,
         Some(revision) => sqlx::query_scalar(
             "UPDATE private_portfolios SET label=$3,input=$4,result=$5,revision=revision+1,updated_at=now()
              WHERE profile_id=$1 AND id=$2 AND revision=$6 RETURNING revision",
-        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).bind(revision).fetch_optional(&cabinet.pool).await?,
+        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).bind(revision).fetch_optional(&mut *tx).await?,
     };
     let revision = match row {
         Some(revision) => revision,
@@ -54,10 +73,11 @@ pub(super) async fn save(
                 .revision
                 .map_or(1, |revision| revision.saturating_add(1)),
         )
-        .fetch_optional(&cabinet.pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError::Conflict)?,
     };
+    tx.commit().await?;
     Ok(Json(json!({"id":id,"revision":revision})))
 }
 

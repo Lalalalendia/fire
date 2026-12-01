@@ -48,6 +48,7 @@ function hidePrivate() {
   loadSequence++;
   people=[];current=null;nextCursor=null;pendingId=null;
   workspace.hidden=true;
+  $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
   $("people-list").replaceChildren();
   $("object-fields").replaceChildren();
@@ -96,11 +97,29 @@ function renderPeople() {
     return row;
   }));
 }
+const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
+function showOverviewView() {
+  const view=location.hash.slice(1);
+  const selected=viewLinks.some(link=>link.dataset.view===view)?view:"objects";
+  for(const link of viewLinks) {
+    const active=link.dataset.view===selected;
+    $("cabinet-view-"+link.dataset.view).hidden=!active;
+    if(active)link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("hashchange",()=>{
+  if(!path&&!workspace.hidden)showOverviewView();
+});
 function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
-    link.append(el("strong",object.label),el("span",types[object.kind]),
-      el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен"));
+    const type=el("span",types[object.kind]);type.className="object-card-type";
+    const title=el("strong",object.label);
+    const footer=el("div");footer.className="object-card-footer";
+    const state=el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен");
+    const arrow=el("span","›");arrow.setAttribute("aria-hidden","true");footer.append(state,arrow);
+    link.append(type,title,footer);
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
@@ -163,7 +182,15 @@ async function refresh() {
     people=result;
     $("object-overview").hidden=Boolean(path);
     $("object-detail").hidden=!path;
-    if(path)await loadDetail();else{renderPeople();await loadList();await showAssetsOverview(people,api,report);await showCalendar(people,api,report);}
+    $("cabinet-views").hidden=Boolean(path);
+    $("object-back").hidden=!path;
+    if(path)await loadDetail();else{
+      showOverviewView();
+      renderPeople();
+      await loadList();
+      await showAssetsOverview(people,api,report);
+      await showCalendar(people,api,report);
+    }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;
   } catch(error) {

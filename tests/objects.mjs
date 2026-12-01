@@ -90,6 +90,13 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
         assert.ok(body.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'),path);
         assert.ok(body.includes('class="page cabinet-page"'),path);
         assert.ok(body.includes('class="panel parameters compact auth-card"'),path);
+        if(path!=="/cabinet/ledger"){
+            for(const view of ["objects","summary","calendar","settings"]){
+                assert.ok(body.includes('data-view="'+view+'"'),view);
+                assert.ok(body.includes('id="cabinet-view-'+view+'"'),view);
+            }
+            assert.ok(body.indexOf('id="cabinet-view-objects"')<body.indexOf('id="cabinet-view-summary"'));
+        }
     }
 }
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export and routes passed.");

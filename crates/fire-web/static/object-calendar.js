@@ -46,7 +46,12 @@ export async function showCalendar(people,api,report) {
       }
     }
     $("object-calendar-rows").replaceChildren(...rows);
-    if(!rows.length)$("object-calendar-totals").append(el("p","Нет движений за выбранный период."));
+    $("object-calendar-table").hidden=!rows.length;
+    if(!rows.length){
+      const empty=el("div");empty.className="panel empty-state";
+      empty.append(el("strong","Нет движений за выбранный период"),el("p","Добавьте планы или подключите график в карточке объекта."));
+      $("object-calendar-totals").append(empty);
+    }
   }
   bind(form,load,report);
   await load(Object.fromEntries(new FormData(form)));

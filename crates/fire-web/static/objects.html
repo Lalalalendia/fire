@@ -28,8 +28,14 @@
       </fieldset>
     </form>
     <section id="object-workspace" hidden>
-      <div class="panel-heading cabinet-actions">
-        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+      <div class="cabinet-toolbar">
+        <nav id="cabinet-views" aria-label="Личный кабинет">
+          <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
+          <a href="#summary" data-view="summary">Сводка</a>
+          <a href="#calendar" data-view="calendar">Календарь</a>
+          <a href="#settings" data-view="settings">Настройки</a>
+        </nav>
+        <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
         <button id="object-logout" type="button" class="secondary">Выйти</button>
       </div>
       <div id="object-recovery-result" class="panel parameters stack" hidden>
@@ -38,58 +44,78 @@
         <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
       </div>
       <section id="object-overview">
-        <section class="panel parameters stack">
-          <h2>Финансовая сводка</h2>
-          <form method="post" id="object-summary-form" class="grid">
+        <section id="cabinet-view-objects" class="cabinet-view stack">
+          <div class="panel-heading view-heading">
+            <h2>Мои объекты</h2>
+            <button class="primary action-button" id="new-object" type="button">+ Добавить</button>
+          </div>
+          <div id="empty-objects" class="panel empty-state">
+            <strong>Добавьте первый объект</strong>
+            <p>Кредит, вклад, квартира, инвестиции или другой финансовый инструмент.</p>
+          </div>
+          <div id="object-list" class="object-grid"></div>
+          <button type="button" class="secondary action-button" id="more-objects" hidden>Показать ещё</button>
+        </section>
+        <section id="cabinet-view-summary" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Финансовая сводка</h2></div>
+          <form method="post" id="object-summary-form" class="compact-filters">
             <label id="summary-person-label">Человек<select name="person_id"></select></label>
             <label>Дата оценки<input name="date" type="date" required></label>
-            <button type="submit" class="secondary span">Обновить</button>
+            <button type="submit" class="secondary">Обновить</button>
           </form>
           <div id="object-capital-totals" class="stack"></div>
-          <p>Остатки денежных счетов и последние введённые оценки текущих объектов. Договорный долг показан отдельно, не прибавляется повторно. Валюты не суммируются без курсов.</p>
-          <details>
+          <details class="panel">
             <summary>Состав капитала</summary>
             <div class="scroll"><table><thead><tr><th>Объект</th><th>Оценка объекта</th><th>Ваша доля / сумма</th><th>Договорный долг</th></tr></thead><tbody id="object-capital-rows"></tbody></table></div>
           </details>
-        </section>        <div class="panel parameters stack">
-          <div class="panel-heading"><h2>Финансовые объекты</h2><button class="secondary" id="new-object" type="button">+ Добавить</button></div>
-          <p id="empty-objects">У вас пока нет объектов. Добавьте первый кредит, вклад или другой финансовый инструмент.</p>
-          <div id="object-list" class="object-grid"></div>
-          <button type="button" class="secondary" id="more-objects" hidden>Показать ещё</button>
-        </div>
-        <section class="panel parameters table-panel stack">
-          <h2>Общий финансовый календарь</h2>
-          <form method="post" id="object-calendar-form" class="grid">
+          <details class="explanation">
+            <summary>Как считается капитал</summary>
+            <p>Остатки денежных счетов и последние введённые оценки текущих объектов. Договорный долг показан отдельно, не прибавляется повторно. Валюты не суммируются без курсов.</p>
+          </details>
+        </section>
+        <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Финансовый календарь</h2></div>
+          <form method="post" id="object-calendar-form" class="compact-filters">
             <label id="calendar-person-label">Человек<select name="person_id"></select></label>
             <label>Дата остатка<input name="as_of" type="date" required></label>
             <label>Горизонт<input name="through" type="date" required></label>
-            <button type="submit" class="secondary span">Обновить</button>
+            <button type="submit" class="secondary">Обновить</button>
           </form>
-          <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
           <div id="object-calendar-totals" class="stack"></div>
-          <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <div id="object-calendar-table" class="panel scroll" hidden><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+          <details class="explanation">
+            <summary>Как работает календарь</summary>
+            <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
+            <p><a href="/cabinet/ledger">Операции и сопоставление исполнения</a></p>
+          </details>
         </section>
-        <details class="panel table-panel">
-          <summary>Настройки · Люди</summary>
-          <div class="parameters stack">
-            <p>Люди — записи вашего кабинета, а не отдельные аккаунты. После добавления доступны доли и принадлежность.</p>
+        <section id="cabinet-view-settings" class="cabinet-view stack" hidden>
+          <div class="view-heading"><h2>Настройки</h2></div>
+          <section class="panel parameters stack">
+            <h3>Люди</h3>
             <div id="people-list" class="stack"></div>
-            <form method="post" id="add-person" class="stack">
+            <form method="post" id="add-person" class="compact-filters">
               <label>Имя или псевдоним<input name="label" maxlength="120" required></label>
               <button type="submit" class="secondary">Добавить человека</button>
             </form>
-          </div>
-        </details>
+            <p class="muted-copy">После добавления людей в объектах становятся доступны принадлежность и доли. Это не отдельные аккаунты.</p>
+          </section>
+          <section class="panel parameters stack">
+            <h3>Мои данные</h3>
+            <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+          </section>
+        </section>
       </section>
       <section id="object-detail" class="stack" hidden>
-        <a href="/cabinet">← Все объекты</a>
         <form method="post" id="object-form" class="panel parameters stack">
           <h2 id="object-type"></h2>
           <label>Название<input name="label" maxlength="120" required></label>
           <p id="object-state"></p>
           <div id="object-fields" class="grid"></div>
-          <button id="save-object" type="submit" class="primary">Сохранить</button>
-          <button id="archive-object" type="button" class="secondary">Архивировать</button>
+          <div class="object-form-actions">
+            <button id="save-object" type="submit" class="primary action-button">Сохранить</button>
+            <button id="archive-object" type="button" class="secondary action-button">Архивировать</button>
+          </div>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
         <section id="object-portfolio" class="panel parameters stack" hidden>

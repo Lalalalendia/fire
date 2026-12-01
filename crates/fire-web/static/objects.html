@@ -37,7 +37,20 @@
         <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
       </div>
       <section id="object-overview">
-        <div class="panel parameters stack">
+        <section class="panel parameters stack">
+          <h2>Финансовая сводка</h2>
+          <form method="post" id="object-summary-form" class="grid">
+            <label id="summary-person-label">Человек<select name="person_id"></select></label>
+            <label>Дата оценки<input name="date" type="date" required></label>
+            <button type="submit" class="secondary span">Обновить</button>
+          </form>
+          <div id="object-capital-totals" class="stack"></div>
+          <p>Остатки денежных счетов и последние введённые оценки текущих объектов. Договорный долг показан отдельно, не прибавляется повторно. Валюты не суммируются без курсов.</p>
+          <details>
+            <summary>Состав капитала</summary>
+            <div class="scroll"><table><thead><tr><th>Объект</th><th>Оценка объекта</th><th>Ваша доля / сумма</th><th>Договорный долг</th></tr></thead><tbody id="object-capital-rows"></tbody></table></div>
+          </details>
+        </section>        <div class="panel parameters stack">
           <div class="panel-heading"><h2>Финансовые объекты</h2><button class="secondary" id="new-object" type="button">+ Добавить</button></div>
           <p id="empty-objects">У вас пока нет объектов. Добавьте первый кредит, вклад или другой финансовый инструмент.</p>
           <div id="object-list" class="object-grid"></div>
@@ -78,6 +91,17 @@
           <button id="archive-object" type="button" class="secondary">Архивировать</button>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="object-valuation" class="panel parameters stack" hidden>
+          <h2 id="valuation-title">Стоимость объекта</h2>
+          <p>Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.</p>
+          <form method="post" id="object-valuation-form" class="grid">
+            <label>Дата оценки<input name="valued_on" type="date" required></label>
+            <label>Сумма<input name="amount" inputmode="decimal" required></label>
+            <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <button type="submit" class="primary">Сохранить оценку</button>
+          </form>
+          <div id="object-valuation-history" class="stack"></div>
+        </section>
         <section id="object-schedule" class="panel parameters stack" hidden>
           <h2>Связь с общим календарём</h2>
           <p id="schedule-state"></p>

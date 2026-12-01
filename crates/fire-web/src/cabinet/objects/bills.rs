@@ -143,7 +143,11 @@ pub(super) async fn save(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let service = label(&input.service)?;
-    let unit = input.unit.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let unit = input
+        .unit
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let computed = input
         .details
         .map(calculate_utility)
@@ -159,11 +163,13 @@ pub(super) async fn save(
         || amount.scale() > 2
         || amount > Decimal::from(1_000_000_000_000_u64)
         || unit.is_some_and(|s| s.chars().count() > 40)
-        || computed.as_ref().is_some_and(|charge| charge.total.currency != value.currency)
+        || computed
+            .as_ref()
+            .is_some_and(|charge| charge.total.currency != value.currency)
         || input.payer == Payer::Tenant && input.account_id.is_some()
-        || input.paid_on.is_some_and(|date| {
-            input.payer != Payer::Tenant || date > Utc::now().date_naive()
-        })
+        || input
+            .paid_on
+            .is_some_and(|date| input.payer != Payer::Tenant || date > Utc::now().date_naive())
     {
         return Err(ApiError::Bad(
             "Проверьте период, сумму, валюту, единицы и плательщика.".into(),
@@ -225,7 +231,9 @@ pub(super) async fn save(
         .await?
         .ok_or(ApiError::NotFound)?;
         if Some(account_currency.as_str()) != currency.as_str() {
-            return Err(ApiError::Bad("Валюта квитанции и счёта не совпадает.".into()));
+            return Err(ApiError::Bad(
+                "Валюта квитанции и счёта не совпадает.".into(),
+            ));
         }
         if amount.is_zero() {
             None

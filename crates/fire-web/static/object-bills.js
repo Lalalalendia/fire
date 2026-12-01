@@ -20,7 +20,7 @@ export async function showBills(object,people,api,report,refreshMovements) {
   clearBills();if(panel.hidden)return;
   const path="/objects/"+object.id+"/bills";
   const f=form.elements, names=new Map(people.map(p=>[p.id,p.label]));
-  const accounts=(await api("/accounts")).filter(a=>a.kind==="cash");
+  let accounts=(await api("/accounts")).filter(a=>a.kind==="cash");
   let bills=[], editing=null, pending=null;
   function accountChoices(preferred=f.account_id.value) {
     f.account_id.replaceChildren(new Option("Не включать в денежный план",""),...accounts.filter(a=>a.currency===f.currency.value)
@@ -83,6 +83,10 @@ export async function showBills(object,people,api,report,refreshMovements) {
     }));
   }
   f.currency.onchange=()=>accountChoices("");
+  f.account_id.onfocus=async()=>{
+    try{accounts=(await api("/accounts")).filter(a=>a.kind==="cash");accountChoices();}
+    catch(e){report(e.message,true);}
+  };
   f.payer.onchange=toggle;f.quantity_kind.onchange=toggle;
   $("bill-use-history").onclick=()=>{
     const previous=bills.find(b=>b.service.toLocaleLowerCase()===f.service.value.trim().toLocaleLowerCase()&&

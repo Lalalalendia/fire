@@ -53,8 +53,10 @@ export async function browser(width,height) {
     }
     async function close(){
         try{if(!dead)await send("Browser.close",{},null);}catch{}
+        if(!dead)await Promise.race([exited,delay(2000,undefined,{ref:false})]);
         if(!dead)child.kill();
-        await exited;await rm(profile,{recursive:true,force:true});
+        await exited;
+        await rm(profile,{recursive:true,force:true,maxRetries:4,retryDelay:100});
     }
     try{
         const {targetId}=await send("Target.createTarget",{url:"about:blank"},null);

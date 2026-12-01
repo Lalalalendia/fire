@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+
+const origin = process.env.FIRE_TEST_ORIGIN || "http://127.0.0.1:8080";
+const money = amount => ({amount:String(amount), currency:"RUB"});
+
+async function request(path, status, options = {}) {
+    const response = await fetch(new URL(path, origin), {
+        ...options,
+        signal: AbortSignal.timeout(30_000),
+    });
+    assert.equal(response.status, status, path);
+    assert.equal(response.headers.get("cache-control"), "no-store", path);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff", path);
+    return response;
+}
+
+for (const path of ["/health", "/ready"]) {
+    assert.equal((await request(path, 200)).status, 200);
+}
+for (const path of ["/", "/tools"]) {
+    const response = await request(path, 200);
+    assert.match(response.headers.get("content-type") || "", /text\/html/);
+    assert.match(await response.text(), /FIRE/);
+}
+for (const path of ["/styles.css", "/app.js", "/tools.js"]) {
+    assert.ok((await (await request(path, 200)).text()).length > 100, path);
+}
+
+// Existing deterministic deposit fixture, exercised over the actual release HTTP API.
+const input = {
+    start:"2020-01-01", horizon:"2020-02-01",
+    opening:money(150000), reserve:money(1000), allocation:money(100000),
+    loan:{principal:money(300000), annual_percent:"10", months:36,
+        first_payment:"2020-02-01"},
+    deposit_maturity:"2020-02-01", deposit_annual_percent:"4",
+    deposit_day_count:"actual_by_calendar_year",
+};
+async function compare(body, status) {
+    return (await request("/api/v1/compare", status, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body),
+    })).json();
+}
+const result = await compare(input, 200);
+assert.ok(result.calculation_version);
+assert.deepEqual(result.variants.map(item => item.strategy),
+    ["baseline", "reduce_term", "reduce_payment", "deposit"]);
+const [baseline, term, payment, deposit] = result.variants;
+assert.ok(term.loan_schedule.length < baseline.loan_schedule.length);
+assert.equal(payment.loan_schedule.length, baseline.loan_schedule.length);
+assert.equal(term.loan_schedule[0].payment.amount, baseline.loan_schedule[0].payment.amount);
+assert.ok(Number(payment.loan_schedule[0].payment.amount) <
+    Number(baseline.loan_schedule[0].payment.amount));
+for (const variant of result.variants) {
+    assert.equal(Number(variant.loan_schedule.at(-1).remaining.amount), 0);
+}
+assert.equal(deposit.deposit_interest.amount, "338.80");
+assert.ok((await compare({...input, allocation:money(-1)}, 422)).error);
+assert.ok((await compare({...input, allocation:{amount:"100000", currency:"USD"}}, 422)).error);
+console.log("FIRE preview: pages, assets, health, loan strategies, leap-year deposit and invalid inputs passed.");

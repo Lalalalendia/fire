@@ -50,7 +50,9 @@ pub fn value_deposit(
     let mut payouts = Vec::new();
     let mut from = terms.start;
     let through = as_of.min(terms.maturity);
-    for month in 1..=601 {
+    // The validated date horizon bounds this loop, including a final partial month.
+    let mut month = 1;
+    loop {
         let credit_date = match terms.payment {
             InterestPayment::AtMaturity => terms.maturity,
             _ => terms
@@ -88,6 +90,6 @@ pub fn value_deposit(
             });
         }
         from = end;
+        month += 1;
     }
-    Err(CalculationError::InvalidDate("период вклада"))
 }

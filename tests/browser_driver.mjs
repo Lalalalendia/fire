@@ -83,8 +83,8 @@ export async function browser(width,height) {
                 await wait("location.href==="+JSON.stringify(url)+" && document.readyState==='complete' && ("+ready+")",url);
                 await evaluate("document.fonts.ready.then(()=>true)");
             },
-            async capture(path){
-                await evaluate("window.scrollTo(0,0)");
+            async capture(path,selector=null){
+                await evaluate(selector?"document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:'start'})":"window.scrollTo(0,0)");
                 const {data}=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
                 await writeFile(path,Buffer.from(data,"base64"));
             }

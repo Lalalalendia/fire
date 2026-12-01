@@ -119,12 +119,14 @@ for(const width of [375,1440]){
         await click('#object-result a[href="#loan-prepayments"]');
         assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
         await audit("06-mortgage-terms");
+        await b.capture(join(folder,width+"-06-contract-fields.png"),"#object-form");
         await submit("#schedule-form",{account_id:cash,starts_on:today});
         await status("График связан");
         await submit("#object-valuation-form",{valued_on:today,amount:saved.result.history.estimated_principal.amount});
         await status("Остаток сохранён");
         assert.ok(await b.evaluate("document.querySelector('#object-valuation-history').textContent.includes('Суммы совпадают')"));
         await audit("07-mortgage-reconciliation");
+        await b.capture(join(folder,width+"-07-reconciliation-details.png"),"#object-valuation");
 
         const deposit=await create("deposit","Вклад",{type:"deposit",terms:{principal:money(500000),
             annual_percent:"15",start:date(-1,1),maturity:date(6,1),payment:"monthly_payout",day_count:"actual_365_fixed"}});
@@ -178,6 +180,7 @@ for(const width of [375,1440]){
             await audit(name);
             if(id===property){
                 await click("#bill-add");await audit("14-property-bill-editor");
+                await b.capture(join(folder,width+"-14-bill-entry-fields.png"),"#bill-editor");
             }
         }
         await b.navigate(origin+"/cabinet/ledger",visible("workspace"));

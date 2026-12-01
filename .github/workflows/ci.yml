@@ -67,6 +67,15 @@ jobs:
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
+          node tests/ui_release.mjs
+      - name: Save synthetic UI screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fire-ui-${{ github.sha }}
+          path: artifacts/fire-ui/
+          if-no-files-found: warn
+          retention-days: 14
 
   container:
     runs-on: ubuntu-latest

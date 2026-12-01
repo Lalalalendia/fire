@@ -186,6 +186,7 @@ pub(super) async fn report(
     ).bind(owner).bind(query.date).fetch_all(&mut *tx).await?;
     let legacy: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ledger_accounts a WHERE a.profile_id=$1 AND a.kind IN ('asset','debt')
+         AND (a.system_key IS NULL OR a.system_key NOT LIKE 'portfolio:%')
          AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3)
          AND EXISTS (SELECT 1 FROM ledger_entries e JOIN ledger_operations o
              ON o.profile_id=e.profile_id AND o.id=e.operation_id

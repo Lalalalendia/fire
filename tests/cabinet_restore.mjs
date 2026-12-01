@@ -13,17 +13,19 @@ const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
 const portfolioObject="b41865d3-df2a-4803-813d-e8f8a75048cd";
 const purchase="ab72c6e7-b02c-46c7-9897-d2941cb7ce3a";
+const payout="ab72c6e7-b02c-46c7-9897-d2941cb7ce3b";
+const expense="ab72c6e7-b02c-46c7-9897-d2941cb7ce3c";
 const strategies="/object-strategies";
 const money=amount=>({currency:"RUB",amount});
 
-async function call(path,status,{body,cookie}={}){
+async function call(path,status,{body,cookie,method=body===undefined?"GET":"POST"}={}){
     const headers=cookie?{Cookie:cookie}:{};
     if(body!==undefined){headers["Content-Type"]="application/json";headers.Origin=origin;}
-    const response=await fetch(origin+"/api/v1/cabinet"+path,{method:body===undefined?"GET":"POST",
+    const response=await fetch(origin+"/api/v1/cabinet"+path,{method,
         headers,body:body===undefined?undefined:JSON.stringify(body)});
     assert.equal(response.status,status,path);
     return {
-        data:await response.json(),
+        data:status===204?null:await response.json(),
         cookie:response.headers.get("set-cookie")?.split(";")[0],
     };
 }
@@ -63,8 +65,9 @@ async function seedValuations(cookie,account){
     await send("/objects/"+property+"/valuations",{valued_on:"2024-02-28",value:money("99.99")});
     await send("/objects/"+property+"/valuations",{valued_on:date,value:money("100.01")});
     await send("/portfolios",{id:portfolio,label:"Портфель для восстановления",input:{as_of:date,
-        trades:[{date,account:"Брокер",instrument:"FIXTURE",kind:"buy",quantity:"2",
-            price:money("8.00"),fee:money("1.01")}],
+        trades:[{date,account:"Брокер",instrument:"FIXTURE",kind:"buy",quantity:"2",price:money("8.00"),fee:money("1.01")},
+            {date,account:"Брокер",instrument:"FIXTURE",kind:"income",quantity:"0",price:money("3.00"),fee:money("0.50")},
+            {date,account:"Брокер",instrument:"FIXTURE",kind:"expense",quantity:"0",price:money("0.25"),fee:money("0.00")}],
         marks:[{date,instrument:"FIXTURE",price:money("12.01")}]}});
     await send("/objects",{id:portfolioObject,kind:"portfolio",label:"Сверенный портфель"});
     await send("/objects/"+portfolioObject+"/portfolio",{portfolio_id:portfolio});
@@ -74,7 +77,11 @@ async function seedValuations(cookie,account){
         entries:[{account_id:account,amount:"17.01"},{account_id:equity,amount:"-17.01"}]});
     await send("/operations",{id:purchase,happened_on:date,label:"Покупка с комиссией",
         entries:[{account_id:account,amount:"-17.01"},{account_id:asset,amount:"17.01"}]});
-    await send("/portfolios/"+portfolio+"/ledger/0",{revision:1,operation_id:purchase,cash_account_id:account});
+    const ledger="/portfolios/"+portfolio+"/ledger";
+    await send(ledger+"/0",{revision:1,operation_id:purchase,cash_account_id:account});
+    const posted=await send(ledger+"/1/posting",{id:payout,revision:1,cash_account_id:account});
+    await send(ledger+"/2/posting",{id:expense,revision:1,cash_account_id:account});
+    await call(ledger+"/1/posting",204,{cookie,method:"DELETE",body:{revision:1,link_id:posted.link_id}});
 }
 
 async function verify(){
@@ -82,14 +89,14 @@ async function verify(){
     const cookie=await login(owner);
     const accounts=(await call("/accounts",200,{cookie})).data.filter(row=>row.kind==="cash");
     assert.equal(accounts.length,1);
-    assert.equal(accounts[0].balance,"12345.67");
+    assert.equal(accounts[0].balance,"12345.42");
     const objectPath="/objects/"+object+"/movements";
     const record=(await call(objectPath+"?from="+date+"&through="+date,200,{cookie})).data.rows[0];
     assert.equal(record.label,label);
     assert.equal(record.amount,"12345.67");
     assert.equal(record.account_id,accounts[0].id);
     const saved=(await call("/export",200,{cookie})).data;
-    assert.equal(saved.operations.length,3);
+    assert.equal(saved.operations.length,6);
     assert.ok(saved.objects.some(item=>item.id===object));
     assert.equal(saved.object_actuals[0].operation_id,record.id);
     const otherCookie=await login(other);
@@ -106,10 +113,20 @@ async function verify(){
     assert.deepEqual(saved.object_strategies[0].snapshot.object_revisions,{loan:2,deposit:2});
     await call(strategyPath,404,{cookie:otherCookie});
     const ledgerPath="/portfolios/"+portfolio+"/ledger";
-    const reconciled=(await call(ledgerPath,200,{cookie})).data.trades[0];
+    const portfolioLedger=(await call(ledgerPath,200,{cookie})).data;
+    const [reconciled,posted]=portfolioLedger.trades;
     assert.equal(reconciled.cash_change.amount,"-17.01");
     assert.equal(reconciled.linked.operation_id,purchase);
-    assert.equal(saved.portfolio_ledger_links[0].link_id,reconciled.linked.link_id);
+    assert.ok(saved.portfolio_ledger_links.some(link=>link.link_id===reconciled.linked.link_id));
+    assert.equal(posted.cash_change.amount,"-0.25");
+    assert.equal(posted.linked.generated,true);
+    assert.equal(posted.linked.operation_id,expense);
+    assert.equal(portfolioLedger.cash_bindings[0].cash_account_id,accounts[0].id);
+    const reversed=saved.portfolio_trade_postings.find(row=>row.operation_id===payout);
+    assert.equal(reversed.accounting.cash.amount,"2.50");
+    const payoutCash=saved.entries.filter(row=>row.account_id===accounts[0].id
+        &&[payout,reversed.reversal_operation_id].includes(row.operation_id));
+    assert.deepEqual(payoutCash.map(row=>row.amount).sort(),["-2.50","2.50"]);
     const report=async on=>(await call("/summary?date="+on,200,{cookie})).data;
     const value=(summary,id)=>summary.details.find(item=>item.id===id).value.amount;
     assert.equal(value(await report("2024-02-28"),property),"99.99");

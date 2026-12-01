@@ -147,6 +147,15 @@ pub(super) async fn match_plan(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::NotFound)?;
+    let reversed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM portfolio_trade_postings WHERE profile_id=$1 AND reversal_operation_id IS NOT NULL
+         AND (operation_id=$2 OR reversal_operation_id=$2))",
+    ).bind(owner).bind(request.operation_id).fetch_one(&mut *tx).await?;
+    if reversed {
+        return Err(ApiError::Bad(
+            "Сторнированное движение нельзя привязать к плану.".into(),
+        ));
+    }
     let prior = sqlx::query_scalar::<_, Decimal>(
         "SELECT amount FROM plan_matches WHERE profile_id=$1 AND operation_id=$2 AND plan_id=$3",
     )

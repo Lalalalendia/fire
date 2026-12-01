@@ -37,22 +37,26 @@ async function showMargins(object,portfolio,api,report) {
   };
   panel.hidden=false;
 }
-// Bind the saved portfolio to existing cash entries. Never write another
-// operation here. Rebuild the controls on each object load to avoid stale state.
 function showReconciliation(object,portfolio) {
   const panel=$("portfolio-reconciliation"), content=$("portfolio-reconciliation-content");
   const controls=el("div","");controls.className="stack";
   const tradeLabel=el("label","Движение портфеля"), tradeSelect=el("select","");
+  tradeSelect.name="trade_index";
   tradeLabel.append(tradeSelect);
   const matchLabel=el("label","Денежная операция"), matchSelect=el("select","");
   matchLabel.append(matchSelect);matchLabel.hidden=true;
   const action=el("button","Связать");action.type="button";action.className="secondary";action.hidden=true;
+  const funding=el("label","Денежный счёт брокера"), fundingSelect=el("select","");
+  fundingSelect.name="cash_account_id";
+  funding.append(fundingSelect);funding.hidden=true;
+  const post=el("button","Провести за собственные средства");post.type="button";post.className="secondary";post.hidden=true;
+  const preview=el("p","");
   const refresh=el("button","Обновить сверку");refresh.type="button";refresh.className="secondary";
   const status=el("p","");status.setAttribute("role","status");
-  controls.append(tradeLabel,matchLabel,action,refresh,status);content.replaceChildren(controls);
+  controls.append(tradeLabel,preview,matchLabel,action,funding,post,refresh,status);content.replaceChildren(controls);
   const root="/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolio.id)+"/ledger";
   const kinds={buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"};
-  let seq=0, rows=[], matches=[], busy=false;
+  let seq=0, rows=[], matches=[], bindings=[], accounts=[], busy=false, pending=null;
   async function journal(path="",method="GET",body) {
     const response=await fetch(root+path,{method,headers:body?{"Content-Type":"application/json"}:{},
       body:body?JSON.stringify(body):undefined});
@@ -63,15 +67,18 @@ function showReconciliation(object,portfolio) {
   }
   function failed(error) {
     if(!controls.isConnected)return;
-    action.hidden=true;status.textContent=error.message;
+    action.hidden=true;post.hidden=true;status.textContent=error.message;
   }
   async function showTrade() {
     const request=++seq, movement=rows.find(row=>String(row.trade_index)===tradeSelect.value);
-    action.hidden=true;matchLabel.hidden=true;
+    action.hidden=true;matchLabel.hidden=true;funding.hidden=true;post.hidden=true;preview.textContent="";
     if(!movement){status.textContent="Нет денежных движений.";return;}
+    const a=movement.accounting;
+    preview.textContent="Деньги: "+a.cash.amount+" "+a.cash.currency+" · Изменение себестоимости: "+a.cost_change+" · Результат: "+a.realized;
     if(movement.linked){
-      status.textContent="Сверено: "+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
-      action.textContent="Снять связь";action.hidden=object.archived;return;
+      status.textContent=(movement.linked.generated?"Проведено: ":"Сверено: ")+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
+      action.textContent=movement.linked.generated?"Сторнировать и удалить сделку":"Снять связь";
+      action.hidden=object.archived;return;
     }
     if(object.archived){status.textContent="Не сверено. Объект в архиве.";return;}
     status.textContent="Поиск по дате, валюте и сумме с комиссией…";
@@ -79,17 +86,27 @@ function showReconciliation(object,portfolio) {
     if(request!==seq||!controls.isConnected)return;
     matches=result;
     matchSelect.replaceChildren(...matches.map((m,i)=>new Option(m.operation_label+" · "+m.cash_account_label+" · "+m.operation_id.slice(0,8),String(i))));
-    if(!matches.length){status.textContent="Совпадений нет. Запишите фактическое движение в журнале.";return;}
+    const fixed=bindings.find(b=>b.broker_account===movement.trade.account&&b.currency===movement.cash_change.currency);
+    const eligible=accounts.filter(a=>a.kind==="cash"&&a.currency===movement.cash_change.currency&&
+      (!fixed||a.id===fixed.cash_account_id)&&!bindings.some(b=>b.cash_account_id===a.id&&
+        (b.broker_account!==movement.trade.account||b.currency!==movement.cash_change.currency)));
+    fundingSelect.replaceChildren(new Option("Выберите отдельный денежный счёт",""),...eligible.map(a=>new Option(a.label+" · "+a.balance+" "+a.currency,a.id)));
+    if(fixed)fundingSelect.value=fixed.cash_account_id;
+    funding.hidden=!eligible.length;post.hidden=!eligible.length;post.disabled=!fundingSelect.value;
+    if(!matches.length){status.textContent="Совпадений нет. Можно провести сделку с подтверждённого денежного счёта. Заём автоматически не создаётся.";return;}
     matchLabel.hidden=false;action.textContent="Связать с журналом";action.hidden=false;
-    status.textContent="Выберите существующую операцию. Остатки денег не изменятся.";
+    status.textContent="Если операция уже записана, используйте сверку. Новая проводка создаётся только явно.";
   }
   async function load() {
     const request=++seq, previous=tradeSelect.value;
     status.textContent="Загрузка…";action.hidden=true;matchLabel.hidden=true;
-    const snapshot=await journal();
+    const [snapshot,accountRows]=await Promise.all([journal(),fetch("/api/v1/cabinet/accounts").then(async r=>{
+      if(!r.ok)throw new Error("Не удалось получить денежные счета.");
+      return r.json();
+    })]);
     if(request!==seq||!controls.isConnected)return;
     if(snapshot.revision!==portfolio.revision)throw new Error("Портфель изменился. Откройте карточку заново.");
-    rows=snapshot.trades;
+    rows=snapshot.trades;bindings=snapshot.cash_bindings??[];accounts=accountRows;
     tradeSelect.replaceChildren(...rows.map(r=>new Option([r.trade.date,r.trade.account,r.trade.instrument,
       kinds[r.trade.kind],formatMoney(r.cash_change),r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
     if(rows.some(r=>String(r.trade_index)===previous))tradeSelect.value=previous;
@@ -99,18 +116,37 @@ function showReconciliation(object,portfolio) {
   panel.ontoggle=()=>{if(panel.open&&!busy)load().catch(failed);};
   refresh.onclick=()=>{if(!busy)load().catch(failed);};
   tradeSelect.onchange=()=>{if(!busy)showTrade().catch(failed);};
+  fundingSelect.onchange=()=>{post.disabled=!fundingSelect.value;};
+  post.onclick=async()=>{
+    if(busy||!fundingSelect.value)return;
+    const movement=rows.find(r=>String(r.trade_index)===tradeSelect.value);
+    if(!movement||movement.linked)return;
+    const key=[movement.trade_index,portfolio.revision,fundingSelect.value].join(":");
+    if(!pending||pending.key!==key)pending={key,id:crypto.randomUUID()};
+    busy=true;post.disabled=true;tradeSelect.disabled=true;refresh.disabled=true;fundingSelect.disabled=true;action.disabled=true;
+    try{
+      await journal("/"+movement.trade_index+"/posting","POST",{id:pending.id,revision:portfolio.revision,cash_account_id:fundingSelect.value});
+      pending=null;await load();
+    }catch(error){status.textContent=error.message;}
+    finally{busy=false;tradeSelect.disabled=!rows.length;refresh.disabled=false;fundingSelect.disabled=false;action.disabled=false;post.disabled=!fundingSelect.value;}
+  };
   action.onclick=async()=>{
     if(busy)return;
     const movement=rows.find(r=>String(r.trade_index)===tradeSelect.value);
     const target=movement?.linked??matches[Number(matchSelect.value)];
     if(!movement||!target)return;
-    busy=true;action.disabled=true;tradeSelect.disabled=true;matchSelect.disabled=true;refresh.disabled=true;
+    if(movement.linked?.generated&&!confirm("Сторнировать денежные проводки и удалить сделку из портфеля? История проводок сохранится."))return;
+    busy=true;action.disabled=true;tradeSelect.disabled=true;matchSelect.disabled=true;refresh.disabled=true;post.disabled=true;fundingSelect.disabled=true;
     try{
       const data=movement.linked?{link_id:target.link_id}:{operation_id:target.operation_id,cash_account_id:target.cash_account_id};
+      if(movement.linked?.generated){
+        await journal("/"+movement.trade_index+"/posting","DELETE",{revision:portfolio.revision,...data});
+        location.reload();return;
+      }
       await journal("/"+movement.trade_index,movement.linked?"DELETE":"POST",{revision:portfolio.revision,...data});
       await load();
     }catch(error){failed(error);}
-    finally{busy=false;action.disabled=false;tradeSelect.disabled=!rows.length;matchSelect.disabled=false;refresh.disabled=false;}
+    finally{busy=false;action.disabled=false;tradeSelect.disabled=!rows.length;matchSelect.disabled=false;refresh.disabled=false;fundingSelect.disabled=false;post.disabled=!fundingSelect.value;}
   };
   panel.hidden=false;
   if(panel.open)load().catch(failed);

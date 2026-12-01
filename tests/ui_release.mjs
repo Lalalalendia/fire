@@ -299,6 +299,35 @@ for(const width of [375,1440]){
                 assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth >= document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Positions table present");
                 if(width===375)assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth > document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Wide positions table scrolls internally");
                 await b.capture(join(folder,width+"-12-positions.png"),"#object-portfolio-value details");
+                const brokerCash=(await api("/accounts",{kind:"cash",label:"Деньги у брокера",currency:"RUB"})).id;
+                await api("/operations",{id:randomUUID(),happened_on:date(-2,1),label:"Пополнение брокерского счёта",entries:[
+                    {account_id:brokerCash,amount:"13000"},{account_id:equity,amount:"-13000"}]});
+                await click("#portfolio-reconciliation > summary");
+                const fundingOption='#portfolio-reconciliation select[name=cash_account_id] option[value="'+brokerCash+'"]';
+                await b.wait("Boolean(document.querySelector("+JSON.stringify(fundingOption)+"))","Dedicated cash account appears in portfolio");
+                await run(account=>{
+                    const select=document.querySelector("#portfolio-reconciliation select[name=cash_account_id]");
+                    select.value=account;
+                    select.dispatchEvent(new Event("change",{bubbles:true}));
+                    [...document.querySelectorAll("#portfolio-reconciliation button")].find(button=>button.textContent==="Провести за собственные средства").click();
+                },brokerCash);
+                await b.wait("document.querySelector('#portfolio-reconciliation [role=status]').textContent.includes('Проведено: Покупка · ABC')","Purchase reaches the ledger");
+                assert.equal((await api("/accounts")).find(row=>row.id===brokerCash).balance,"654.39");
+                await audit("12-portfolio-posted");
+                await b.capture(join(folder,width+"-12-posted-details.png"),"#portfolio-reconciliation");
+                const revision=(await api("/portfolios/"+portfolioId)).revision;
+                const confirmation=await run(()=>{
+                    let message;
+                    window.confirm=text=>{message=text;return true;};
+                    [...document.querySelectorAll("#portfolio-reconciliation button")].find(button=>button.textContent==="Сторнировать и удалить сделку").click();
+                    return message;
+                });
+                assert.match(confirmation,/История проводок сохранится/);
+                await b.wait("document.querySelector('#portfolio-reconciliation').hidden===false && !document.querySelector('#portfolio-reconciliation').open","Portfolio refreshed after reversal");
+                const reversed=await api("/portfolios/"+portfolioId);
+                assert.equal(reversed.revision,revision+1);
+                assert.deepEqual(reversed.input.trades.map(trade=>trade.instrument),["XYZ"]);
+                assert.equal((await api("/accounts")).find(row=>row.id===brokerCash).balance,"13000.00");
             }
             if(id===property){
                 await b.wait("document.querySelector('#property-bill-rows').textContent.includes('900,00')","Remaining amount on the receipt");

@@ -72,6 +72,7 @@ jobs:
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
+          node tests/portfolio_posting.mjs
           node tests/ui_release.mjs
           node tests/cabinet_restore.mjs seed
       - name: Restore the synthetic cabinet from a PostgreSQL backup

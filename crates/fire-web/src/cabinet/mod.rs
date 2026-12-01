@@ -154,6 +154,13 @@ pub(super) enum ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         match error {
+            sqlx::Error::Database(error)
+                if error.constraint() == Some("portfolio_cash_nonnegative") =>
+            {
+                ApiError::Bad(
+                    "Недостаточно собственных средств на брокерском денежном счёте. Маржинальный долг учитывается отдельно.".into(),
+                )
+            }
             sqlx::Error::Database(error) if error.is_unique_violation() => ApiError::Conflict,
             sqlx::Error::Database(error) if error.is_foreign_key_violation() => ApiError::NotFound,
             _ => ApiError::Internal,
@@ -274,6 +281,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
             'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
             'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
+            'portfolio_cash_accounts', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id'), '[]') FROM portfolio_cash_accounts b WHERE profile_id = $1),
+            'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),
             'portfolio_ledger_links', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM portfolio_ledger_links l WHERE profile_id = $1),
             'margin_links', (SELECT coalesce(jsonb_agg(to_jsonb(m) - 'profile_id'), '[]') FROM financial_margin_links m WHERE profile_id=$1),
             'portfolio_objects', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id'), '[]') FROM financial_portfolio_objects l WHERE profile_id = $1),

@@ -47,7 +47,8 @@ pub use margin::{
     calculate_margin,
 };
 pub use portfolio::{
-    Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeKind, calculate_portfolio,
+    Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,
+    calculate_portfolio, portfolio_trade_accounting,
 };
 pub use saved_strategy::{SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved};
 

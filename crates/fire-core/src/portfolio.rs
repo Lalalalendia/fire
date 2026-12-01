@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::money::round_money;
+use crate::money::check_amount;
 use crate::{CalculationError, Currency, Money};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +43,8 @@ impl Trade {
             return Err(CalculationError::InvalidTerms("количество бумаг"));
         }
         let change = match self.kind {
-            TradeKind::Buy if quantity > Decimal::ZERO => -round_money(quantity * price) - fee,
-            TradeKind::Sell if quantity > Decimal::ZERO => round_money(quantity * price) - fee,
+            TradeKind::Buy if quantity > Decimal::ZERO => -consideration(quantity, price) - fee,
+            TradeKind::Sell if quantity > Decimal::ZERO => consideration(quantity, price) - fee,
             TradeKind::Income if quantity.is_zero() => price - fee,
             TradeKind::Expense if quantity.is_zero() => -price - fee,
             _ => {
@@ -53,6 +53,7 @@ impl Trade {
                 ));
             }
         };
+        check_amount(change.abs(), "денежный поток сделки")?;
         Ok(Money::new(change, currency))
     }
 }
@@ -126,7 +127,7 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
                 let sold_basis = if quantity == position.quantity {
                     position.basis
                 } else {
-                    round_money(position.basis * (quantity / position.quantity))
+                    proportional_basis(position.basis, quantity, position.quantity)
                 };
                 position.basis -= sold_basis;
                 position.quantity -= quantity;
@@ -163,7 +164,7 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
         let market_value = if position.quantity.is_zero() {
             Some(Decimal::ZERO)
         } else {
-            mark.map(|mark| round_money(mark.price.amount * position.quantity))
+            mark.map(|mark| consideration(position.quantity, mark.price.amount))
         };
         *realized.entry(c).or_default() += position.realized;
         if let Some(amount) = market_value {
@@ -188,6 +189,24 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
         valued_market_by_currency: money(market),
         missing_marks,
     })
+}
+
+// Validated quantities have at most six fractional places and money two.
+// Even 3,000 maximum-sized trades fit these integer products in i128.
+fn scaled(mut value: Decimal, scale: u32) -> i128 {
+    value.rescale(scale);
+    value.mantissa()
+}
+
+fn consideration(quantity: Decimal, price: Decimal) -> Decimal {
+    let numerator = scaled(quantity, 6) * scaled(price, 2);
+    Decimal::from_i128_with_scale((numerator + 500_000) / 1_000_000, 2)
+}
+
+fn proportional_basis(basis: Decimal, sold: Decimal, total: Decimal) -> Decimal {
+    let numerator = scaled(basis, 2) * scaled(sold, 6);
+    let denominator = scaled(total, 6);
+    Decimal::from_i128_with_scale((numerator + denominator / 2) / denominator, 2)
 }
 
 fn name(label: &str) -> Result<(), CalculationError> {

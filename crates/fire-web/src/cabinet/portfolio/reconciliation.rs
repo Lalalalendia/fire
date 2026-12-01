@@ -249,8 +249,14 @@ pub(super) async fn link(
     .ok_or(ApiError::NotFound)?;
     cash_binding::check_match(&mut tx, owner, id, trade, request.cash_account_id).await?;
     // Serialize receipt classification with savings and other journal consumers.
-    sqlx::query_scalar::<_, Uuid>("SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE")
-        .bind(owner).bind(request.operation_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(request.operation_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     let mut matching: LedgerMatch = sqlx::query_as(
         "SELECT NULL::uuid AS link_id,e.operation_id,e.account_id AS cash_account_id,o.label AS operation_label,a.label AS cash_account_label,false AS generated
          FROM ledger_entries e

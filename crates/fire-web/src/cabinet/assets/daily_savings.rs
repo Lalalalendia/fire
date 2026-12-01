@@ -21,10 +21,15 @@ use super::cash;
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(reconciliation::routes())
-        .route("/object-savings-interest.js",get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                include_str!("../../../static/object-savings-interest.js"))
-        }))
+        .route(
+            "/object-savings-interest.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-savings-interest.js"),
+                )
+            }),
+        )
         .route(
             "/api/v1/cabinet/objects/{id}/daily-savings",
             get(describe).post(configure),
@@ -383,12 +388,14 @@ async fn describe(
             result["past_expected"] = json!(actual.credits);
             result["pending_interest"] = json!(actual.pending_interest);
             match projection {
-                Ok(projection) => result["forecast"] = json!({
-                    "balance":projection.balance,
-                    "pending_interest":projection.pending_interest,
-                    "credits":projection.credits.into_iter().filter(|row| row.date>today).collect::<Vec<_>>(),
-                    "calculation_version":projection.calculation_version,
-                }),
+                Ok(projection) => {
+                    result["forecast"] = json!({
+                        "balance":projection.balance,
+                        "pending_interest":projection.pending_interest,
+                        "credits":projection.credits.into_iter().filter(|row| row.date>today).collect::<Vec<_>>(),
+                        "calculation_version":projection.calculation_version,
+                    })
+                }
                 Err(error) => result["forecast_error"] = json!(error.to_string()),
             }
         }

@@ -28,7 +28,8 @@ export function renderFields(container, object) {
   const loan=["loan","mortgage"].includes(object.kind);
   const deposit=["deposit","savings"].includes(object.kind);
   if(!loan&&!deposit) {
-    container.append(element("p","Объект сохранён как черновик. Его специализированные параметры пока не подключены."));
+    container.append(element("p",["income","expense","property","other"].includes(object.kind)
+      ?"Добавляйте фактические и плановые поступления и расходы ниже.":"Объект сохранён как черновик. Его специализированные параметры пока не подключены."));
     return;
   }
   field(container,"currency","Валюта",terms.principal?.currency??"RUB",currencies.map(c=>[c,c]));

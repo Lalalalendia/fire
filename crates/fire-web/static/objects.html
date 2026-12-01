@@ -66,6 +66,36 @@
           <button id="archive-object" type="button" class="secondary">Архивировать</button>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="object-movements" class="panel parameters stack" hidden>
+          <h2>Доходы и расходы</h2>
+          <form method="post" id="object-movement-form" class="grid">
+            <label>Дата<input name="date" type="date" required></label>
+            <label>Статус<select name="kind"><option value="actual">Факт</option><option value="planned">План</option></select></label>
+            <label>Движение<select name="direction"><option value="in">Доход</option><option value="out">Расход</option></select></label>
+            <label>Сумма<input name="amount" inputmode="decimal" required></label>
+            <label class="span">Название<input name="label" maxlength="120" required></label>
+            <label class="span">Денежный счёт<select name="account_id" required></select></label>
+            <label id="object-repeat" hidden>Ежемесячных движений<input name="occurrences" type="number" min="1" max="120" value="1" required></label>
+            <button type="submit" class="primary span">Добавить движение</button>
+          </form>
+          <details>
+            <summary>Добавить денежный счёт</summary>
+            <form method="post" id="object-cash-form" class="grid">
+              <label>Название<input name="label" maxlength="120" required></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label id="object-cash-person">Кому принадлежит<select name="person_id"></select></label>
+              <button type="submit" class="secondary span">Создать счёт</button>
+            </form>
+          </details>
+          <p>Планы и фактические операции входят в общий журнал. Сопоставление платежа с планом выполняется в разделе «Операции и календарь».</p>
+          <form method="post" id="object-period-form" class="grid">
+            <label>С<input name="from" type="date" required></label>
+            <label>По<input name="through" type="date" required></label>
+            <button type="submit" class="secondary span">Показать период</button>
+          </form>
+          <div id="object-movement-totals" class="stack"></div>
+          <div class="scroll"><table><thead><tr><th>Дата и название</th><th>Сумма</th><th>Статус</th><th>Счёт и человек</th><th></th></tr></thead><tbody id="object-movement-rows"></tbody></table></div>
+        </section>
         <details id="ownership-panel" class="panel table-panel" hidden>
           <summary>Принадлежность и доли</summary>
           <form method="post" id="ownership-form" class="parameters stack">

@@ -1,4 +1,5 @@
 mod calculations;
+mod movements;
 mod ownership;
 mod people;
 
@@ -58,6 +59,23 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route(
             "/api/v1/cabinet/people/{id}",
             axum::routing::post(people::change),
+        )
+        .route(
+            "/object-movements.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-movements.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/cabinet/objects/{id}/movements",
+            get(movements::list).post(movements::create),
+        )
+        .route(
+            "/api/v1/cabinet/objects/{object_id}/movements/{kind}/{id}/remove",
+            axum::routing::post(movements::remove),
         )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))

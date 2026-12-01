@@ -87,7 +87,9 @@ pub(super) async fn list(
         if period.day() != 1 {
             return Err(ApiError::Bad("Выберите расчётный месяц.".into()));
         }
-        return Ok(Json(period_overview(&cabinet, owner, object, period).await?));
+        return Ok(Json(
+            period_overview(&cabinet, owner, object, period).await?,
+        ));
     }
     let rows = sqlx::query_scalar::<_, Value>(
         "SELECT (to_jsonb(b)-'profile_id'-'object_id'-'request')

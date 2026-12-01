@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Мои финансы — FIRE</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/objects.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/cabinet">FIRE<span aria-hidden="true">.</span></a>
+    <nav aria-label="Разделы"><a aria-current="page" href="/cabinet">Мои объекты</a> <a href="/cabinet/ledger">Операции и календарь</a> <a href="/">Стратегии</a> <a href="/tools">Расчёты</a></nav>
+  </div></header>
+  <main class="page">
+    <div class="title"><h1 id="page-title">Мои финансы</h1></div>
+    <p id="objects-status" role="status" aria-live="polite"></p>
+    <form method="post" id="object-access" class="panel parameters compact" hidden>
+      <h2>Личный кабинет</h2>
+      <fieldset class="stack">
+        <label>Действие<select name="mode"><option value="login">Войти</option><option value="register">Регистрация</option><option value="recover">Восстановить доступ</option></select></label>
+        <label>Логин<input name="login" autocomplete="username" minlength="3" maxlength="40" required></label>
+        <label id="object-recovery-input" hidden>Код восстановления<input name="recovery_code" autocomplete="off"></label>
+        <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <button class="primary" type="submit">Продолжить</button>
+      </fieldset>
+    </form>
+    <section id="object-workspace" hidden>
+      <div class="panel-heading cabinet-actions">
+        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+        <button id="object-logout" type="button" class="secondary">Выйти</button>
+      </div>
+      <div id="object-recovery-result" class="panel parameters stack" hidden>
+        <strong>Сохраните одноразовый код восстановления</strong>
+        <label>Код<input id="object-recovery-code" readonly></label>
+        <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
+      </div>
+      <section id="object-overview">
+        <div class="panel parameters stack">
+          <div class="panel-heading"><h2>Финансовые объекты</h2><button class="secondary" id="new-object" type="button">+ Добавить</button></div>
+          <p id="empty-objects">У вас пока нет объектов. Добавьте первый кредит, вклад или другой финансовый инструмент.</p>
+          <div id="object-list" class="object-grid"></div>
+          <button type="button" class="secondary" id="more-objects" hidden>Показать ещё</button>
+        </div>
+        <details class="panel table-panel">
+          <summary>Настройки · Люди</summary>
+          <div class="parameters stack">
+            <p>Люди — записи вашего кабинета, а не отдельные аккаунты. После добавления доступны доли и принадлежность.</p>
+            <div id="people-list" class="stack"></div>
+            <form method="post" id="add-person" class="stack">
+              <label>Имя или псевдоним<input name="label" maxlength="120" required></label>
+              <button type="submit" class="secondary">Добавить человека</button>
+            </form>
+          </div>
+        </details>
+      </section>
+      <section id="object-detail" class="stack" hidden>
+        <a href="/cabinet">← Все объекты</a>
+        <form method="post" id="object-form" class="panel parameters stack">
+          <h2 id="object-type"></h2>
+          <label>Название<input name="label" maxlength="120" required></label>
+          <p id="object-state"></p>
+          <div id="object-fields" class="grid"></div>
+          <button id="save-object" type="submit" class="primary">Сохранить</button>
+          <button id="archive-object" type="button" class="secondary">Архивировать</button>
+        </form>
+        <section id="object-result" class="panel parameters stack" hidden></section>
+        <details id="ownership-panel" class="panel table-panel" hidden>
+          <summary>Принадлежность и доли</summary>
+          <form method="post" id="ownership-form" class="parameters stack">
+            <label>Дата изменения<input name="effective_on" type="date" required></label>
+            <label>На кого оформлен<select name="contract_person_id" required></select></label>
+            <label>Кто платит / получает<select name="flow_person_id" required></select></label>
+            <div id="share-fields" class="stack"></div>
+            <p>Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
+            <button type="submit" class="primary">Сохранить принадлежность</button>
+          </form>
+          <div id="ownership-history" class="parameters stack"></div>
+        </details>
+      </section>
+    </section>
+    <dialog id="object-create" class="panel parameters">
+      <form method="post" id="create-object-form" class="stack">
+        <h2>Создать объект</h2>
+        <label>Тип<select name="kind" required></select></label>
+        <label>Название<input name="label" maxlength="120" required></label>
+        <p>Сначала создаётся пустой объект. Условия можно заполнить после открытия.</p>
+        <button type="submit" class="primary">Создать</button>
+        <button type="button" class="secondary" id="cancel-create">Отмена</button>
+        <p id="create-status" role="status"></p>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>

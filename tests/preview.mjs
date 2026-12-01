@@ -24,7 +24,7 @@ for (const path of ["/", "/tools"]) {
     assert.match(html, /FIRE/);
     assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
 }
-for (const path of ["/styles.css", "/app.js", "/tools.js"]) {
+for (const path of ["/styles.css", "/app.js", "/tools.js", "/loan-tools.js"]) {
     assert.ok((await (await request(path, 200)).text()).length > 100, path);
 }
 
@@ -80,4 +80,21 @@ assert.equal(settlement.payments[0].paid_principal.amount, "836.07");
 assert.equal(settlement.interest.amount, "130.05");
 assert.equal(settlement.total.amount, "99293.98");
 assert.ok((await settle({...payoff, payoff_on:"2024-02-24"}, 422)).error);
-console.log("FIRE preview: pages, assets, health, loan strategies and payoff, leap-year deposit and invalid inputs passed.");
+
+const scheduleInput = {
+    principal:money(120000), annual_percent:"12", issued_on:"2023-12-30", first_payment:"2024-01-31",
+    months:4, kind:"annuity", day_count:"actual_by_calendar_year", as_of:"2024-02-15",
+};
+async function schedule(body, status) {
+    return (await request("/api/v1/tools/loan-schedule", status, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+    })).json();
+}
+const scheduled = await schedule(scheduleInput, 200);
+assert.deepEqual(scheduled.payments.map(row=>row.date), ["2024-01-31","2024-02-29","2024-03-31","2024-04-30"]);
+assert.equal(scheduled.payments[0].payment.amount, "30758.79");
+assert.equal(scheduled.payments.at(-1).remaining.amount, "0.00");
+assert.equal(scheduled.outstanding_principal.amount, "90500.33");
+assert.equal(scheduled.accrued_interest.amount, "445.08");
+assert.ok((await schedule({...scheduleInput, payment_day:32}, 422)).error);
+console.log("FIRE preview: pages, assets, health, loan strategies, schedule and payoff, leap-year deposit and invalid inputs passed.");

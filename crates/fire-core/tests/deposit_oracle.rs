@@ -118,7 +118,21 @@ fn deposits_match_independent_daily_oracle() {
         let start: NaiveDate = start.parse().unwrap();
         for days in [1, 32, 93, 367] {
             let mut offsets = vec![
-                0, 1, 28, 29, 30, 31, 32, 59, 60, 90, 183, 365, 366, days - 1, days,
+                0,
+                1,
+                28,
+                29,
+                30,
+                31,
+                32,
+                59,
+                60,
+                90,
+                183,
+                365,
+                366,
+                days - 1,
+                days,
                 days + 1,
             ];
             offsets.retain(|&offset| offset <= days + 1);

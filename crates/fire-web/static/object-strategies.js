@@ -97,6 +97,15 @@ export function setupSavedStrategies(people,api) {
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
       fields.save_label.value="";
       render(saved.result,saved.label);
+      const selected=new Set([...form.querySelectorAll('input[name="extra_loans"]:checked,input[name="extra_deposits"]:checked')].map(field=>field.value));
+      if(fields.loan.value!==selection.loan||fields.account.value!==selection.account||
+          fields.deposit.value!==selection.deposit||extras.some(id=>!selected.has(id))){
+        // The historical result is still valid, but copying an incomplete
+        // selection would silently change the scope of a fresh calculation.
+        fields.loan.value="";
+        fields.loan.onchange?.();
+        displayMessage("Это исторический результат. Часть исходных объектов недоступна — выберите набор заново для нового сравнения.");
+      }
     }catch(error){if(current()&&request===revision)displayMessage(error.message,true);}
   }
   history.ontoggle=()=>{if(history.open)loadHistory();};

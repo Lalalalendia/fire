@@ -485,6 +485,19 @@ for(const width of [375,1440]){
         assert.ok(await b.evaluate("document.querySelector('input[name=extra_loans]:checked')!==null"));
         assert.ok(await b.evaluate("document.querySelector('input[name=extra_deposits]:checked')!==null"));
         await audit("27-group-history");
+        const renamed=await api("/objects/"+secondLoan);
+        await api("/objects/"+secondLoan,{revision:renamed.revision,label:renamed.label,archived:true,settings:renamed.settings});
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Group choices after archive");
+        await click("#object-strategy-history > summary");
+        await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Сравнение двух кредитов и вкладов'))","Archived group history");
+        await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Сравнение двух кредитов и вкладов")).click());
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('выберите набор заново')","Incomplete historical selection warning");
+        assert.ok(await b.evaluate("!document.querySelector('#object-strategy-form').checkValidity()"));
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),7);
+        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),groupSnapshot);
+        await audit("28-group-archived-history");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

@@ -9,7 +9,7 @@ export async function showMovements(object,people,api,report) {
   const panel=$("object-movements");
   const actual=["income","expense","property","other"].includes(object.kind);
   const plannedOnly=["loan","mortgage","deposit","savings","credit_card","installment","portfolio","margin"].includes(object.kind);
-  panel.hidden=!actual&&!plannedOnly;
+  panel.hidden=(!actual&&!plannedOnly)||(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"));
   $("object-movement-rows").replaceChildren();
   $("object-movement-totals").replaceChildren();
   if(panel.hidden)return;

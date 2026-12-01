@@ -128,6 +128,7 @@ export function renderFields(container, object) {
   const terms=object.settings?.terms ?? {};
   const loan=["loan","mortgage"].includes(object.kind);
   const deposit=["deposit","savings"].includes(object.kind);
+  if(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"))return;
   if(["credit_card","installment"].includes(object.kind)) {
     const s=object.settings??{};
     field(container,"currency","Валюта",s.currency??"RUB",currencies.map(c=>[c,c]));
@@ -213,6 +214,7 @@ export function renderFields(container, object) {
 }
 
 export function readSettings(object, fields) {
+  if(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"))return object.settings??null;
   if(["loan","mortgage"].includes(object.kind)) {
     const months=Number(fields.months)*(fields.term_unit==="years"?12:1);
     if(!Number.isInteger(months)||months<1||months>600) throw new Error("Укажите срок от 1 до 600 месяцев.");
@@ -298,8 +300,8 @@ function loanCurve(container,history) {
 }
 export function renderResult(container,result,object=null) {
   container.replaceChildren();
-  container.hidden=!result;
-  if(!result) return;
+  container.hidden=!result||result.type==="daily_savings";
+  if(container.hidden) return;
   if(result.type==="loan") {
     const dated=result.calculation_model!=="monthly_rate";
     const terms=object?.settings?.terms??{};

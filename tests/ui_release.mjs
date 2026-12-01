@@ -583,6 +583,47 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('input[name=extra_accounts]:checked').value"),paymentAccount);
         assert.equal(await b.evaluate("document.querySelector('input[name=extra_loans]:checked').value"),paymentLoan);
         await audit("30-account-scoped-history");
+        // New savings use one journal balance; the legacy fixed-sum card
+        // exercised earlier in this test retains its original model.
+        const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:"2024-01-30",label:"Начальный остаток накоплений",entries:[
+            {account_id:savingsCash,amount:"36500.00"},{account_id:equity,amount:"-36500.00"}]});
+        await api("/operations",{id:randomUUID(),happened_on:"2024-01-31",label:"Проценты по выписке",entries:[
+            {account_id:savingsCash,amount:"9.99"},{account_id:equity,amount:"-9.99"}]});
+        const daily=await create("savings","Накопления с ежедневным остатком");
+        const dailyPath="/objects/"+daily+"/daily-savings";
+        const beforeDaily=await api("/summary?date="+today);
+        await b.navigate(origin+"/cabinet/objects/"+daily,workspace);
+        await b.wait(visible("daily-savings")+" && document.querySelector('#savings-form select[name=account_id]').options.length>1","Savings choices");
+        await audit("31-savings-draft");
+        await click("#savings-advanced > summary");
+        await click("#savings-add-rate");
+        await run(()=>{
+            const change=document.querySelector("#savings-rates");
+            change.querySelector('[data-field=effective_on]').value="2024-02-01";
+            change.querySelector('[data-field=annual_percent]').value="0";
+            document.querySelector('#savings-form [name=confirmed]').checked=true;
+        });
+        await submit("#savings-form",{account_id:savingsCash,balance_on:"2024-01-30",annual_percent:"10",payment:"monthly_capitalization",day_count:"actual_365_fixed"});
+        await status("Условия накопительного счёта сохранены");
+        await b.wait(visible("savings-forecast"),"Savings projection available");
+        const dailyValue=await api(dailyPath);
+        assert.equal(cents(dailyValue.balance),3650999n);
+        assert.equal(cents(dailyValue.past_expected[0].interest),1000n);
+        assert.equal(cents(dailyValue.pending_interest),0n);
+        assert.equal(cents(dailyValue.forecast.balance),3650999n);
+        const afterDaily=await api("/summary?date="+today);
+        assert.deepEqual(afterDaily.totals,beforeDaily.totals);
+        assert.equal(afterDaily.details.filter(row=>row.id===daily).length,1);
+        assert.equal(cents(afterDaily.details.find(row=>row.id===daily).value),3650999n);
+        assert.ok(await b.evaluate("document.querySelector('#object-valuation').hidden&&document.querySelector('#object-schedule').hidden&&document.querySelector('#object-movements').hidden"));
+        assert.ok(await b.evaluate("document.querySelector('#savings-metrics').textContent.includes('Остаток по журналу')"));
+        await audit("32-savings-linked");
+        await click("#savings-history > summary");
+        await audit("33-savings-history");
+        await b.navigate(origin+"/cabinet",workspace);
+        await b.wait("[...document.querySelectorAll('#object-list a')].some(a=>a.href.endsWith('/"+daily+"')&&a.textContent.includes('Остаток по журналу'))","Savings card uses ledger");
+        await audit("34-savings-list");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

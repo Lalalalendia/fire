@@ -102,7 +102,7 @@ export async function showAssetsOverview(people,api,report) {
 }
 export async function showAssetValuation(object,api,report) {
   const panel=$("object-valuation");
-  panel.hidden=![...assets,...debts].includes(object.kind);
+  panel.hidden=![...assets,...debts].includes(object.kind)||(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"));
   $("object-valuation-history").replaceChildren();
   if(panel.hidden)return;
   const loan=["loan","mortgage"].includes(object.kind);

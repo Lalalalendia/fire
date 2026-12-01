@@ -75,6 +75,27 @@ pub struct SavingsValue {
 /// is rounded once per calendar month; a partial month's rounded amount is
 /// informational only. No maturity, early closure or minimum-month model.
 pub fn calculate_savings(input: &SavingsInput) -> Result<SavingsValue, CalculationError> {
+    calculate(input, None)
+}
+
+/// Use recorded closing balances through actual_through. Interest expected
+/// during that period is calculated but never posted or capitalized again.
+/// Future month-end credits remain hypothetical; the unrounded current
+/// month's accrual is carried over across the fact/projection boundary.
+pub fn calculate_savings_from_ledger(
+    input: &SavingsInput,
+    actual_through: NaiveDate,
+) -> Result<SavingsValue, CalculationError> {
+    if actual_through < input.balance_on || actual_through > input.through {
+        return Err(CalculationError::InvalidDate("граница факта и прогноза"));
+    }
+    calculate(input, Some(actual_through))
+}
+
+fn calculate(
+    input: &SavingsInput,
+    actual_through: Option<NaiveDate>,
+) -> Result<SavingsValue, CalculationError> {
     let c = input.opening.currency;
     let money = |amount| Money::new(amount, c);
     let mut balance = input.opening.checked(c, "исходный остаток")?;
@@ -154,7 +175,8 @@ pub fn calculate_savings(input: &SavingsInput) -> Result<SavingsValue, Calculati
             let interest = accrued.rounded();
             credited += interest;
             check_amount(credited, "выплаченные проценты")?;
-            let capitalized = input.payment == SavingsPayment::MonthlyCapitalization;
+            let capitalized = input.payment == SavingsPayment::MonthlyCapitalization
+                && actual_through.is_none_or(|through| day > through);
             if capitalized {
                 balance += interest;
                 check_amount(balance, "остаток после начисления")?;
@@ -170,7 +192,11 @@ pub fn calculate_savings(input: &SavingsInput) -> Result<SavingsValue, Calculati
     let pending = accrued.rounded();
     check_amount(credited + pending, "накопленные проценты")?;
     Ok(SavingsValue {
-        calculation_version: "daily-savings-v1",
+        calculation_version: if actual_through.is_some() {
+            "daily-savings-ledger-v1"
+        } else {
+            "daily-savings-v1"
+        },
         through: input.through,
         balance: money(balance),
         credited_interest: money(credited),

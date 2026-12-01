@@ -2,6 +2,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use fire_core::{
     Currency, Flow, InterestDayCount, Money, SavingsCredit, SavingsInput, SavingsMovement,
     SavingsPayment, SavingsRateChange, SavingsValue, calculate_savings,
+    calculate_savings_from_ledger,
 };
 use rust_decimal::Decimal;
 
@@ -245,4 +246,30 @@ fn partial_accrual_is_not_cash_and_invalid_withdrawal_is_rejected() {
     terms.movements[0].amount = money(1);
     terms.movements[0].date = terms.balance_on;
     assert!(calculate_savings(&terms).is_err());
+}
+
+#[test]
+fn recorded_interest_is_not_capitalized_twice_and_partial_month_carries() {
+    let mut terms = input(date("2024-01-30"), 30, 3_650_000, Decimal::from(10));
+    terms.movements = vec![SavingsMovement {
+        date: date("2024-01-31"),
+        direction: Flow::In,
+        amount: money(999),
+    }];
+    terms.rate_changes.clear();
+    terms.day_count = InterestDayCount::Actual365Fixed;
+    let cutoff = date("2024-02-01");
+    let forecast = calculate_savings_from_ledger(&terms, cutoff).unwrap();
+    assert_eq!(forecast.calculation_version, "daily-savings-ledger-v1");
+    assert_eq!(forecast.credits[0].interest, money(1000));
+    assert!(!forecast.credits[0].capitalized);
+    assert_eq!(forecast.credits[1].interest, money(29_008));
+    assert!(forecast.credits[1].capitalized);
+    assert_eq!(forecast.balance, money(3_680_007));
+    terms.through = cutoff;
+    let actual = calculate_savings_from_ledger(&terms, cutoff).unwrap();
+    assert_eq!(actual.balance, money(3_650_999));
+    assert_eq!(actual.credited_interest, money(1000));
+    assert_eq!(actual.pending_interest, money(1000));
+    assert!(calculate_savings_from_ledger(&terms, date("2024-01-29")).is_err());
 }

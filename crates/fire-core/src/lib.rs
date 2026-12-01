@@ -43,7 +43,7 @@ pub use loan_rates::LoanRateChange;
 pub use money::{CalculationError, Currency, Money, allocate_balance, allocate_money};
 pub use savings::{
     SavingsCredit, SavingsInput, SavingsMovement, SavingsPayment, SavingsRateChange, SavingsValue,
-    calculate_savings,
+    calculate_savings, calculate_savings_from_ledger,
 };
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

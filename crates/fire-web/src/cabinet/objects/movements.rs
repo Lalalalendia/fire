@@ -77,7 +77,7 @@ async fn object(
     id: Uuid,
 ) -> Result<(String, String, bool), ApiError> {
     sqlx::query_as(
-        "SELECT kind,label,archived FROM financial_objects
+        "SELECT CASE WHEN settings->>'type'='daily_savings' THEN 'daily_savings' ELSE kind END,label,archived FROM financial_objects
          WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(owner)

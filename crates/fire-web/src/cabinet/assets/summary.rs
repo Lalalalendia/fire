@@ -51,6 +51,7 @@ struct CashRow {
     person_id: Uuid,
     object_id: Option<Uuid>,
     object_label: Option<String>,
+    object_kind: Option<String>,
     shares: Option<Value>,
 }
 
@@ -141,7 +142,7 @@ pub(super) async fn report(
     }
     let cash = sqlx::query_as::<_, CashRow>(
         "SELECT a.currency,b.balance,coalesce(a.person_id,a.profile_id) AS person_id,
-                c.object_id,o.label AS object_label,own.shares
+                c.object_id,o.label AS object_label,o.kind AS object_kind,own.shares
          FROM ledger_accounts a
          LEFT JOIN financial_cash_objects c
            ON c.profile_id=a.profile_id AND c.account_id=a.id AND c.linked_on<=$2
@@ -181,6 +182,7 @@ pub(super) async fn report(
              WHERE profile_id=o.profile_id AND object_id=o.id AND valued_on<=$2
              ORDER BY valued_on DESC LIMIT 1) v ON true
          WHERE o.profile_id=$1 AND NOT o.archived
+           AND coalesce(o.settings->>'type','') <> 'daily_savings'
            AND o.kind IN ('property','deposit','savings','portfolio','loan','mortgage','credit_card','installment','margin')
          ORDER BY o.id LIMIT 1001",
     ).bind(owner).bind(query.date).fetch_all(&mut *tx).await?;
@@ -231,7 +233,7 @@ pub(super) async fn report(
             entry.assets += amount;
         }
         if let (Some(id), Some(label)) = (row.object_id, row.object_label) {
-            details.push(json!({"id":id,"kind":"cash","label":label,"value":value,
+            details.push(json!({"id":id,"kind":row.object_kind.as_deref().unwrap_or("cash"),"label":label,"value":value,
                 "allocated":Money::new(amount,value.currency),"valued_on":query.date,
                 "partial":false,"contract_debt":null}));
         }

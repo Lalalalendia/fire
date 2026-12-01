@@ -64,6 +64,7 @@ jobs:
           node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
+          node tests/savings_ledger.mjs
           docker exec -i "$PG_CONTAINER" psql -U postgres -d fire_test -v ON_ERROR_STOP=1 < tests/report_currency_rates.sql
           FIRE_TEST_CBR_FIXTURE=1 node tests/report_currency.mjs
           node tests/ledger_reconciliation.mjs

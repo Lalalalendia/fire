@@ -36,6 +36,11 @@ struct Existing {
 }
 
 fn payments(kind: &str, settings: &Value) -> Result<BTreeMap<NaiveDate, Money>, ApiError> {
+    if settings["type"] == "daily_savings" {
+        return Err(ApiError::Bad(
+            "Накопительный счёт уже учитывается по денежному журналу.".into(),
+        ));
+    }
     let result = calculations::calculate(kind, settings)?;
     let flows: Vec<(NaiveDate, Money)> = match kind {
         "loan" | "mortgage" => {

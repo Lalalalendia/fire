@@ -63,7 +63,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
     const event=p.next_event, overdue=event.date<p.as_of, out=event.direction==="out";
     fact(container,overdue?(out?"Просроченный платёж":"Просроченное поступление"):(out?"Ближайший платёж":"Ближайшее поступление"),
       (out?"−":"+")+formatMoney(event.value),event.date+" · остаток плана");
-  }else if(object.kind!=="cash"&&(object.configured||manual.has(object.kind))){
+  }else if(!p.cash&&object.kind!=="cash"&&(object.configured||manual.has(object.kind))){
     container.append(el("small","Нет неисполненных планов"));
   }
   if(!container.children.length)container.hidden=true;

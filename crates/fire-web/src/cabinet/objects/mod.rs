@@ -316,9 +316,13 @@ async fn update(
             "Настроенный объект можно архивировать, но нельзя очистить его параметры.".into(),
         ));
     }
-    let daily = previous.as_ref().is_some_and(|settings| settings["type"] == "daily_savings");
+    let daily = previous
+        .as_ref()
+        .is_some_and(|settings| settings["type"] == "daily_savings");
     if daily && request.settings != previous {
-        return Err(ApiError::Bad("Условия накопительного счёта меняются в его собственном редакторе.".into()));
+        return Err(ApiError::Bad(
+            "Условия накопительного счёта меняются в его собственном редакторе.".into(),
+        ));
     }
     if let Some(settings) = &request.settings {
         if !daily {

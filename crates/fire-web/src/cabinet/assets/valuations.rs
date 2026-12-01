@@ -72,8 +72,11 @@ pub(super) async fn save(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::NotFound)?;
-    if archived || asset_kind(&kind).is_none()
-        || settings.as_ref().is_some_and(|value| value["type"] == "daily_savings")
+    if archived
+        || asset_kind(&kind).is_none()
+        || settings
+            .as_ref()
+            .is_some_and(|value| value["type"] == "daily_savings")
     {
         return Err(ApiError::Bad(
             "Для этого объекта нельзя указать оценку капитала.".into(),

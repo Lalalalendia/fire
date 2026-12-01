@@ -1,7 +1,8 @@
 use chrono::{Datelike, Days, NaiveDate};
 use fire_core::{
     Currency, Flow, InterestDayCount, Money, SavingsCredit, SavingsInput, SavingsMovement,
-    SavingsPayment, SavingsRateChange, SavingsValue, calculate_savings, calculate_savings_from_ledger,
+    SavingsPayment, SavingsRateChange, SavingsValue, calculate_savings,
+    calculate_savings_from_ledger,
 };
 use rust_decimal::Decimal;
 

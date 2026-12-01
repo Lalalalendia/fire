@@ -18,11 +18,19 @@ use super::cash;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
-        .route("/api/v1/cabinet/objects/{id}/daily-savings", get(describe).post(configure))
-        .route("/object-savings.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                include_str!("../../../static/object-savings.js"))
-        }))
+        .route(
+            "/api/v1/cabinet/objects/{id}/daily-savings",
+            get(describe).post(configure),
+        )
+        .route(
+            "/object-savings.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-savings.js"),
+                )
+            }),
+        )
 }
 
 // Terms contain no principal, ledger balance or invented payment history.
@@ -81,7 +89,11 @@ async fn account(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> Result<Accou
            AND p.id=coalesce(a.person_id,a.profile_id)
          WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND a.system_key IS NULL",
     )
-    .bind(owner).bind(id).fetch_optional(conn).await?.ok_or(ApiError::NotFound)
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(ApiError::NotFound)
 }
 
 fn settings_terms(settings: Value) -> Result<Terms, ApiError> {
@@ -96,10 +108,16 @@ async fn read_input(
     today: NaiveDate,
     through: NaiveDate,
 ) -> Result<SavingsInput, ApiError> {
-    if terms.balance_on > today || !(0..=18_300).contains(&(through - terms.balance_on).num_days())
-        || terms.rate_changes.iter().any(|row| row.effective_on > today)
+    if terms.balance_on > today
+        || !(0..=18_300).contains(&(through - terms.balance_on).num_days())
+        || terms
+            .rate_changes
+            .iter()
+            .any(|row| row.effective_on > today)
     {
-        return Err(ApiError::Bad("Укажите начало учёта и изменения ставок на дату факта; горизонт до 50 лет.".into()));
+        return Err(ApiError::Bad(
+            "Укажите начало учёта и изменения ставок на дату факта; горизонт до 50 лет.".into(),
+        ));
     }
     let currency = currency(account)?;
     let money = |amount| Money::new(amount, currency);
@@ -107,25 +125,43 @@ async fn read_input(
         "SELECT coalesce(sum(e.amount),0) FROM ledger_entries e
          JOIN ledger_operations op ON op.profile_id=e.profile_id AND op.id=e.operation_id
          WHERE e.profile_id=$1 AND e.account_id=$2 AND op.happened_on<=$3",
-    ).bind(owner).bind(account.id).bind(terms.balance_on).fetch_one(&mut *conn).await?;
+    )
+    .bind(owner)
+    .bind(account.id)
+    .bind(terms.balance_on)
+    .fetch_one(&mut *conn)
+    .await?;
     // The contractual base is a daily closing balance, not intraday ordering.
     let rows: Vec<(NaiveDate, Decimal)> = sqlx::query_as(
         "SELECT op.happened_on,sum(e.amount) FROM ledger_entries e
          JOIN ledger_operations op ON op.profile_id=e.profile_id AND op.id=e.operation_id
          WHERE e.profile_id=$1 AND e.account_id=$2 AND op.happened_on>$3 AND op.happened_on<=$4
          GROUP BY op.happened_on ORDER BY op.happened_on LIMIT 4097",
-    ).bind(owner).bind(account.id).bind(terms.balance_on).bind(today).fetch_all(&mut *conn).await?;
+    )
+    .bind(owner)
+    .bind(account.id)
+    .bind(terms.balance_on)
+    .bind(today)
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(SavingsInput {
         balance_on: terms.balance_on,
         through,
         opening: money(opening),
         annual_percent: terms.annual_percent,
         rate_changes: terms.rate_changes.clone(),
-        movements: rows.into_iter().map(|(date, amount)| SavingsMovement {
-            date,
-            direction: if amount.is_sign_negative() { Flow::Out } else { Flow::In },
-            amount: money(amount.abs()),
-        }).collect(),
+        movements: rows
+            .into_iter()
+            .map(|(date, amount)| SavingsMovement {
+                date,
+                direction: if amount.is_sign_negative() {
+                    Flow::Out
+                } else {
+                    Flow::In
+                },
+                amount: money(amount.abs()),
+            })
+            .collect(),
         payment: terms.payment,
         day_count: terms.day_count,
         minimum_balance: terms.minimum_balance.map(money),
@@ -146,16 +182,30 @@ async fn configure(
     let (name, revision, archived, previous): (String, i64, bool, Option<Value>) = sqlx::query_as(
         "SELECT label,revision,archived,settings FROM financial_objects
          WHERE profile_id=$1 AND id=$2 AND kind='savings' FOR UPDATE",
-    ).bind(owner).bind(object).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     if archived || request.revision != revision {
         return Err(ApiError::Conflict);
     }
-    if previous.as_ref().is_some_and(|settings| settings["type"] != "daily_savings") {
-        return Err(ApiError::Bad("Существующий вклад нельзя превратить в денежный счёт без сверки.".into()));
+    if previous
+        .as_ref()
+        .is_some_and(|settings| settings["type"] != "daily_savings")
+    {
+        return Err(ApiError::Bad(
+            "Существующий вклад нельзя превратить в денежный счёт без сверки.".into(),
+        ));
     }
     let current: Option<Uuid> = sqlx::query_scalar(
         "SELECT account_id FROM financial_cash_objects WHERE profile_id=$1 AND object_id=$2",
-    ).bind(owner).bind(object).fetch_optional(&mut *tx).await?;
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_optional(&mut *tx)
+    .await?;
     if current.is_some_and(|id| Some(id) != request.account_id || request.new_account.is_some()) {
         return Err(ApiError::Bad("Подключённый счёт менять нельзя.".into()));
     }
@@ -173,31 +223,54 @@ async fn configure(
     let account_id = match (request.account_id, request.new_account) {
         (Some(id), None) => id,
         (None, Some(new)) => {
-            let created = ledger::insert_account(&mut tx, owner, ledger::NewAccount {
-                label: name, currency: new.currency, person_id: new.person_id,
-                kind: ledger::Kind::Cash,
-            }).await?;
+            let created = ledger::insert_account(
+                &mut tx,
+                owner,
+                ledger::NewAccount {
+                    label: name,
+                    currency: new.currency,
+                    person_id: new.person_id,
+                    kind: ledger::Kind::Cash,
+                },
+            )
+            .await?;
             serde_json::from_value(created["id"].clone()).map_err(|_| ApiError::Internal)?
         }
         _ => return Err(ApiError::Bad("Подключите или создайте один счёт.".into())),
     };
     sqlx::query("SELECT id FROM ledger_accounts WHERE profile_id=$1 AND id=$2 FOR UPDATE")
-        .bind(owner).bind(account_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+        .bind(owner)
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     let account = account(&mut tx, owner, account_id).await?;
     if !account.eligible {
-        return Err(ApiError::Bad("Выберите действующий неброкерский денежный счёт.".into()));
+        return Err(ApiError::Bad(
+            "Выберите действующий неброкерский денежный счёт.".into(),
+        ));
     }
     let source = read_input(&mut tx, owner, &account, &request.terms, today, today).await?;
-    calculate_savings_from_ledger(&source, today).map_err(|error| ApiError::Bad(error.to_string()))?;
+    calculate_savings_from_ledger(&source, today)
+        .map_err(|error| ApiError::Bad(error.to_string()))?;
     let settings = json!({"type":"daily_savings","terms":request.terms});
     let next = if current.is_some() {
         sqlx::query_scalar(
             "UPDATE financial_objects SET settings=$3,revision=revision+1,updated_at=now()
              WHERE profile_id=$1 AND id=$2 RETURNING revision",
-        ).bind(owner).bind(object).bind(settings).fetch_one(&mut *tx).await?
+        )
+        .bind(owner)
+        .bind(object)
+        .bind(settings)
+        .fetch_one(&mut *tx)
+        .await?
     } else {
         sqlx::query("UPDATE financial_objects SET settings=$3 WHERE profile_id=$1 AND id=$2")
-            .bind(owner).bind(object).bind(settings).execute(&mut *tx).await?;
+            .bind(owner)
+            .bind(object)
+            .bind(settings)
+            .execute(&mut *tx)
+            .await?;
         cash::bind_account(&mut tx, owner, object, account.id, account.person_id).await?
     };
     tx.commit().await?;
@@ -212,19 +285,34 @@ async fn describe(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let today = Utc::now().date_naive();
-    let through = range.through.unwrap_or(today.checked_add_days(Days::new(90)).ok_or(ApiError::Internal)?);
+    let through = range.through.unwrap_or(
+        today
+            .checked_add_days(Days::new(90))
+            .ok_or(ApiError::Internal)?,
+    );
     if !(0..=3660).contains(&(through - today).num_days()) {
-        return Err(ApiError::Bad("Горизонт от даты факта до десяти лет.".into()));
+        return Err(ApiError::Bad(
+            "Горизонт от даты факта до десяти лет.".into(),
+        ));
     }
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .execute(&mut *tx).await?;
+        .execute(&mut *tx)
+        .await?;
     let (settings, archived, linked): (Option<Value>, bool, Option<Uuid>) = sqlx::query_as(
         "SELECT o.settings,o.archived,c.account_id FROM financial_objects o
          LEFT JOIN financial_cash_objects c ON c.profile_id=o.profile_id AND c.object_id=o.id
          WHERE o.profile_id=$1 AND o.id=$2 AND o.kind='savings'",
-    ).bind(owner).bind(object).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
-    if settings.as_ref().is_some_and(|value| value["type"] != "daily_savings") {
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if settings
+        .as_ref()
+        .is_some_and(|value| value["type"] != "daily_savings")
+    {
         return Err(ApiError::Bad("У объекта сохранена другая модель.".into()));
     }
     let Some(id) = linked else {
@@ -239,9 +327,14 @@ async fn describe(
                AND NOT EXISTS(SELECT 1 FROM portfolio_cash_accounts b
                  WHERE b.profile_id=a.profile_id AND b.cash_account_id=a.id)
              ORDER BY a.label,a.id",
-        ).bind(owner).fetch_all(&mut *tx).await?;
+        )
+        .bind(owner)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
-        return Ok(Json(json!({"available":if archived { vec![] } else { available },"account":null,"as_of":today})));
+        return Ok(Json(
+            json!({"available":if archived { vec![] } else { available },"account":null,"as_of":today}),
+        ));
     };
     let terms = settings_terms(settings.ok_or(ApiError::Internal)?)?;
     let account = account(&mut tx, owner, id).await?;
@@ -249,7 +342,12 @@ async fn describe(
         "SELECT coalesce(sum(e.amount),0) FROM ledger_entries e
          JOIN ledger_operations op ON op.profile_id=e.profile_id AND op.id=e.operation_id
          WHERE e.profile_id=$1 AND e.account_id=$2 AND op.happened_on<=$3",
-    ).bind(owner).bind(id).bind(today).fetch_one(&mut *tx).await?;
+    )
+    .bind(owner)
+    .bind(id)
+    .bind(today)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut result = json!({"account":{"id":id,"label":account.label,"currency":account.currency,
         "person_id":account.person_id,"eligible":account.eligible},"balance":Money::new(balance,currency(&account)?),
         "as_of":today,"terms":terms,"through":through});

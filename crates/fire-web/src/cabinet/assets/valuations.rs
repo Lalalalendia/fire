@@ -78,6 +78,19 @@ pub(super) async fn save(
         ));
     }
     let currency = json!(input.value.currency);
+    let linked_currency: Option<String> = sqlx::query_scalar(
+        "SELECT currency FROM financial_margin_links WHERE profile_id=$1 AND margin_id=$2",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if linked_currency
+        .as_deref()
+        .is_some_and(|code| currency.as_str() != Some(code))
+    {
+        return Err(ApiError::Bad("Валюта долга привязана к счёту.".into()));
+    }
     sqlx::query(
         "INSERT INTO financial_object_valuations(profile_id,object_id,valued_on,amount,currency)
          VALUES ($1,$2,$3,$4,$5) ON CONFLICT(profile_id,object_id,valued_on)

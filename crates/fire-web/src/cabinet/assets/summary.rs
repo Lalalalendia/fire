@@ -25,6 +25,7 @@ struct ObjectRow {
     label: String,
     settings: Option<Value>,
     portfolio_input: Option<Value>,
+    linked_margin: bool,
     valued_on: Option<NaiveDate>,
     amount: Option<Decimal>,
     currency: Option<String>,
@@ -85,7 +86,12 @@ fn initial(row: &ObjectRow) -> Option<(NaiveDate, Money)> {
 
 fn value_at(row: &ObjectRow, date: NaiveDate) -> Result<Option<(NaiveDate, Money)>, ApiError> {
     let manual = snapshot(row)?;
-    let initial = initial(row).filter(|(on, _)| *on <= date);
+    // A linked margin's calculation is a scenario, not a confirmed balance.
+    let initial = if row.linked_margin {
+        None
+    } else {
+        initial(row).filter(|(on, _)| *on <= date)
+    };
     Ok(match (manual, initial) {
         (Some(manual), Some(initial)) if initial.0 > manual.0 => Some(initial),
         (Some(manual), _) => Some(manual),
@@ -126,15 +132,16 @@ pub(super) async fn report(
          GROUP BY a.profile_id,a.id",
     ).bind(owner).bind(query.date).bind(query.person_id).fetch_all(&mut *tx).await?;
     let rows = sqlx::query_as::<_, ObjectRow>(
-        "SELECT o.id,o.kind,o.label,o.settings,p.input AS portfolio_input,v.valued_on,v.amount,v.currency,own.contract_person_id,
+        "SELECT o.id,o.kind,o.label,o.settings,p.input AS portfolio_input,(m.margin_id IS NOT NULL) AS linked_margin,v.valued_on,v.amount,v.currency,own.contract_person_id,
              (SELECT jsonb_agg(jsonb_build_object('person_id',s.person_id,'share_bps',s.share_bps)
                  ORDER BY s.person_id) FROM financial_object_shares s WHERE s.profile_id=o.profile_id
-                   AND s.object_id=o.id AND s.ownership_revision=own.revision) AS shares
+                   AND s.object_id=coalesce(m.portfolio_object_id,o.id) AND s.ownership_revision=own.revision) AS shares
          FROM financial_objects o
+         LEFT JOIN financial_margin_links m ON m.profile_id=o.profile_id AND m.margin_id=o.id
          LEFT JOIN financial_portfolio_objects l ON l.profile_id=o.profile_id AND l.object_id=o.id
          LEFT JOIN private_portfolios p ON p.profile_id=l.profile_id AND p.id=l.portfolio_id
          JOIN LATERAL (SELECT revision,contract_person_id FROM financial_ownership_sets
-             WHERE profile_id=o.profile_id AND object_id=o.id AND effective_on<=$2
+             WHERE profile_id=o.profile_id AND object_id=coalesce(m.portfolio_object_id,o.id) AND effective_on<=$2
              ORDER BY effective_on DESC,revision DESC LIMIT 1) own ON true
          LEFT JOIN LATERAL (SELECT valued_on,amount,currency FROM financial_object_valuations
              WHERE profile_id=o.profile_id AND object_id=o.id AND valued_on<=$2

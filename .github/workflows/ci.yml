@@ -34,6 +34,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      FIRE_BUILD_COMMIT: ${{ github.sha }}
+      FIRE_EXPECTED_COMMIT: ${{ github.sha }}
       FIRE_DATABASE_URL: postgres://postgres:fire_ci@127.0.0.1:5432/fire_test
       FIRE_LISTEN: 127.0.0.1:8080
       FIRE_PUBLIC_ORIGIN: http://127.0.0.1:8080
@@ -68,13 +70,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t fire:ci .
+      - run: docker build --build-arg FIRE_BUILD_COMMIT="$GITHUB_SHA" -t fire:ci .
       - name: Check container startup
         run: |
           docker run --rm -d --name fire-ci -p 127.0.0.1:8080:8080 fire:ci
           trap 'docker stop fire-ci' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ready
-          node tests/preview.mjs
+          FIRE_EXPECTED_COMMIT="$GITHUB_SHA" node tests/preview.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

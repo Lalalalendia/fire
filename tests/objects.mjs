@@ -111,11 +111,18 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
 // The same navigation is server-rendered, without a late authentication
 // request changing the order, labels or positions of its links.
 let canonicalHeader;
+const buildResponse=await fetch(origin+"/api/v1/version");
+assert.equal(buildResponse.status,200);
+const build=await buildResponse.json();
+if(process.env.FIRE_EXPECTED_COMMIT)assert.equal(build.commit,process.env.FIRE_EXPECTED_COMMIT);
 for(const [path,active] of [["/cabinet","/cabinet"],["/cabinet/objects/"+loan,"/cabinet"],
     ["/cabinet/ledger","/cabinet/ledger"],["/","/"],["/tools","/tools"]]){
     const response=await fetch(origin+path);
     assert.equal(response.status,200,path);
     const html=await response.text();
+    const footer=html.match(/<footer class="build-info"[^>]*>([^<]+)<\/footer>/);
+    assert.ok(footer,path);
+    assert.equal(footer[1],build.label,path);
     const header=html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
     assert.ok(header,path);
     assert.ok(header.includes('href="'+active+'" aria-current="page"'),path);

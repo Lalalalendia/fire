@@ -58,6 +58,7 @@ jobs:
           node tests/object_schedules.mjs
           node tests/object_dated_loans.mjs
           node tests/object_loan_ui.mjs
+          node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
           node --check crates/fire-web/static/object-bills.js

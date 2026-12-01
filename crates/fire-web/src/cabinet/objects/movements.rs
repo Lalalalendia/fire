@@ -170,8 +170,7 @@ pub(super) async fn create(
     let (kind, object_name, archived) = object(&mut tx, owner, id).await?;
     if archived || !manual_kind(&kind) {
         return Err(ApiError::Bad(
-            "Ручные движения доступны в активных объектах доходов, расходов и недвижимости."
-                .into(),
+            "Ручные движения доступны в активных объектах доходов, расходов и недвижимости.".into(),
         ));
     }
     let account: (String, Uuid) = sqlx::query_as(
@@ -190,7 +189,9 @@ pub(super) async fn create(
             actual(&mut tx, owner, id, &object_name, &request, &account, amount).await?;
             vec![request.id]
         }
-        MovementKind::Planned => planned(&mut tx, owner, id, &request, account.1, name, amount).await?,
+        MovementKind::Planned => {
+            planned(&mut tx, owner, id, &request, account.1, name, amount).await?
+        }
     };
     tx.commit().await?;
     Ok(Json(json!({"ids":ids})))

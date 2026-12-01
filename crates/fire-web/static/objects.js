@@ -92,7 +92,7 @@ function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
     link.append(el("strong",object.label),el("span",types[object.kind]),
-      el("small",object.archived?"В архиве":object.configured?"Настроен":"Не настроен"));
+      el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен"));
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
@@ -132,7 +132,7 @@ async function loadDetail() {
   $("page-title").textContent=current.label;
   $("object-type").textContent=types[current.kind];
   objectForm.elements.label.value=current.label;
-  $("object-state").textContent=current.archived?"В архиве":current.settings?"Настроен":"Черновик";
+  $("object-state").textContent=current.archived?"В архиве":["income","expense","property","other"].includes(current.kind)?"Журнал движений":current.settings?"Настроен":"Черновик";
   $("save-object").disabled=current.archived;
   $("archive-object").textContent=current.archived?"Восстановить":"Архивировать";
   renderFields($("object-fields"),current);

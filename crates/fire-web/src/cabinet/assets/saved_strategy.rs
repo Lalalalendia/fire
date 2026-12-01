@@ -109,25 +109,26 @@ async fn compare(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let loan: (Value, Option<Uuid>) = sqlx::query_as(
-        "SELECT o.settings,b.account_id FROM financial_objects o
+    let (loan_settings, linked_account, loan_revision): (Value, Option<Uuid>, i64) =
+        sqlx::query_as(
+            "SELECT o.settings,b.account_id,o.revision FROM financial_objects o
          LEFT JOIN financial_schedule_bindings b ON b.profile_id=o.profile_id AND b.object_id=o.id
          WHERE o.profile_id=$1 AND o.id=$2 AND NOT o.archived
            AND o.kind IN ('loan','mortgage') AND o.settings->>'type'='dated_loan'",
-    )
-    .bind(owner)
-    .bind(request.loan)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ApiError::NotFound)?;
-    if loan.1.is_some_and(|account| account != request.account) {
+        )
+        .bind(owner)
+        .bind(request.loan)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if linked_account.is_some_and(|account| account != request.account) {
         return Err(ApiError::Bad(
             "Выберите счёт, связанный с графиком кредита.".into(),
         ));
     }
-    let loan = scenario_loan(&loan.0, today)?;
-    let deposit = sqlx::query_scalar::<_, Value>(
-        "SELECT settings->'terms' FROM financial_objects WHERE profile_id=$1 AND id=$2 AND NOT archived
+    let loan = scenario_loan(&loan_settings, today)?;
+    let (deposit, deposit_revision): (Value, i64) = sqlx::query_as(
+        "SELECT settings->'terms',revision FROM financial_objects WHERE profile_id=$1 AND id=$2 AND NOT archived
           AND kind IN ('deposit','savings') AND settings->>'type'='deposit'",
     ).bind(owner).bind(request.deposit).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     let deposit_template: DepositTerms =
@@ -200,8 +201,10 @@ async fn compare(
     };
     let result = json!(compare_saved(&source).map_err(|error| ApiError::Bad(error.to_string()))?);
     if let Some(save) = save {
+        let mut snapshot = json!(source);
+        snapshot["object_revisions"] = json!({"loan": loan_revision, "deposit": deposit_revision});
         return Ok(Json(
-            storage::create(&cabinet, owner, &save, selection, json!(source), result).await?,
+            storage::create(&cabinet, owner, &save, selection, snapshot, result).await?,
         ));
     }
     Ok(Json(result))

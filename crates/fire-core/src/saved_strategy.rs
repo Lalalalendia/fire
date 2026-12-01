@@ -251,4 +251,66 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_higher_net_value_can_leave_a_cash_shortfall_before_income() {
+        let date = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let money = |cents| Money::new(Decimal::new(cents, 2), Currency::Rub);
+        let as_of = date("2024-02-28");
+        let bill_date = date("2024-03-10");
+        let input = SavedStrategyInput {
+            as_of,
+            horizon: date("2024-03-31"),
+            opening: money(100_000),
+            reserve: money(5_000),
+            allocation: money(70_000),
+            loan: DatedLoanTerms {
+                principal: money(100_000),
+                annual_percent: Decimal::ZERO,
+                rate_changes: vec![],
+                prepayments: vec![],
+                issued_on: as_of,
+                first_payment: date("2024-04-01"),
+                payment_day: Some(1),
+                months: 12,
+                kind: LoanKind::Annuity,
+                day_count: InterestDayCount::ActualByCalendarYear,
+                as_of: None,
+                calendar: LoanPaymentCalendar::default(),
+            },
+            deposit_template: DepositTerms {
+                principal: money(50_000),
+                annual_percent: Decimal::from(12),
+                start: date("2023-08-01"),
+                maturity: date("2023-09-10"),
+                payment: InterestPayment::AtMaturity,
+                day_count: InterestDayCount::ActualByCalendarYear,
+            },
+            other_plans: vec![
+                CashEvent {
+                    date: bill_date,
+                    amount: money(60_000),
+                    direction: Flow::Out,
+                    label: "Обязательный платёж".into(),
+                },
+                CashEvent {
+                    date: date("2024-03-20"),
+                    amount: money(50_000),
+                    direction: Flow::In,
+                    label: "Поступление".into(),
+                },
+            ],
+        };
+        let result = compare_saved(&input).unwrap();
+        let baseline = &result.variants[0];
+        let deposit = &result.variants[3];
+        // An independent calculation in cents gives 70_000 * 12% * 31 / 366 = 711.475... .
+        assert_eq!(deposit.locked_deposit, money(70_711));
+        assert_eq!(deposit.net, money(-9_289));
+        assert_eq!(baseline.net, money(-10_000));
+        assert_eq!(deposit.cash, money(20_000));
+        assert_eq!(deposit.forecast.minimum[&Currency::Rub], money(-30_000));
+        assert_eq!(deposit.forecast.first_shortfall[&Currency::Rub], bill_date);
+        assert!(baseline.forecast.first_shortfall.is_empty());
+    }
 }

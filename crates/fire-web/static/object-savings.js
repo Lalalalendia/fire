@@ -1,0 +1,115 @@
+import {formatMoney,metricGrid} from "/object-cards.js";
+
+const $=id=>document.getElementById(id);
+const panel=$("daily-savings"),form=$("savings-form"),editor=$("savings-editor"),period=$("savings-period");
+const rates=$("savings-rates");
+const decimal=value=>String(value).trim().replace(/\s/g,"").replace(",",".");
+let generation=0;
+
+function row(values) {
+  const tr=document.createElement("tr");
+  for(const value of values){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+  return tr;
+}
+
+function addRate(change={},max="") {
+  const line=document.createElement("div");line.className="event-editor grid";
+  for(const [name,title,type,value] of [["effective_on","Дата","date",change.effective_on],["annual_percent","Ставка, %","text",change.annual_percent]]){
+    const label=document.createElement("label");label.textContent=title;
+    const input=document.createElement("input");input.name=name;input.type=type;input.required=true;
+    input.value=value??"";if(type==="date"&&max)input.max=max;else input.inputMode="decimal";
+    label.append(input);line.append(label);
+  }
+  const remove=document.createElement("button");remove.type="button";remove.className="secondary span";
+  remove.textContent="Удалить";remove.onclick=()=>line.remove();line.append(remove);rates.append(line);
+}
+
+export function clearSavings() {
+  generation++;
+  panel.hidden=true;form.onsubmit=null;period.onsubmit=null;
+  form.reset();period.reset();editor.open=false;rates.replaceChildren();
+  form.elements.account_id.replaceChildren();
+  for(const id of ["savings-metrics","savings-forecast-metrics","savings-past-rows","savings-future-rows"])$(id).replaceChildren();
+  $("savings-note").textContent="";
+  $("savings-history").hidden=true;$("savings-history").open=false;
+  $("savings-forecast").hidden=true;$("savings-journal").hidden=true;
+  $("savings-no-account").hidden=true;
+}
+export async function showSavings(object,people,api,report,reload) {
+  clearSavings();
+  if(object.kind!=="savings"||object.settings&&object.settings.type!=="daily_savings")return;
+  const scope=generation,active=()=>generation===scope;
+  const path="/objects/"+object.id+"/daily-savings";
+  let data=await api(path);
+  if(!active())return;
+  panel.hidden=false;
+  const names=new Map(people.map(person=>[person.id,person.label]));
+  const select=form.elements.account_id;
+  const account=data.account;
+  select.replaceChildren(new Option("Выбрать счёт",""),...(account?[account]:data.available).map(a=>
+    new Option([a.label,a.currency,names.get(a.person_id)].filter(Boolean).join(" · "),a.id)));
+  select.value=account?.id??"";
+  select.disabled=Boolean(account);
+  $("savings-no-account").hidden=Boolean(account)||data.available?.length>0;
+  editor.hidden=object.archived||Boolean(account&&!account.eligible)||(!account&&!data.available?.length);
+  editor.open=!account;
+  form.elements.balance_on.max=data.as_of;
+  const terms=data.terms??{};
+  form.elements.balance_on.value=terms.balance_on??data.as_of;
+  form.elements.annual_percent.value=terms.annual_percent??"";
+  form.elements.payment.value=terms.payment??"monthly_capitalization";
+  form.elements.day_count.value=terms.day_count??"actual_365_fixed";
+  form.elements.minimum_balance.value=terms.minimum_balance??"";
+  form.elements.maximum_eligible.value=terms.maximum_eligible??"";
+  form.elements.confirmed.checked=Boolean(account);
+  for(const change of terms.rate_changes??[])addRate(change,data.as_of);
+  $("savings-advanced").open=Boolean(terms.minimum_balance||terms.maximum_eligible||terms.rate_changes?.length);
+  $("savings-add-rate").onclick=()=>addRate({},data.as_of);
+  if(!account)$("savings-note").textContent="Подключите один денежный счёт. Для фиксированного вклада используйте отдельный тип «Вклад».";
+  function render(model) {
+    const metrics=$("savings-metrics");
+    metrics.replaceChildren();
+    if(!model.account)return;
+    const entries=[["Остаток по журналу",formatMoney(model.balance),"На "+model.as_of]];
+    if(model.pending_interest)entries.push(["Начислено, но не выплачено (расчёт)",formatMoney(model.pending_interest),"Не входит в фактический остаток"]);
+    metricGrid(metrics,entries);
+    $("savings-note").textContent=model.calculation_error
+      ?"Расчёт недоступен: "+model.calculation_error
+      :"История процентов расчётная. Подтверждённые поступления уже входят в остаток журнала; повторной капитализации факта нет.";
+    $("savings-journal").hidden=false;
+    $("savings-history").hidden=!model.past_expected?.length;
+    $("savings-past-rows").replaceChildren(...(model.past_expected??[]).map(credit=>row([credit.date,formatMoney(credit.interest)])));
+    $("savings-forecast").hidden=false;
+    period.elements.through.min=model.as_of;period.elements.through.value=model.through;
+    const preview=$("savings-forecast-metrics");preview.replaceChildren();
+    $("savings-future-rows").replaceChildren();
+    if(!model.forecast)return;
+    metricGrid(preview,[["Остаток на конец прогноза",formatMoney(model.forecast.balance)],["Начислено к концу прогноза",formatMoney(model.forecast.pending_interest)]]);
+    $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>row([credit.date,formatMoney(credit.interest),credit.capitalized?"Капитализация":"Отдельная выплата"])));
+  }
+  render(data);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=form.querySelector('button[type="submit"]');button.disabled=true;
+    try{
+      const fields=form.elements;
+      const rate_changes=[...rates.children].map(line=>({effective_on:line.querySelector('[name="effective_on"]').value,
+        annual_percent:decimal(line.querySelector('[name="annual_percent"]').value)}));
+      const optional=name=>fields[name].value.trim()?decimal(fields[name].value):null;
+      await api(path,{revision:object.revision,account_id:select.value,terms:{
+        balance_on:fields.balance_on.value,annual_percent:decimal(fields.annual_percent.value),payment:fields.payment.value,
+        day_count:fields.day_count.value,minimum_balance:optional("minimum_balance"),maximum_eligible:optional("maximum_eligible"),rate_changes}});
+      if(active()){await reload();report("Условия накопительного счёта сохранены.");}
+    }catch(error){if(active())report(error.message,true);}
+    finally{button.disabled=false;}
+  };
+  period.onsubmit=async event=>{
+    event.preventDefault();
+    const button=period.querySelector('button[type="submit"]');button.disabled=true;
+    try{
+      const model=await api(path+"?through="+encodeURIComponent(period.elements.through.value));
+      if(active()){data=model;render(data);}
+    }catch(error){if(active())report(error.message,true);}
+    finally{button.disabled=false;}
+  };
+}

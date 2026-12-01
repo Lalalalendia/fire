@@ -38,7 +38,10 @@ pub(super) async fn check_match(
     let incompatible: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM portfolio_cash_accounts WHERE profile_id=$1
             AND ((portfolio_id=$2 AND broker_account=$3 AND currency=$4 AND cash_account_id<>$5)
-                OR (cash_account_id=$5 AND (portfolio_id<>$2 OR broker_account<>$3 OR currency<>$4))))",
+                OR (cash_account_id=$5 AND (portfolio_id<>$2 OR broker_account<>$3 OR currency<>$4))))
+            OR EXISTS(SELECT 1 FROM financial_cash_objects c
+                JOIN financial_objects o ON o.profile_id=c.profile_id AND o.id=c.object_id
+                WHERE c.profile_id=$1 AND c.account_id=$5 AND o.settings->>'type'='daily_savings')",
     )
     .bind(owner)
     .bind(portfolio)

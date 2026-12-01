@@ -8,6 +8,7 @@ import {setupCalendarActivity, clearCalendarActivity} from "/calendar-activity.j
 import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "/object-strategies.js";
 import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
 import {showCash, clearCash} from "/object-cash.js";
+import {showSavings, clearSavings} from "/object-savings.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -98,6 +99,7 @@ function hidePrivate() {
   $("object-movement-form").reset();
   $("object-cash-form").reset();
   clearCash();
+  clearSavings();
   $("object-movement-form").elements.account_id.replaceChildren();
   $("share-fields").replaceChildren();
   objectForm.reset();
@@ -198,7 +200,7 @@ function showOwnership(object) {
   const panel=$("ownership-panel");
   panel.hidden=people.length<=1||Boolean(object.margin_link);
   if(panel.hidden||!latest)return;
-  $("ownership-note").textContent=object.kind==="cash"
+  $("ownership-note").textContent=object.kind==="cash"||object.settings?.type==="daily_savings"
     ?"Сумма долей — 100%. Доли распределяют капитал, а доступные деньги и операции в календаре относятся к владельцу счёта в журнале."
     :"Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.";
   const active=people.filter(p=>!p.archived);
@@ -239,7 +241,8 @@ async function loadDetail() {
   renderResult(result,current.result,current);
   const contract=current.result?.type==="loan"||current.result?.type==="deposit";
   const journal=["income","expense","other","property"].includes(current.kind);
-  if(contract||journal||["portfolio","cash"].includes(current.kind)) {
+  const savings=current.kind==="savings"&&(!current.settings||current.settings.type==="daily_savings");
+  if(contract||journal||savings||["portfolio","cash"].includes(current.kind)) {
     let editor=$("loan-editor");
     if(!editor) {
       editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
@@ -249,6 +252,7 @@ async function loadDetail() {
     if(contract)editor.before(result);
     else if(current.kind==="portfolio")editor.before($("object-portfolio"));
     else if(current.kind==="cash")editor.before($("cash-account"));
+    else if(savings)editor.before($("daily-savings"));
     else {
       if(current.kind==="property")editor.before($("property-bills"));
       editor.before($("object-movements"));
@@ -259,6 +263,7 @@ async function loadDetail() {
   if(current.kind==="cash"&&await showCash(current,people,api,report,loadDetail)&&!current.archived) {
     $("object-state").textContent="Настроен";
   }
+  await showSavings(current,people,api,report,loadDetail);
   await showMovements(current,people,api,report);
   await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
   const linked=await showPortfolio(current,api,report);

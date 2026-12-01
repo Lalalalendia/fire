@@ -58,6 +58,7 @@ struct Account {
     label: String,
     currency: String,
     person_id: Uuid,
+    eligible: bool,
 }
 
 fn currency(account: &Account) -> Result<Currency, ApiError> {
@@ -66,12 +67,12 @@ fn currency(account: &Account) -> Result<Currency, ApiError> {
 
 async fn account(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> Result<Account, ApiError> {
     sqlx::query_as(
-        "SELECT a.id,a.label,a.currency,coalesce(a.person_id,a.profile_id) AS person_id
+        "SELECT a.id,a.label,a.currency,coalesce(a.person_id,a.profile_id) AS person_id,
+            (NOT p.archived AND NOT EXISTS(SELECT 1 FROM portfolio_cash_accounts b
+               WHERE b.profile_id=a.profile_id AND b.cash_account_id=a.id)) AS eligible
          FROM ledger_accounts a JOIN financial_people p ON p.profile_id=a.profile_id
            AND p.id=coalesce(a.person_id,a.profile_id)
-         WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND a.system_key IS NULL
-           AND NOT p.archived AND NOT EXISTS(SELECT 1 FROM portfolio_cash_accounts b
-             WHERE b.profile_id=a.profile_id AND b.cash_account_id=a.id)",
+         WHERE a.profile_id=$1 AND a.id=$2 AND a.kind='cash' AND a.system_key IS NULL",
     )
     .bind(owner).bind(id).fetch_optional(conn).await?.ok_or(ApiError::NotFound)
 }
@@ -162,7 +163,12 @@ async fn configure(
             return Err(ApiError::Bad("У объекта уже есть оценки или платежи. Создайте отдельную карточку для денежного счёта.".into()));
         }
     }
+    sqlx::query("SELECT id FROM ledger_accounts WHERE profile_id=$1 AND id=$2 FOR UPDATE")
+        .bind(owner).bind(request.account_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     let account = account(&mut tx, owner, request.account_id).await?;
+    if !account.eligible {
+        return Err(ApiError::Bad("Выберите действующий неброкерский денежный счёт.".into()));
+    }
     let source = read_input(&mut tx, owner, &account, &request.terms, today, today).await?;
     calculate_savings_from_ledger(&source, today).map_err(|error| ApiError::Bad(error.to_string()))?;
     let settings = json!({"type":"daily_savings","terms":request.terms});
@@ -227,7 +233,7 @@ async fn describe(
          WHERE e.profile_id=$1 AND e.account_id=$2 AND op.happened_on<=$3",
     ).bind(owner).bind(id).bind(today).fetch_one(&mut *tx).await?;
     let mut result = json!({"account":{"id":id,"label":account.label,"currency":account.currency,
-        "person_id":account.person_id},"balance":Money::new(balance,currency(&account)?),
+        "person_id":account.person_id,"eligible":account.eligible},"balance":Money::new(balance,currency(&account)?),
         "as_of":today,"terms":terms,"through":through});
     let source = read_input(&mut tx, owner, &account, &terms, today, through).await;
     tx.commit().await?;

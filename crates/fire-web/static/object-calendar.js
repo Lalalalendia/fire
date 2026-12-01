@@ -148,7 +148,7 @@ export async function showCalendar(people,api,report) {
 }
 export async function showSchedule(object,people,api,report,reload) {
   const panel=$("object-schedule");
-  panel.hidden=!object.settings||!["loan","mortgage","deposit","savings"].includes(object.kind);
+  panel.hidden=!object.settings||object.settings.type==="daily_savings"||!["loan","mortgage","deposit","savings"].includes(object.kind);
   if(panel.hidden)return;
   const form=$("schedule-form"), create=$("schedule-account-form");
   const names=new Map(people.map(p=>[p.id,p.label]));

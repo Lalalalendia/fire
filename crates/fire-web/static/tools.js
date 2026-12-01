@@ -67,14 +67,21 @@ const tools = {
         flows:rows(v.flows).map(([date,coupon,redemption])=>({date,coupon_per_unit:money(coupon,c),redemption_per_unit:money(redemption,c)}))};
     },
     render(r,c,input) {
+      const complete = Number(r.remaining_nominal.amount)===0;
       const annual = r.annual_yield_percent===null?"—":r.annual_yield_percent+" %";
+      const explanation = !complete
+        ?"График неполный: непогашенный номинал не оценён, итоговая прибыль и доходность неизвестны."
+        :r.annual_yield_percent===null
+          ?"Доходность вне поддерживаемого диапазона расчёта."
+          :"Годовая доходность рассчитана по датированным потокам на базе фактических дней / 365.";
       return [
         figures([["Сумма покупки",format(r.purchase_cost)],["НКД",format(r.accrued_coupon)],
           ["Купоны",format(r.coupon_total)],["Погашение",format(r.redemption_total)],
-          ["Прибыль до налогов",format(r.gross_profit)],["Доходность по графику",annual]]),
-        notice("Годовая доходность рассчитана по датированным потокам на базе фактических дней / 365."+ (r.projected_coupon?" Часть выплат задана как прогноз.":"")),
+          ["Непогашенный номинал",format(r.remaining_nominal)],
+          [complete?"Прибыль до налогов":"Денежный результат по графику",format(r.gross_profit)],["Доходность по графику",annual]]),
+        notice(explanation+(r.projected_coupon?" Часть выплат задана как прогноз.":"")),
         table("Денежные потоки",["Дата","Операция","Сумма"],r.cash_events.map(e=>[e.date,e.label,(e.direction==="out"?"−":"+")+format(e.amount)])),
-        compareBond(input,r),
+        complete?compareBond(input,r):null,
       ];
     },
   },

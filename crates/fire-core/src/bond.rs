@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::money::{check_horizon, check_rate, round_money};
+use crate::money::{check_amount, check_horizon, check_rate, round_money};
 use crate::{CalculationError, CashEvent, Flow, Money};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +32,8 @@ pub struct BondValuation {
     pub purchase_cost: Money,
     pub coupon_total: Money,
     pub redemption_total: Money,
+    pub remaining_nominal: Money,
+    /// Net cash flow for the supplied schedule; profit only when fully redeemed.
     pub gross_profit: Money,
     pub annual_yield_percent: Option<Decimal>,
     pub projected_coupon: bool,
@@ -57,6 +59,7 @@ pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationErr
     let accrued = accrued * quantity;
     let clean = round_money(nominal * input.clean_price_percent * quantity / Decimal::ONE_HUNDRED);
     let paid = clean + accrued + commission;
+    check_amount(paid, "стоимость покупки")?;
     if paid.is_zero() {
         return Err(CalculationError::InvalidAmount("стоимость покупки"));
     }
@@ -79,6 +82,8 @@ pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationErr
         }
         let coupon = flow.coupon_per_unit.checked(c, "купон на бумагу")? * quantity;
         let principal = flow.redemption_per_unit.checked(c, "погашение на бумагу")? * quantity;
+        check_amount(coupon, "сумма купона")?;
+        check_amount(principal, "сумма погашения")?;
         coupons += coupon;
         redemption += principal;
         for (amount, label) in [(coupon, "Купон"), (principal, "Погашение номинала")]
@@ -98,12 +103,19 @@ pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationErr
             payments.push((elapsed as f64 / 365.0, weight));
         }
     }
-    if redemption > nominal * quantity {
+    let total_nominal = nominal * quantity;
+    if redemption > total_nominal {
         return Err(CalculationError::InvalidAmount("погашение номинала"));
     }
     if payments.is_empty() {
         return Err(CalculationError::InvalidTerms("будущие выплаты"));
     }
+    let remaining_nominal = total_nominal - redemption;
+    let annual_yield_percent = if remaining_nominal.is_zero() {
+        yield_percent(&payments)
+    } else {
+        None
+    };
     cash_events.sort_by_key(|event| event.date);
     Ok(BondValuation {
         clean_price: Money::new(clean, c),
@@ -111,8 +123,9 @@ pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationErr
         purchase_cost: Money::new(paid, c),
         coupon_total: Money::new(coupons, c),
         redemption_total: Money::new(redemption, c),
+        remaining_nominal: Money::new(remaining_nominal, c),
         gross_profit: Money::new(coupons + redemption - paid, c),
-        annual_yield_percent: yield_percent(&payments),
+        annual_yield_percent,
         projected_coupon: input.projected_coupon,
         cash_events,
     })

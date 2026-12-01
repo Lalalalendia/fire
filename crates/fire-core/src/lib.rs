@@ -10,6 +10,7 @@ mod deposit;
 mod loan;
 mod loan_calendar;
 mod loan_payoff;
+mod loan_rates;
 mod margin;
 mod money;
 mod portfolio;
@@ -32,6 +33,7 @@ pub use loan_calendar::{
 pub use loan_payoff::{
     LoanDatedPayment, LoanPayoff, LoanPayoffPayment, LoanPayoffTerms, calculate_loan_payoff,
 };
+pub use loan_rates::LoanRateChange;
 pub use money::{CalculationError, Currency, Money, allocate_money};
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

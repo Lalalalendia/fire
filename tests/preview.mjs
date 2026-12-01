@@ -114,4 +114,16 @@ assert.deepEqual(shifted.payments.map(row=>[row.scheduled_on,row.date,row.accrua
 ]);
 assert.equal(Number(shifted.outstanding_principal.amount),36500);
 assert.equal(Number(shifted.accrued_interest.amount),30);
+const variable = await schedule({
+    ...scheduleInput, rate_changes:[{effective_on:"2024-02-10",annual_percent:"18"},
+        {effective_on:"2024-02-29",annual_percent:"6"}],
+}, 200);
+assert.deepEqual(variable.payments[0], scheduled.payments[0]);
+assert.equal(variable.payments[1].interest.amount, "1127.55");
+assert.equal(variable.payments[1].payment.amount, "30695.92");
+assert.equal(variable.accrued_interest.amount, "534.10");
+const payoffWithRates = await settle({
+    ...payoff, rate_changes:[{effective_on:"2024-02-29",annual_percent:"0"}],
+}, 200);
+assert.equal(payoffWithRates.total.amount, "99261.47");
 console.log("FIRE preview: pages, assets, health, loan strategies, schedule and payoff, leap-year deposit and invalid inputs passed.");

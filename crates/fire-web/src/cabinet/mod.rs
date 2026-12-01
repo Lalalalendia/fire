@@ -290,7 +290,9 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM financial_people p WHERE profile_id = $1),
             'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id'), '[]') FROM financial_objects o WHERE profile_id = $1),
             'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
-            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1)
+            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1),
+            'object_actuals', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_actuals s WHERE profile_id = $1),
+            'object_plans', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_plans s WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

@@ -1,4 +1,5 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
+import {showMovements} from "/object-movements.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -48,6 +49,11 @@ function hidePrivate() {
   $("object-fields").replaceChildren();
   $("object-result").replaceChildren();
   $("ownership-history").replaceChildren();
+  $("object-movement-rows").replaceChildren();
+  $("object-movement-totals").replaceChildren();
+  $("object-movement-form").reset();
+  $("object-cash-form").reset();
+  $("object-movement-form").elements.account_id.replaceChildren();
   $("share-fields").replaceChildren();
   objectForm.reset();
   ownershipForm.reset();
@@ -132,6 +138,7 @@ async function loadDetail() {
   renderFields($("object-fields"),current);
   renderResult($("object-result"),current.result);
   showOwnership(current);
+  await showMovements(current,people,api,report);
 }
 async function refresh() {
   const seq=++loadSequence;

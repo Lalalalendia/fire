@@ -51,7 +51,8 @@ pub use portfolio::{
     calculate_portfolio, portfolio_trade_accounting,
 };
 pub use saved_strategy::{
-    SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved, compare_saved_alternatives,
+    SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved,
+    compare_saved_alternatives,
 };
 
 mod strategy;

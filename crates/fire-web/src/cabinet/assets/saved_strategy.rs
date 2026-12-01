@@ -247,7 +247,9 @@ async fn compare(
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut result = json!(calculated);
     if grouped {
-        let variants = result["variants"].as_array_mut().ok_or(ApiError::Internal)?;
+        let variants = result["variants"]
+            .as_array_mut()
+            .ok_or(ApiError::Internal)?;
         for (row, variant) in variants.iter_mut().zip(&calculated.variants) {
             if let Some(index) = variant.target_index {
                 let (id, name) = if row["strategy"] == "deposit" {
@@ -269,10 +271,18 @@ async fn compare(
             snapshot["extra_loans"] = json!(loan_terms);
             snapshot["extra_deposits"] = json!(deposit_terms);
             snapshot["object_revisions"]["extra_loans"] = json!(
-                loans.iter().skip(1).map(|row| json!({"id":row.0,"revision":row.4})).collect::<Vec<_>>()
+                loans
+                    .iter()
+                    .skip(1)
+                    .map(|row| json!({"id":row.0,"revision":row.4}))
+                    .collect::<Vec<_>>()
             );
             snapshot["object_revisions"]["extra_deposits"] = json!(
-                deposits.iter().skip(1).map(|row| json!({"id":row.0,"revision":row.3})).collect::<Vec<_>>()
+                deposits
+                    .iter()
+                    .skip(1)
+                    .map(|row| json!({"id":row.0,"revision":row.3}))
+                    .collect::<Vec<_>>()
             );
         }
         return Ok(Json(

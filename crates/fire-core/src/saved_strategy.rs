@@ -106,9 +106,12 @@ pub fn compare_saved_alternatives(
             (Strategy::ReducePayment, PrepaymentMode::ReducePayment),
         ] {
             let alternative = project_loan(input, loan, decision_on, Some(mode))?;
-            let projections = baseline.iter().enumerate().map(|(i, original)| {
-                if i == index { &alternative } else { original }
-            });
+            let projections =
+                baseline.iter().enumerate().map(
+                    |(i, original)| {
+                        if i == index { &alternative } else { original }
+                    },
+                );
             variants.push(variant(
                 input,
                 decision_on,

@@ -93,7 +93,7 @@ assert.equal(minor(one.months.find(m=>m.currency==="RUB").closing),84999n);
 
 // Real served template and scripts; read-only fixture from the PostgreSQL test.
 const pages=new Map();
-for(const path of ["/cabinet","/object-calendar.js","/styles.css"]){
+for(const path of ["/cabinet","/object-calendar.js","/object-cards.js","/styles.css"]){
     const res=await fetch(origin+path);assert.equal(res.status,200,path);
     pages.set(path,await res.text());
 }
@@ -114,7 +114,7 @@ try {
     check(rows.children[0].open&&!rows.children[1].open,"Only first month expanded initially");
     check(rows.children[0].textContent.includes("2024-01-31"),"Daily deficit date");
     check(rows.children[0].textContent.includes("Риск дефицита"),"Intraday deficit despite positive ending");
-    check(rows.children[0].textContent.includes("100.01 RUB"),"Unmatched overdue amount");
+    check(rows.children[0].textContent.includes("100,01 ₽"),"Unmatched overdue amount");
     check(rows.children[1].textContent.includes("Нет неисполненных движений"),"Empty month preserves balances");
     check(rows.children[2].textContent.includes("2024-03-03"),"Currency-specific deficit");
     check(!rows.textContent.includes("Остаток на дату факта"),"Synthetic opening excluded from events");

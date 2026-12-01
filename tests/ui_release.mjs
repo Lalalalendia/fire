@@ -55,6 +55,7 @@ for(const width of [375,1440]){
                 header:[...document.querySelectorAll(".topbar,.topbar .brand,.topbar nav a")].map(rect),
                 navigation:document.querySelectorAll('.topbar [aria-current="page"]').length,
                 width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+                overflowing:[...main.querySelectorAll("*")].filter(e=>e.getClientRects().length&&!e.closest(".scroll")&&e.getBoundingClientRect().right>document.documentElement.clientWidth+1).slice(0,12).map(e=>({tag:e.tagName,id:e.id,classes:typeof e.className==="string"?e.className:"svg",width:e.getBoundingClientRect().width})),
                 footer:footer?.textContent,
                 footerBelow:footer&&main&&footer.getBoundingClientRect().top>=main.getBoundingClientRect().bottom-1,
                 errors:[...document.querySelectorAll("[data-error]")].filter(e=>e.getClientRects().length&&e.textContent.trim()).map(e=>e.textContent)
@@ -178,6 +179,11 @@ for(const width of [375,1440]){
         ]){
             await detail(id,label,ready);
             await audit(name);
+            if(id===portfolio){
+                assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth >= document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Positions table present");
+                if(width===375)assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth > document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Wide positions table scrolls internally");
+                await b.capture(join(folder,width+"-12-positions.png"),"#object-portfolio-value details");
+            }
             if(id===property){
                 await click("#bill-add");await audit("14-property-bill-editor");
                 await b.capture(join(folder,width+"-14-bill-entry-fields.png"),"#bill-editor");

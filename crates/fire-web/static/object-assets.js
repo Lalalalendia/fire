@@ -3,7 +3,7 @@ import {formatMoney} from "/object-cards.js";
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
-const fmt=value=>value?value.amount+" "+value.currency:"Не указано";
+const fmt=formatMoney;
 const assets=["property","deposit","savings","portfolio"], debts=["loan","mortgage","credit_card","installment","margin"];
 function bind(form,action,report,disabled=false) {
   const button=form.querySelector('button[type="submit"]');
@@ -33,12 +33,12 @@ export async function showAssetsOverview(people,api,report) {
     for(const t of data.totals) {
       const card=el("div");card.className="panel capital-card";
       const caption=el("span","Известный чистый капитал · "+t.currency);caption.className="muted-copy";
-      const value=el("strong",t.net+" "+t.currency);value.className="capital-value";
+      const value=el("strong",fmt({amount:t.net,currency:t.currency}));value.className="capital-value";
       const metrics=el("div");metrics.className="capital-metrics";
       for(const [label,amount] of [["Деньги",t.cash],["Активы",t.assets],["Обязательства",t.debt]]) {
-        const metric=el("div");metric.append(el("span",label),el("strong",amount+" "+t.currency));metrics.append(metric);
+        const metric=el("div");metric.append(el("span",label),el("strong",fmt({amount,currency:t.currency})));metrics.append(metric);
       }
-      card.append(caption,value,metrics,el("small","Договорный долг (справочно): "+t.contract_debt+" "+t.currency));
+      card.append(caption,value,metrics,el("small","Договорный долг (справочно): "+fmt({amount:t.contract_debt,currency:t.currency})));
       cards.push(card);
     }
     if(!cards.length){

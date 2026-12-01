@@ -134,7 +134,7 @@ try {
   check(calls.find(c=>c.body).body.value.currency==="RUB","Disabled currency still sent");
   const valuationHistory=document.querySelector("#object-valuation-history");
   check(valuationHistory.textContent.includes("Есть расхождение"),"Mismatch rendered");
-  check(valuationHistory.textContent.includes("0.01 RUB"),"Exact difference displayed");
+  check(valuationHistory.textContent.includes("0,01 ₽"),"Exact difference displayed");
   check(valuationHistory.textContent.includes("Не учтены неподтверждённые досрочные платежи: 1"),"Pending payment warning");
   check(notices.some(n=>n.message==="Остаток сохранён."&&!n.error),"Save confirmed independently");
   await showAssetValuation({id:"loan-id",kind:"property"},mockApi,()=>{});

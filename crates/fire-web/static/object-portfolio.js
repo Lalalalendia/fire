@@ -14,7 +14,7 @@ async function showMargins(object,portfolio,api,report) {
     if(!positions.length)section.append(el("p","Нет открытых позиций на дату оценки."));
     for(const position of positions){
       const value=position.market_value;
-      section.append(el("p",position.instrument+" · "+(value?value.amount+" "+value.currency:"Нет котировки")));
+      section.append(el("p",position.instrument+" · "+(value?formatMoney(value):"Нет котировки")));
     }
     for(const margin of margins.filter(m=>m.broker_account===name)){
       const link=el("a",margin.label+(margin.archived?" · Архив":""));
@@ -91,7 +91,7 @@ function showReconciliation(object,portfolio) {
     if(snapshot.revision!==portfolio.revision)throw new Error("Портфель изменился. Откройте карточку заново.");
     rows=snapshot.trades;
     tradeSelect.replaceChildren(...rows.map(r=>new Option([r.trade.date,r.trade.account,r.trade.instrument,
-      kinds[r.trade.kind],r.cash_change.amount+" "+r.cash_change.currency,r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
+      kinds[r.trade.kind],formatMoney(r.cash_change),r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
     if(rows.some(r=>String(r.trade_index)===previous))tradeSelect.value=previous;
     tradeSelect.disabled=!rows.length;
     await showTrade();

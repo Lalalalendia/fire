@@ -42,7 +42,7 @@ try {
   extra.querySelector("button").click();
   const inputs=extra.querySelector(".event-editor").querySelectorAll("input,select");
   event(inputs[0],"2026-06-01");event(inputs[1],"100000");event(inputs[2],"платёж");event(inputs[3],"recorded");
-  extra.querySelector(":scope > button").click();
+  extra.querySelector(":scope > div > button").click();
   const second=extra.querySelectorAll(".event-editor")[1].querySelectorAll("input,select");
   event(second[0],"2027-06-01");event(second[1],"20000");event(second[2],"срок");
   check(form.checkValidity(),"All required fields are filled");

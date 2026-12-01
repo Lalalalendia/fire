@@ -35,25 +35,31 @@ struct Existing {
     label: String,
 }
 
-fn payments(
-    kind: &str,
-    settings: &Value,
-) -> Result<BTreeMap<NaiveDate, Money>, ApiError> {
+fn payments(kind: &str, settings: &Value) -> Result<BTreeMap<NaiveDate, Money>, ApiError> {
     let result = calculations::calculate(kind, settings)?;
     let flows: Vec<(NaiveDate, Money)> = match kind {
         "loan" | "mortgage" => {
             let rows: Vec<LoanPayment> = serde_json::from_value(result["payments"].clone())
                 .map_err(|_| ApiError::Internal)?;
             rows.into_iter()
-                .map(|row| (row.date, Money::new(-row.payment.amount, row.payment.currency)))
+                .map(|row| {
+                    (
+                        row.date,
+                        Money::new(-row.payment.amount, row.payment.currency),
+                    )
+                })
                 .collect()
         }
         "deposit" | "savings" => {
-            let value: DepositValue = serde_json::from_value(result["value"].clone())
-                .map_err(|_| ApiError::Internal)?;
+            let value: DepositValue =
+                serde_json::from_value(result["value"].clone()).map_err(|_| ApiError::Internal)?;
             value.payouts
         }
-        _ => return Err(ApiError::Bad("У объекта нет автоматического графика.".into())),
+        _ => {
+            return Err(ApiError::Bad(
+                "У объекта нет автоматического графика.".into(),
+            ));
+        }
     };
     let mut days = BTreeMap::<NaiveDate, Money>::new();
     for (date, amount) in flows {
@@ -169,7 +175,9 @@ pub(super) async fn synchronize(
     let currency = serde_json::from_value(json!(account.0)).map_err(|_| ApiError::Internal)?;
     let mut desired = payments(kind, settings)?;
     if desired.values().any(|money| money.currency != currency) {
-        return Err(ApiError::Bad("Валюта графика должна совпадать с валютой счёта.".into()));
+        return Err(ApiError::Bad(
+            "Валюта графика должна совпадать с валютой счёта.".into(),
+        ));
     }
     desired.retain(|date, _| *date >= binding.starts_on);
     let existing = sqlx::query_as::<_, Existing>(
@@ -236,7 +244,9 @@ pub(super) async fn synchronize(
     }
     if archived {
         if !desired.is_empty() {
-            return Err(ApiError::Bad("Сначала исполните оставшиеся платежи графика.".into()));
+            return Err(ApiError::Bad(
+                "Сначала исполните оставшиеся платежи графика.".into(),
+            ));
         }
         return Ok(());
     }

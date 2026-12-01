@@ -256,7 +256,12 @@ export function renderResult(container,result,object=null) {
     loanMetrics(container,entries);
     const actions=element("div");actions.className="loan-actions";
     for(const [href,title] of [["#object-form","Изменить условия"],...(dated?[["#loan-prepayments","Досрочные платежи"]]:[])]){
-      const link=element("a",title);link.href=href;link.className="secondary";actions.append(link);
+      const link=element("a",title);link.href=href;link.className="secondary";
+      link.addEventListener("click",()=>{
+        const target=document.querySelector(href);
+        const editor=target?.closest("details");if(editor)editor.open=true;
+      });
+      actions.append(link);
     }
     container.append(actions);
     const breakdown=disclosure(container,"Суммы и проценты по всему графику");

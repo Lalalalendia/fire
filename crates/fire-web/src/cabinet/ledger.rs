@@ -1,0 +1,182 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::extract::{Json, State};
+use axum::http::HeaderMap;
+use chrono::{NaiveDate, Utc};
+use fire_core::Currency;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::types::Json as DbJson;
+use uuid::Uuid;
+
+use super::{ApiError, Cabinet, auth, label};
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    Cash,
+    Asset,
+    Debt,
+    Income,
+    Expense,
+    Equity,
+}
+
+#[derive(Deserialize)]
+pub(super) struct NewAccount {
+    label: String,
+    currency: Currency,
+    kind: Kind,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Entry {
+    account_id: Uuid,
+    amount: Decimal,
+}
+
+#[derive(Deserialize)]
+pub(super) struct NewOperation {
+    id: Uuid,
+    happened_on: NaiveDate,
+    label: String,
+    entries: Vec<Entry>,
+}
+
+pub(super) async fn accounts(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let rows = sqlx::query_scalar::<_, Value>(
+        "SELECT to_jsonb(row) FROM (
+            SELECT a.id, a.label, a.kind, a.currency, coalesce(sum(e.amount), 0)::text AS balance
+            FROM ledger_accounts a
+            LEFT JOIN ledger_entries e ON e.profile_id = a.profile_id AND e.account_id = a.id
+            WHERE a.profile_id = $1 GROUP BY a.id, a.profile_id
+            ORDER BY a.kind, a.label, a.id
+        ) row",
+    )
+    .bind(owner)
+    .fetch_all(&cabinet.pool)
+    .await?;
+    Ok(Json(json!(rows)))
+}
+
+pub(super) async fn create_account(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(request): Json<NewAccount>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let label = label(&request.label)?;
+    let currency = json!(request.currency);
+    let kind = json!(request.kind);
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO ledger_accounts (profile_id, id, label, currency, kind) VALUES ($1,$2,$3,$4,$5)")
+        .bind(owner).bind(id).bind(label).bind(currency.as_str()).bind(kind.as_str())
+        .execute(&cabinet.pool).await?;
+    Ok(Json(
+        json!({"id": id, "label": label, "currency": currency, "kind": kind, "balance": "0"}),
+    ))
+}
+
+pub(super) async fn operations(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let rows = sqlx::query_scalar::<_, Value>(
+        "SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object('entries', (
+            SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,
+                'amount', e.amount::text, 'account_id', e.account_id) ORDER BY a.label, a.id)
+            FROM ledger_entries e JOIN ledger_accounts a ON a.profile_id = e.profile_id AND a.id = e.account_id
+            WHERE e.profile_id = o.profile_id AND e.operation_id = o.id
+        )) FROM ledger_operations o WHERE profile_id = $1 ORDER BY happened_on DESC, created_at DESC LIMIT 200",
+    ).bind(owner).fetch_all(&cabinet.pool).await?;
+    Ok(Json(json!(rows)))
+}
+
+pub(super) async fn post_operation(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(mut request): Json<NewOperation>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let label = label(&request.label)?;
+    if request.happened_on > Utc::now().date_naive() {
+        return Err(ApiError::Bad(
+            "Для фактической операции укажите прошедшую или сегодняшнюю дату.".into(),
+        ));
+    }
+    if !(2..=20).contains(&request.entries.len()) {
+        return Err(ApiError::Bad("Нужно от двух до двадцати проводок.".into()));
+    }
+    let mut ids = BTreeSet::new();
+    for entry in &mut request.entries {
+        entry.amount = entry.amount.normalize();
+        if entry.amount.is_zero()
+            || entry.amount.scale() > 2
+            || entry.amount.abs() > Decimal::from(1_000_000_000_000u64)
+            || !ids.insert(entry.account_id)
+        {
+            return Err(ApiError::Bad(
+                "Укажите отдельный счёт для каждой проводки и сумму с точностью до двух знаков."
+                    .into(),
+            ));
+        }
+    }
+
+    request.entries.sort_by_key(|entry| entry.account_id);
+    let canonical =
+        json!({"label": label, "happened_on": request.happened_on, "entries": request.entries});
+    let id = request.id;
+    let mut tx = cabinet.pool.begin().await?;
+    let updated = sqlx::query("INSERT INTO ledger_operations (profile_id, id, happened_on, label, request) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
+        .bind(owner).bind(id).bind(request.happened_on).bind(label).bind(DbJson(&canonical))
+        .execute(&mut *tx).await?.rows_affected();
+    if updated == 0 {
+        let saved: Value = sqlx::query_scalar(
+            "SELECT request FROM ledger_operations WHERE profile_id = $1 AND id = $2",
+        )
+        .bind(owner)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if saved != canonical {
+            return Err(ApiError::Conflict);
+        }
+        tx.commit().await?;
+        return Ok(Json(json!({"id": id})));
+    }
+    let ids = ids.into_iter().collect::<Vec<_>>();
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, currency FROM ledger_accounts WHERE profile_id = $1 AND id = ANY($2)",
+    )
+    .bind(owner)
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if rows.len() != ids.len() {
+        return Err(ApiError::NotFound);
+    }
+    let currencies: BTreeMap<_, _> = rows.into_iter().collect();
+    let mut totals: BTreeMap<_, Decimal> = BTreeMap::new();
+    for entry in request.entries {
+        let currency = &currencies[&entry.account_id];
+        *totals.entry(currency).or_default() += entry.amount;
+        sqlx::query("INSERT INTO ledger_entries (profile_id, operation_id, account_id, currency, amount) VALUES ($1,$2,$3,$4,$5)")
+            .bind(owner).bind(id).bind(entry.account_id).bind(currency).bind(entry.amount)
+            .execute(&mut *tx).await?;
+    }
+    if totals.values().any(|total| !total.is_zero()) {
+        return Err(ApiError::Bad(
+            "Сумма проводок по каждой валюте должна равняться нулю.".into(),
+        ));
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"id": id})))
+}

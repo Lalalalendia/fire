@@ -1,0 +1,255 @@
+mod auth;
+mod ledger;
+mod plan;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Json, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use fire_core::{Comparison, ComparisonInput, compare};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgPool, types::Json as DbJson};
+use tokio::sync::Semaphore;
+use url::{Host, Url};
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub(crate) struct Cabinet {
+    pub pool: PgPool,
+    origin: String,
+    secure: bool,
+    auth_slots: Arc<Semaphore>,
+}
+
+impl Cabinet {
+    pub async fn connect(
+        database_url: &str,
+        origin: &str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let url = Url::parse(origin)?;
+        let local = match url.host() {
+            Some(Host::Ipv4(address)) => address.is_loopback(),
+            Some(Host::Ipv6(address)) => address.is_loopback(),
+            _ => false,
+        };
+        let secure = url.scheme() == "https";
+        if !(secure || local && url.scheme() == "http")
+            || url.host().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(
+                "FIRE_PUBLIC_ORIGIN must be the HTTPS origin or a loopback HTTP origin".into(),
+            );
+        }
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(8)
+            .connect(database_url)
+            .await?;
+        sqlx::migrate!().run(&pool).await?;
+        let cabinet = Self {
+            pool,
+            origin: url.origin().ascii_serialization(),
+            secure,
+            auth_slots: Arc::new(Semaphore::new(4)),
+        };
+        auth::prepare(&cabinet).await?;
+        Ok(cabinet)
+    }
+
+    fn check_origin(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        if headers.get("origin").and_then(|value| value.to_str().ok()) == Some(self.origin.as_str())
+        {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+}
+
+pub(crate) fn routes(cabinet: Cabinet) -> Router {
+    Router::new()
+        .route(
+            "/cabinet",
+            get(|| async { axum::response::Html(include_str!("../../static/cabinet.html")) }),
+        )
+        .route(
+            "/cabinet.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/cabinet.js"),
+                )
+            }),
+        )
+        .route("/api/v1/cabinet/register", post(auth::register))
+        .route("/api/v1/cabinet/login", post(auth::login))
+        .route("/api/v1/cabinet/recover", post(auth::recover))
+        .route("/api/v1/cabinet/logout", post(auth::logout))
+        .route(
+            "/api/v1/cabinet/accounts",
+            get(ledger::accounts).post(ledger::create_account),
+        )
+        .route(
+            "/api/v1/cabinet/operations",
+            get(ledger::operations).post(ledger::post_operation),
+        )
+        .route(
+            "/api/v1/cabinet/comparisons",
+            get(list_comparisons).post(save_comparison),
+        )
+        .route("/api/v1/cabinet/comparisons/{id}", get(load_comparison))
+        .route("/api/v1/cabinet/plans", get(plan::list).post(plan::create))
+        .route("/api/v1/cabinet/plans/{id}/match", post(plan::match_plan))
+        .route("/api/v1/cabinet/calendar", get(plan::calendar))
+        .route("/api/v1/cabinet/export", get(export))
+        .with_state(cabinet)
+}
+
+#[derive(Debug)]
+pub(super) enum ApiError {
+    Bad(String),
+    Forbidden,
+    Unauthenticated,
+    Conflict,
+    NotFound,
+    Busy,
+    Internal,
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        match error {
+            sqlx::Error::Database(error) if error.is_unique_violation() => ApiError::Conflict,
+            sqlx::Error::Database(error) if error.is_foreign_key_violation() => ApiError::NotFound,
+            _ => ApiError::Internal,
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            Self::Bad(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Источник запроса не совпадает с адресом FIRE.".into(),
+            ),
+            Self::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                "Проверьте данные для входа.".into(),
+            ),
+            Self::Conflict => (StatusCode::CONFLICT, "Такая запись уже существует.".into()),
+            Self::NotFound => (StatusCode::NOT_FOUND, "Запись не найдена.".into()),
+            Self::Busy => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Повторите вход позже.".into(),
+            ),
+            Self::Internal => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Операция временно недоступна.".into(),
+            ),
+        };
+        (status, Json(json!({"error": message}))).into_response()
+    }
+}
+
+pub(super) fn label(value: &str) -> Result<&str, ApiError> {
+    let value = value.trim();
+    if (1..=120).contains(&value.chars().count()) {
+        Ok(value)
+    } else {
+        Err(ApiError::Bad(
+            "Название должно содержать от 1 до 120 символов.".into(),
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+struct SaveComparison {
+    label: String,
+    input: ComparisonInput,
+}
+
+async fn save_comparison(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(request): Json<SaveComparison>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let label = label(&request.label)?;
+    let result = compare(&request.input).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO saved_comparisons (id, profile_id, label, input, result, calculation_version) VALUES ($1,$2,$3,$4,$5,$6)")
+        .bind(id).bind(owner).bind(label).bind(DbJson(&request.input)).bind(DbJson(&result)).bind(&result.calculation_version)
+        .execute(&cabinet.pool).await?;
+    Ok(Json(json!({"id": id, "label": label, "result": result})))
+}
+
+async fn list_comparisons(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let rows = sqlx::query_scalar::<_, Value>("SELECT to_jsonb(row) FROM (SELECT id, label, calculation_version, created_at FROM saved_comparisons WHERE profile_id = $1 ORDER BY created_at DESC LIMIT 200) row")
+        .bind(owner).fetch_all(&cabinet.pool).await?;
+    Ok(Json(json!(rows)))
+}
+
+async fn load_comparison(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let row: Option<(String, DbJson<ComparisonInput>, DbJson<Comparison>)> = sqlx::query_as(
+        "SELECT label, input, result FROM saved_comparisons WHERE profile_id = $1 AND id = $2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(&cabinet.pool)
+    .await?;
+    let (label, input, result) = row.ok_or(ApiError::NotFound)?;
+    Ok(Json(
+        json!({"id": id, "label": label, "input": input.0, "result": result.0}),
+    ))
+}
+
+async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    // One transaction keeps accounts, entries and snapshots on the same point in time.
+    let mut tx = cabinet.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let content = sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object(
+            'accounts', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'profile_id'), '[]') FROM ledger_accounts a WHERE profile_id = $1),
+            'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request'), '[]') FROM ledger_operations o WHERE profile_id = $1),
+            'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM ledger_entries e WHERE profile_id = $1),
+            'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM saved_comparisons s WHERE profile_id = $1),
+            'plans', (SELECT coalesce(jsonb_agg((to_jsonb(p) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM planned_movements p WHERE profile_id = $1),
+            'plan_matches', (SELECT coalesce(jsonb_agg((to_jsonb(m) - 'profile_id') || jsonb_build_object('amount', amount::text)), '[]') FROM plan_matches m WHERE profile_id = $1)
+        )",
+    ).bind(owner).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((
+        [(
+            axum::http::header::CONTENT_DISPOSITION,
+            "attachment; filename=fire-export.json",
+        )],
+        Json(content),
+    )
+        .into_response())
+}

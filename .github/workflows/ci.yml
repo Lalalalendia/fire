@@ -15,3 +15,33 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+
+  cabinet:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fire_ci
+          POSTGRES_DB: fire_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fire_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FIRE_DATABASE_URL: postgres://postgres:fire_ci@127.0.0.1:5432/fire_test
+      FIRE_LISTEN: 127.0.0.1:8080
+      FIRE_PUBLIC_ORIGIN: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked -p fire-web
+      - name: Exercise the cabinet with PostgreSQL
+        run: |
+          target/debug/fire-web &
+          fire_pid=$!
+          trap 'kill "$fire_pid"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/health
+          node tests/cabinet.mjs

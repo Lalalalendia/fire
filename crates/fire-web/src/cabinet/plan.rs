@@ -1,0 +1,260 @@
+use std::collections::BTreeMap;
+
+use axum::extract::{Json, Path, Query, State};
+use axum::http::HeaderMap;
+use chrono::{Months, NaiveDate};
+use fire_core::{CashEvent, Currency, Flow, Money, forecast};
+use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{ApiError, Cabinet, auth, label};
+
+#[derive(Deserialize)]
+pub(super) struct NewPlan {
+    account_id: Uuid,
+    due_on: NaiveDate,
+    label: String,
+    amount: Decimal,
+    #[serde(default = "one")]
+    occurrences: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+#[derive(Deserialize)]
+pub(super) struct MatchPlan {
+    operation_id: Uuid,
+    amount: Decimal,
+}
+
+fn amount(value: Decimal) -> Result<Decimal, ApiError> {
+    let value = value.normalize();
+    if value.is_zero() || value.scale() > 2 || value.abs() > Decimal::from(1_000_000_000_000u64) {
+        return Err(ApiError::Bad(
+            "Укажите ненулевую сумму с точностью до двух знаков.".into(),
+        ));
+    }
+    Ok(value)
+}
+
+pub(super) async fn create(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(request): Json<NewPlan>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let label = label(&request.label)?;
+    let amount = amount(request.amount)?;
+    if !(1..=120).contains(&request.occurrences) {
+        return Err(ApiError::Bad(
+            "Число ежемесячных событий должно быть от 1 до 120.".into(),
+        ));
+    }
+    let mut tx = cabinet.pool.begin().await?;
+    let account = sqlx::query_scalar::<_, String>(
+        "SELECT kind FROM ledger_accounts WHERE profile_id = $1 AND id = $2",
+    )
+    .bind(owner)
+    .bind(request.account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if account != "cash" {
+        return Err(ApiError::Bad("Укажите денежный счёт.".into()));
+    }
+    let mut ids = Vec::new();
+    for month in 0..request.occurrences {
+        let due_on = request
+            .due_on
+            .checked_add_months(Months::new(month))
+            .ok_or_else(|| ApiError::Bad("Проверьте даты повторений.".into()))?;
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO planned_movements (profile_id, id, account_id, due_on, label, amount) VALUES ($1,$2,$3,$4,$5,$6)")
+            .bind(owner).bind(id).bind(request.account_id).bind(due_on).bind(label).bind(amount)
+            .execute(&mut *tx).await?;
+        ids.push(id);
+    }
+    tx.commit().await?;
+    Ok(Json(json!({"ids": ids})))
+}
+
+pub(super) async fn list(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let rows = sqlx::query_scalar::<_, Value>(
+        "SELECT to_jsonb(p) - 'profile_id' || jsonb_build_object('amount', p.amount::text,
+            'currency', a.currency, 'account', a.label, 'matched', coalesce(sum(m.amount),0)::text,
+            'remaining', (abs(p.amount) - coalesce(sum(m.amount),0))::text)
+        FROM planned_movements p JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
+        LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id
+        WHERE p.profile_id=$1 GROUP BY p.profile_id, p.id, a.currency, a.label
+        ORDER BY p.due_on, p.id LIMIT 400",
+    ).bind(owner).fetch_all(&cabinet.pool).await?;
+    Ok(Json(json!(rows)))
+}
+
+pub(super) async fn match_plan(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(plan_id): Path<Uuid>,
+    Json(request): Json<MatchPlan>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let amount = amount(request.amount)?;
+    if amount.is_sign_negative() {
+        return Err(ApiError::Bad(
+            "Укажите положительную сумму исполнения.".into(),
+        ));
+    }
+    let mut tx = cabinet.pool.begin().await?;
+    let (account, planned): (Uuid, Decimal) = sqlx::query_as(
+        "SELECT account_id, amount FROM planned_movements WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(plan_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    // Serialize competing allocations of the same ledger operation.
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(request.operation_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let prior = sqlx::query_scalar::<_, Decimal>(
+        "SELECT amount FROM plan_matches WHERE profile_id=$1 AND operation_id=$2 AND plan_id=$3",
+    )
+    .bind(owner)
+    .bind(request.operation_id)
+    .bind(plan_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(prior) = prior {
+        return if prior == amount {
+            Ok(Json(json!({"matched": prior})))
+        } else {
+            Err(ApiError::Conflict)
+        };
+    }
+    let actual = sqlx::query_scalar::<_, Decimal>("SELECT amount FROM ledger_entries WHERE profile_id=$1 AND operation_id=$2 AND account_id=$3")
+        .bind(owner).bind(request.operation_id).bind(account).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    let (used_plan, used_fact): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT (SELECT coalesce(sum(amount),0) FROM plan_matches WHERE profile_id=$1 AND plan_id=$2),
+            (SELECT coalesce(sum(m.amount),0) FROM plan_matches m
+            JOIN planned_movements p ON p.profile_id=m.profile_id AND p.id=m.plan_id
+            WHERE m.profile_id=$1 AND m.operation_id=$3 AND p.account_id=$4)"
+    ).bind(owner).bind(plan_id).bind(request.operation_id).bind(account).fetch_one(&mut *tx).await?;
+    if actual.is_sign_negative() != planned.is_sign_negative()
+        || used_plan + amount > planned.abs()
+        || used_fact + amount > actual.abs()
+    {
+        return Err(ApiError::Bad(
+            "Исполнение превышает остаток плана или операции, либо движение имеет другой знак."
+                .into(),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO plan_matches (profile_id, plan_id, operation_id, amount) VALUES ($1,$2,$3,$4)",
+    )
+    .bind(owner)
+    .bind(plan_id)
+    .bind(request.operation_id)
+    .bind(amount)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"matched": amount})))
+}
+
+#[derive(Deserialize)]
+pub(super) struct CalendarRange {
+    as_of: NaiveDate,
+    through: NaiveDate,
+}
+
+pub(super) async fn calendar(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Query(range): Query<CalendarRange>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    if !(0..=3660).contains(&(range.through - range.as_of).num_days()) {
+        return Err(ApiError::Bad(
+            "Выберите горизонт до десяти лет после даты факта.".into(),
+        ));
+    }
+    let mut tx = cabinet.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let opening: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT a.currency, coalesce(sum(e.amount) FILTER (WHERE o.happened_on <= $2), 0)
+         FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.profile_id=a.profile_id AND e.account_id=a.id
+         LEFT JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
+         WHERE a.profile_id=$1 AND a.kind='cash' GROUP BY a.currency",
+    ).bind(owner).bind(range.as_of).fetch_all(&mut *tx).await?;
+    let plans: Vec<(NaiveDate, String, String, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT p.due_on, p.label, a.currency, p.amount,
+            abs(p.amount) - coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
+         FROM planned_movements p JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
+         LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id
+         LEFT JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
+         WHERE p.profile_id=$1 AND p.due_on <= $3
+         GROUP BY p.profile_id, p.id, a.currency
+         HAVING abs(p.amount) > coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
+         ORDER BY p.due_on, p.id LIMIT 4097",
+    ).bind(owner).bind(range.as_of).bind(range.through).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let parse_currency = |value: String| {
+        serde_json::from_value::<Currency>(json!(value)).map_err(|_| ApiError::Internal)
+    };
+    let balances: BTreeMap<_, _> = opening
+        .into_iter()
+        .map(|(currency, amount)| Ok((parse_currency(currency)?, amount)))
+        .collect::<Result<_, ApiError>>()?;
+    let opening: Vec<_> = balances
+        .iter()
+        .map(|(currency, amount)| Money::new(*amount, *currency))
+        .collect();
+    let mut events = Vec::new();
+    for currency in balances.keys() {
+        events.push(CashEvent {
+            date: range.as_of,
+            direction: Flow::In,
+            amount: Money::new(Decimal::ZERO, *currency),
+            label: "Остаток на дату факта".into(),
+        });
+    }
+    for (date, label, currency, original, remaining) in plans {
+        events.push(CashEvent {
+            date: date.max(range.as_of),
+            direction: if original.is_sign_negative() {
+                Flow::Out
+            } else {
+                Flow::In
+            },
+            amount: Money::new(remaining, parse_currency(currency)?),
+            label: if date < range.as_of {
+                format!("{label} • срок {date}")
+            } else {
+                label
+            },
+        });
+    }
+    let forecast =
+        forecast(&opening, &[], &events).map_err(|error| ApiError::Bad(error.to_string()))?;
+    Ok(Json(
+        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast}),
+    ))
+}

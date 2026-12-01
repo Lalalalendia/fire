@@ -94,11 +94,7 @@ form.addEventListener("submit", async event => {
     const data = await response.json();
     if (revision !== requestRevision) return;
     if (!response.ok) throw new Error(data.error ?? "Не удалось выполнить расчёт.");
-    current = {input, data};
-    status.textContent = "";
-    resultBody.hidden = false;
-    document.querySelector("#result-period").textContent = textDate.format(date(input.start)) + " — " + textDate.format(date(input.horizon));
-    showResult();
+    showComparison(input, data);
   } catch (error) {
     if (revision !== requestRevision) return;
     status.dataset.error = "";
@@ -107,6 +103,14 @@ form.addEventListener("submit", async event => {
     submit.disabled = false;
   }
 });
+
+function showComparison(input, data) {
+  current = {input, data};
+  status.textContent = "";
+  resultBody.hidden = false;
+  document.querySelector("#result-period").textContent = textDate.format(date(input.start)) + " — " + textDate.format(date(input.horizon));
+  showResult();
+}
 
 function showResult() {
   const {input, data} = current;
@@ -253,5 +257,59 @@ function drawChart() {
 }
 
 new ResizeObserver(drawChart).observe(chart);
-sample();
-form.requestSubmit();
+const saved = new URLSearchParams(location.search).get("saved");
+if (saved) {
+  fetch("/api/v1/cabinet/comparisons/" + encodeURIComponent(saved)).then(async response => {
+    if (!response.ok) throw new Error("Сохранённый расчёт недоступен. Проверьте вход в кабинет.");
+    const {input, result, label} = await response.json();
+    applySavedInputs(input);
+    showComparison(input, result);
+    status.textContent = label;
+  }).catch(error => {
+    sample();
+    status.dataset.error = "";
+    status.textContent = error.message;
+  });
+} else {
+  sample();
+  form.requestSubmit();
+}
+
+function applySavedInputs(input) {
+  const values = {
+    opening:input.opening.amount, currency:input.opening.currency, allocation:input.allocation.amount,
+    reserve:input.reserve.amount, start:input.start, horizon:input.horizon,
+    principal:input.loan.principal.amount, loanRate:input.loan.annual_percent,
+    firstPayment:input.loan.first_payment, months:input.loan.months, loanKind:input.loan.kind,
+    depositRate:input.deposit_annual_percent, depositMaturity:input.deposit_maturity,
+    depositPayment:input.deposit_payment,
+  };
+  for (const [name,value] of Object.entries(values)) form.elements[name].value = value;
+  events.replaceChildren();
+  for (const event of input.cash_events) eventEditor({date:event.date, direction:event.direction, label:event.label, amount:event.amount.amount});
+}
+
+fetch("/api/v1/cabinet/accounts", {method:"HEAD"}).then(response => {
+  document.querySelector("#cabinet-nav").hidden = !(response.ok || response.status === 401);
+  document.querySelector("#save-comparison").hidden = !response.ok;
+}).catch(() => {});
+
+document.querySelector("#save-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!current) return;
+  const form = event.target;
+  const button = form.querySelector("button");
+  const saveStatus = document.querySelector("#save-status");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/v1/cabinet/comparisons", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({input:current.input, label:form.elements.label.value}),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Не удалось сохранить расчёт.");
+    saveStatus.textContent = "Расчёт сохранён в кабинете.";
+  } catch (error) {
+    saveStatus.textContent = error.message;
+  } finally { button.disabled = false; }
+});

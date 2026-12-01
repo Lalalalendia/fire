@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
+mod cabinet;
+
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Json, rejection::JsonRejection};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use fire_core::{ComparisonInput, compare};
@@ -13,7 +15,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listen = std::env::var("FIRE_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     eprintln!("FIRE listening on {}", listener.local_addr()?);
-    axum::serve(listener, app()).await?;
+    let app = match std::env::var("FIRE_DATABASE_URL") {
+        Ok(database_url) => {
+            let origin = std::env::var("FIRE_PUBLIC_ORIGIN")?;
+            app().merge(cabinet::routes(
+                cabinet::Cabinet::connect(&database_url, &origin).await?,
+            ))
+        }
+        Err(std::env::VarError::NotPresent) => app(),
+        Err(error) => return Err(error.into()),
+    };
+    axum::serve(
+        listener,
+        app.layer(axum::middleware::map_response(safety_headers))
+            .layer(DefaultBodyLimit::max(64 * 1024)),
+    )
+    .await?;
     Ok(())
 }
 
@@ -43,7 +60,6 @@ fn app() -> Router {
             }),
         )
         .route("/api/v1/compare", post(comparison))
-        .layer(DefaultBodyLimit::max(64 * 1024))
 }
 
 async fn comparison(input: Result<Json<ComparisonInput>, JsonRejection>) -> Response {
@@ -65,4 +81,24 @@ async fn comparison(input: Result<Json<ComparisonInput>, JsonRejection>) -> Resp
         )
             .into_response(),
     }
+}
+
+async fn safety_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
+        ),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
 }

@@ -84,6 +84,12 @@ assert.ok(data.ownership_sets.length>=8);assert.ok(data.object_shares.length>=10
 assert.deepEqual((await call("/export",200,{cookie:other})).data.objects,[]);
 for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objects.js","/object-settings.js"]){
     const response=await fetch(origin+path);assert.equal(response.status,200,path);
-    assert.ok((await response.text()).length>100,path);
+    const body=await response.text();
+    assert.ok(body.length>100,path);
+    if(path.startsWith("/cabinet")){
+        assert.ok(body.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'),path);
+        assert.ok(body.includes('class="page cabinet-page"'),path);
+        assert.ok(body.includes('class="panel parameters compact auth-card"'),path);
+    }
 }
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export and routes passed.");

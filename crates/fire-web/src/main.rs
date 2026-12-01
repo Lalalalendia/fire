@@ -49,6 +49,15 @@ fn app() -> Router {
             }),
         )
         .route(
+            "/favicon.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../static/favicon.svg"),
+                )
+            }),
+        )
+        .route(
             "/styles.css",
             get(|| async {
                 (

@@ -20,11 +20,17 @@ for (const path of ["/health", "/ready"]) {
 for (const path of ["/", "/tools"]) {
     const response = await request(path, 200);
     assert.match(response.headers.get("content-type") || "", /text\/html/);
-    assert.match(await response.text(), /FIRE/);
+    const html = await response.text();
+    assert.match(html, /FIRE/);
+    assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
 }
 for (const path of ["/styles.css", "/app.js", "/tools.js"]) {
     assert.ok((await (await request(path, 200)).text()).length > 100, path);
 }
+
+const icon = await request("/favicon.svg", 200);
+assert.equal(icon.headers.get("content-type"), "image/svg+xml");
+assert.match(await icon.text(), /<svg[\s>]/);
 
 // Existing deterministic deposit fixture, exercised over the actual release HTTP API.
 const input = {

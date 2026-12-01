@@ -17,11 +17,19 @@ async function request(path, status, options = {}) {
 for (const path of ["/health", "/ready"]) {
     assert.equal((await request(path, 200)).status, 200);
 }
+const build = await (await request("/api/v1/version", 200)).json();
+assert.match(build.version, /^\d+\.\d+\.\d+$/);
+assert.equal(build.label, "FIRE v" + build.version + " · " + (build.commit ? build.commit.slice(0,8) : "без SHA"));
+if (process.env.FIRE_EXPECTED_COMMIT) assert.equal(build.commit, process.env.FIRE_EXPECTED_COMMIT);
 for (const path of ["/", "/tools"]) {
     const response = await request(path, 200);
     assert.match(response.headers.get("content-type") || "", /text\/html/);
     const html = await response.text();
     assert.match(html, /FIRE/);
+    const footer = html.match(/<footer class="build-info"[^>]*>([^<]+)<\/footer>/);
+    assert.ok(footer, path);
+    assert.equal(footer[1], build.label);
+    assert.equal((html.match(/class="build-info"/g)||[]).length, 1, path);
     assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
     const header = html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
     assert.ok(header, path);

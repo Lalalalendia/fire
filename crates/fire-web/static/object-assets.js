@@ -68,7 +68,8 @@ export async function showAssetValuation(object,api,report) {
   $("valuation-title").textContent=debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
   const form=$("object-valuation-form"), path="/objects/"+object.id+"/valuations";
   form.reset();form.elements.valued_on.value=today();form.elements.valued_on.max=today();
-  form.elements.currency.value=object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
+  form.elements.currency.value=object.margin_link?.currency??object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
+  form.elements.currency.disabled=Boolean(object.margin_link);
   async function load() {
     const rows=await api(path);
     $("object-valuation-history").replaceChildren(el("h3","История оценок"),...rows.map(row=>{
@@ -81,7 +82,7 @@ export async function showAssetValuation(object,api,report) {
   bind(form,async fields=>{
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount))throw new Error("Сумма должна быть неотрицательной, до двух знаков.");
-    await api(path,{valued_on:fields.valued_on,value:{amount,currency:fields.currency}});
+    await api(path,{valued_on:fields.valued_on,value:{amount,currency:object.margin_link?.currency??fields.currency}});
     form.elements.amount.value="";await load();report("Оценка сохранена.");
   },report,object.archived);
   await load();

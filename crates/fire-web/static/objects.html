@@ -123,6 +123,16 @@
             <button type="submit">Подключить</button>
           </form>
           <a id="object-portfolio-link" hidden>Открыть редактор сделок и котировок</a>
+          <div id="portfolio-margin-panel" class="stack" hidden>
+            <h3>Брокерские счета и маржа</h3>
+            <div id="portfolio-margin-accounts" class="stack"></div>
+            <form method="post" id="portfolio-margin-form" class="compact-filters">
+              <label>Счёт<select name="broker_account" required></select></label>
+              <label>Валюта долга<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <button type="submit" class="secondary">Добавить маржу</button>
+            </form>
+            <p class="muted-copy">Учитываются счета из сохранённых сделок. Известная стоимость бумаг не равна залоговому обеспечению: до ввода условий брокера доступный лимит и риск неизвестны.</p>
+          </div>
           <p>Портфель учитывается в капитале по сохранённым котировкам, отдельно по валютам. Не дублируйте сделки вручную; плановые поступления внесите ниже.</p>
         </section>
         <section id="object-valuation" class="panel parameters stack" hidden>

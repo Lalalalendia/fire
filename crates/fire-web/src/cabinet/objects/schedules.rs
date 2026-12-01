@@ -57,10 +57,7 @@ fn payments(kind: &str, settings: &Value) -> Result<BTreeMap<NaiveDate, Money>, 
                 flows.extend(rows.into_iter().map(|row| {
                     (
                         row.date,
-                        Money::new(
-                            row.excess.amount - row.amount.amount,
-                            row.amount.currency,
-                        ),
+                        Money::new(row.excess.amount - row.amount.amount, row.amount.currency),
                     )
                 }));
             }

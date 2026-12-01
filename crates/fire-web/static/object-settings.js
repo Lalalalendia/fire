@@ -84,7 +84,8 @@ export function renderFields(container, object) {
   }
   if(object.kind==="margin") {
     const tariff=terms.tariffs?.[0], tier=tariff?.tiers?.[0], fixed=tier?.charge?.by==="fixed_per_day";
-    field(container,"currency","Валюта",terms.currency??"RUB",currencies.map(c=>[c,c]));
+    field(container,"currency","Валюта",object.margin_link?.currency??terms.currency??"RUB",currencies.map(c=>[c,c]));
+    if(object.margin_link)container.querySelector('[name="currency"]').disabled=true;
     field(container,"start","Начало периода",terms.start,null,"date");
     field(container,"end","Конец периода (включительно)",terms.end,null,"date");
     field(container,"debt","Постоянный долг",terms.balances?.[0]?.debt?.amount);
@@ -94,7 +95,9 @@ export function renderFields(container, object) {
     field(container,"day_basis","Дней в году",String(tariff?.day_basis??365),[["360","360"],["365","365"],["366","366"]]);
     field(container,"charge_on_excess","База начисления",tariff?.charge_on_excess?"yes":"no",[["no","Весь долг"],["yes","Сверх порога"]]);
     field(container,"charge_weekends","Начисление в выходные",tariff?.charge_weekends===false?"no":"yes",[["yes","Да"],["no","Нет"]]);
-    container.append(element("p","Расчёт начислений с постоянным остатком и одним тарифом. Даты списаний задаются отдельно, по условиям брокера."));
+    container.append(element("p",object.margin_link
+      ?"Расчёт начислений. Для семейного капитала отдельно укажите подтверждённый остаток долга по брокерской выписке. Риск и доступный лимит пока неизвестны."
+      :"Расчёт начислений с постоянным остатком и одним тарифом. Даты списаний задаются отдельно, по условиям брокера."));
     return;
   }
   if(!loan&&!deposit) {
@@ -144,7 +147,7 @@ export function readSettings(object, fields) {
       minimum_payment:optional("minimum_payment"),due_on:fields.due_on||null,grace_until:fields.grace_until||null};
   }
   if(object.kind==="margin") {
-    const c=fields.currency, start=fields.start;
+    const c=object.margin_link?.currency??fields.currency, start=fields.start;
     const value=fields.charge_type==="fixed_per_day"?money(fields.charge,c):decimal(fields.charge);
     return {type:"margin",terms:{start,end:fields.end,currency:c,balances:[{date:start,debt:money(fields.debt,c)}],
       tariffs:[{effective_from:start,free_limit:money(fields.free_limit,c),charge_on_excess:fields.charge_on_excess==="yes",

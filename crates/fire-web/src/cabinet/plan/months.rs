@@ -21,11 +21,7 @@ pub(super) struct Month {
 /// Keep each currency separate. Carry the kernel's closing balance across
 /// empty months; never recalculate the balance or intraday minimum here.
 /// The caller has already checked the inclusive date horizon.
-pub(super) fn summarize(
-    forecast: &Forecast,
-    from: NaiveDate,
-    through: NaiveDate,
-) -> Vec<Month> {
+pub(super) fn summarize(forecast: &Forecast, from: NaiveDate, through: NaiveDate) -> Vec<Month> {
     let mut months = Vec::new();
     for (&currency, closing) in &forecast.closing {
         let money = |amount| Money::new(amount, currency);

@@ -486,7 +486,9 @@ for(const width of [375,1440]){
         assert.ok(await b.evaluate("document.querySelector('input[name=extra_deposits]:checked')!==null"));
         await audit("27-group-history");
         const renamed=await api("/objects/"+secondLoan);
-        await api("/objects/"+secondLoan,{revision:renamed.revision,label:renamed.label,archived:true,settings:renamed.settings});
+        await assert.rejects(api("/objects/"+secondLoan,{revision:renamed.revision,label:renamed.label,archived:true,settings:renamed.settings}),/HTTP 422/);
+        const template=await api("/objects/"+secondDeposit);
+        await api("/objects/"+secondDeposit,{revision:template.revision,label:template.label,archived:true,settings:template.settings});
         await b.navigate(origin+"/cabinet",workspace);
         await click('#cabinet-views [data-view="scenarios"]');
         await b.wait(visible("object-strategy-form"),"Group choices after archive");

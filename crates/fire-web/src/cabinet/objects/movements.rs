@@ -378,7 +378,7 @@ pub(super) async fn remove(
         "planned" => (
             "SELECT p.id FROM planned_movements p JOIN financial_object_plans m
              ON m.profile_id=p.profile_id AND m.plan_id=p.id
-             WHERE p.profile_id=$1 AND p.id=$2 AND m.object_id=$3 FOR UPDATE OF p",
+             WHERE p.profile_id=$1 AND p.id=$2 AND m.object_id=$3 AND NOT m.generated FOR UPDATE OF p",
             "SELECT EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND plan_id=$2)",
             "DELETE FROM planned_movements WHERE profile_id=$1 AND id=$2",
         ),

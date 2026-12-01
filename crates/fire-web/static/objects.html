@@ -43,6 +43,18 @@
           <div id="object-list" class="object-grid"></div>
           <button type="button" class="secondary" id="more-objects" hidden>Показать ещё</button>
         </div>
+        <section class="panel parameters table-panel stack">
+          <h2>Общий финансовый календарь</h2>
+          <form method="post" id="object-calendar-form" class="grid">
+            <label id="calendar-person-label">Человек<select name="person_id"></select></label>
+            <label>Дата остатка<input name="as_of" type="date" required></label>
+            <label>Горизонт<input name="through" type="date" required></label>
+            <button type="submit" class="secondary span">Обновить</button>
+          </form>
+          <p>Остатки денежных счетов на дату факта и неисполненные планы. Включите графики в карточках объектов.</p>
+          <div id="object-calendar-totals" class="stack"></div>
+          <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Сумма</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="object-calendar-rows"></tbody></table></div>
+        </section>
         <details class="panel table-panel">
           <summary>Настройки · Люди</summary>
           <div class="parameters stack">
@@ -66,6 +78,26 @@
           <button id="archive-object" type="button" class="secondary">Архивировать</button>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="object-schedule" class="panel parameters stack" hidden>
+          <h2>Связь с общим календарём</h2>
+          <p id="schedule-state"></p>
+          <form method="post" id="schedule-form" class="grid">
+            <label>Денежный счёт<select name="account_id" required></select></label>
+            <label>Учитывать платежи начиная с<input name="starts_on" type="date" required></label>
+            <button type="submit" class="primary span">Включить график в календарь</button>
+          </form>
+          <p>Платежи относятся к владельцу выбранного счёта. Не создавайте вручную те же планы. Изменения условий автоматически обновят неисполненный график; сопоставленные платежи защищены.</p>
+          <details>
+            <summary>Добавить денежный счёт</summary>
+            <form method="post" id="schedule-account-form" class="grid">
+              <label>Название<input name="label" maxlength="120" required></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label id="schedule-person-label">Кому принадлежит<select name="person_id"></select></label>
+              <button type="submit" class="secondary span">Создать счёт</button>
+            </form>
+          </details>
+          <a href="/cabinet/ledger">Операции и сопоставление исполнения</a>
+        </section>
         <section id="object-movements" class="panel parameters stack" hidden>
           <h2>Доходы и расходы</h2>
           <form method="post" id="object-movement-form" class="grid">

@@ -29,16 +29,29 @@ try {
   renderFields(fields,fresh);
   check(!fields.querySelector(".loan-advanced").open,"Advanced fields start collapsed");
   check(!form.elements.principal.value,"No fabricated loan amount");
+  check(form.elements.loan_origin.value==="original","Original contract is default");
+  event(form.elements.loan_origin,"statement");
+  form.elements.loan_origin.dispatchEvent(new Event("change",{bubbles:true}));
+  check(form.elements.principal.parentElement.textContent.includes("Основной долг по выписке"),"Statement labels");
+  event(form.elements.loan_origin,"original");
+  form.elements.loan_origin.dispatchEvent(new Event("change",{bubbles:true}));
+  check(form.elements.principal.parentElement.textContent.includes("Первоначальная сумма кредита"),"Original contract labels");
   set("principal","3000000");set("annual_percent","12");set("months","20");
   set("term_unit","years");set("balance_on","2026-01-01");set("first_payment","2026-02-01");
   const extra=fields.querySelector("#loan-prepayments");
   extra.querySelector("button").click();
   const inputs=extra.querySelector(".event-editor").querySelectorAll("input,select");
-  event(inputs[0],"2026-06-01");event(inputs[1],"100000");event(inputs[2],"платёж");
+  event(inputs[0],"2026-06-01");event(inputs[1],"100000");event(inputs[2],"платёж");event(inputs[3],"recorded");
+  extra.querySelector(":scope > button").click();
+  const second=extra.querySelectorAll(".event-editor")[1].querySelectorAll("input,select");
+  event(second[0],"2027-06-01");event(second[1],"20000");event(second[2],"срок");
   check(form.checkValidity(),"All required fields are filled");
   const settings=read(fresh);
   check(settings.terms.months===240,"Years converted to months");
-  check(settings.terms.prepayments.length===1,"Extra payment saved");
+  check(settings.loan_origin==="original","Original origin persisted");
+  check(settings.terms.prepayments.length===2,"Extra payments saved");
+  check(settings.terms.prepayments[0].status==="recorded","Recorded status");
+  check(settings.terms.prepayments[1].status==="planned","Planned status");
   check(settings.terms.prepayments[0].mode==="reduce_payment","Extra payment mode");
   check(settings.terms.prepayments[0].amount.amount==="100000","Extra payment amount");
   settings.terms.rate_changes=[{effective_on:"2027-01-01",annual_percent:"10.5"}];
@@ -52,7 +65,8 @@ try {
   extra.remove(); // The old detached element cannot change the active form.
   const currentExtra=fields.querySelector("#loan-prepayments");
   currentExtra.querySelector(".event-editor button").click();
-  check(read(saved).terms.prepayments.length===0,"Extra payment removed");
+  check(read(saved).terms.prepayments.length===1,"Extra payment removed");
+  check(read(saved).terms.prepayments[0].status==="planned","Other event preserved");
   const monthly={kind:"loan",settings:{type:"loan",balance_on:"2026-01-01",terms:{
     principal:money("100000"),annual_percent:"12",first_payment:"2026-02-01",months:18,kind:"annuity"
   }}};
@@ -66,8 +80,17 @@ try {
     total:money("4000000"),interest:money("1000000"),prepayments:[],
     payments:[{date:"2099-01-01",scheduled_on:"2099-01-01",accrual_through:"2099-01-01",
       payment:money("100000"),principal:money("90000"),interest:money("10000"),remaining:money("2910000")}]};
+  result.history={as_of:"2026-01-01",estimated_principal:money("3100000"),estimated_interest:money("0"),
+    recorded_interest_savings:money("1000"),forecast_interest_savings:money("2000"),
+    baseline_interest:money("1002000"),forecast_future_interest:money("1000000"),
+    forecast_payoff_on:"2099-01-01",overdue_count:1,event_statuses:[],
+    baseline_balances:[["2026-01-01",money("3100000")],["2099-01-01",money("0")]],
+    forecast_balances:[["2026-01-01",money("3100000")],["2098-01-01",money("0")]]};
   const overview=document.querySelector("#result");
   renderResult(overview,result,saved);
+  check(overview.querySelector(".loan-curve")?.querySelectorAll("path").length===2,"Both balance curves drawn");
+  check(overview.textContent.includes("внесённые взносы"),"History estimate labelled");
+  check(overview.textContent.includes("Неподтверждённых взносов в прошлом: 1"),"Overdue plan warning");
   check(overview.querySelector(".loan-metrics"),"Loan summary rendered");
   check([...overview.querySelectorAll("details")].every(d=>!d.open),"Schedules collapsed");
   overview.querySelector('a[href="#loan-prepayments"]').click();

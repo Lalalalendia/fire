@@ -1,7 +1,5 @@
 use chrono::NaiveDate;
-use fire_core::{
-    Currency, Mark, Money, PortfolioInput, Trade, TradeKind, calculate_portfolio,
-};
+use fire_core::{Currency, Mark, Money, PortfolioInput, Trade, TradeKind, calculate_portfolio};
 use rust_decimal::Decimal;
 
 fn date(s: &str) -> NaiveDate {
@@ -16,13 +14,7 @@ fn quantity(units: i128) -> Decimal {
     Decimal::from_i128_with_scale(units, 6)
 }
 
-fn trade(
-    kind: TradeKind,
-    units: i128,
-    price: i128,
-    fee: i128,
-    currency: Currency,
-) -> Trade {
+fn trade(kind: TradeKind, units: i128, price: i128, fee: i128, currency: Currency) -> Trade {
     Trade {
         date: date("2024-02-29"),
         account: "Broker A".into(),
@@ -108,7 +100,10 @@ fn portfolio_matches_integer_oracle_through_partial_and_final_sales() {
                         position.unrealized,
                         Some(cash(valuation - remaining_basis, currency))
                     );
-                    assert_eq!(value.realized_by_currency[&currency], cash(realized, currency));
+                    assert_eq!(
+                        value.realized_by_currency[&currency],
+                        cash(realized, currency)
+                    );
                     assert_eq!(
                         value.valued_market_by_currency[&currency],
                         cash(valuation, currency)
@@ -116,13 +111,9 @@ fn portfolio_matches_integer_oracle_through_partial_and_final_sales() {
 
                     // Closing a position must remove every remaining cent of basis.
                     let last = market_value(remaining, price + 4) - fee;
-                    input.trades.push(trade(
-                        TradeKind::Sell,
-                        remaining,
-                        price + 4,
-                        fee,
-                        currency,
-                    ));
+                    input
+                        .trades
+                        .push(trade(TradeKind::Sell, remaining, price + 4, fee, currency));
                     input.marks.clear();
                     let closed = calculate_portfolio(&input).unwrap();
                     let position = &closed.positions[0];
@@ -183,11 +174,19 @@ fn independent_accounts_and_currencies_do_not_share_basis() {
         .unwrap();
     assert_eq!(primary_rub.cost, cash(101, Currency::Rub));
     assert_eq!(primary_rub.net_realized, cash(8, Currency::Rub));
-    assert_eq!(value.realized_by_currency[&Currency::Rub], cash(8, Currency::Rub));
-    assert_eq!(value.realized_by_currency[&Currency::Usd], cash(0, Currency::Usd));
+    assert_eq!(
+        value.realized_by_currency[&Currency::Rub],
+        cash(8, Currency::Rub)
+    );
+    assert_eq!(
+        value.realized_by_currency[&Currency::Usd],
+        cash(0, Currency::Usd)
+    );
 
     let mut invalid = input;
-    invalid.trades.push(trade(TradeKind::Sell, 2_000_000, 100, 0, Currency::Rub));
+    invalid
+        .trades
+        .push(trade(TradeKind::Sell, 2_000_000, 100, 0, Currency::Rub));
     assert!(calculate_portfolio(&invalid).is_err());
 }
 
@@ -195,7 +194,10 @@ fn independent_accounts_and_currencies_do_not_share_basis() {
 fn generated_trade_movements_obey_money_limit() {
     let currency = Currency::Rub;
     let exact = trade(TradeKind::Buy, 1_000_000, 100_000_000_000_000, 0, currency);
-    assert_eq!(exact.cash_change().unwrap(), cash(-100_000_000_000_000, currency));
+    assert_eq!(
+        exact.cash_change().unwrap(),
+        cash(-100_000_000_000_000, currency)
+    );
     let oversized = trade(TradeKind::Buy, 2_000_000, 100_000_000_000_000, 0, currency);
     assert!(oversized.cash_change().is_err());
     let oversized = trade(TradeKind::Sell, 2_000_000, 100_000_000_000_000, 0, currency);

@@ -100,3 +100,5 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .parameters, .analysis { padding: 12px; }
   .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.workspace > * { min-width: 0; }

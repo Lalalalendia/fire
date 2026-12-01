@@ -153,6 +153,12 @@
             <label>Горизонт<input type="date" name="horizon" required></label>
             <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
             <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
+            <details class="span" id="object-strategy-alternatives">
+              <summary>Добавить другие кредиты и вклады</summary>
+              <p class="muted-copy">Все выбранные кредиты входят в исходный график. Варианты используют одну сумму на одном счёте, по одному изменению за раз.</p>
+              <div id="object-strategy-extra-loans" class="stack"></div>
+              <div id="object-strategy-extra-deposits" class="stack"></div>
+            </details>
             <label class="span">Название для сохранения<input name="save_label" maxlength="120"></label>
             <button type="submit" class="primary span">Сравнить варианты</button>
           </form>
@@ -164,7 +170,7 @@
               <thead><tr><th>Вариант</th><th>Доступные деньги</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
               <tbody id="object-strategy-rows"></tbody>
             </table></div>
-            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельный долг и новый вклад.</p>
+            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранный счёт, модельные долги всех выбранных кредитов и новый вклад. Существующие вклады служат шаблонами условий, а не новым бюджетом. Неиспользованная часть суммы остаётся на счёте.</p>
           </section>
           <details id="object-strategy-history" class="panel parameters">
             <summary>Сохранённые сравнения</summary>

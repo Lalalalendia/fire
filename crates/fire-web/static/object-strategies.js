@@ -21,6 +21,8 @@ export function clearSavedStrategies() {
   history.ontoggle=null;
   historyList.replaceChildren();
   for(const name of ["loan","deposit","account"])form.elements[name].replaceChildren();
+  $("object-strategy-alternatives").open=false;
+  for(const id of ["object-strategy-extra-loans","object-strategy-extra-deposits"])$(id).replaceChildren();
   result.hidden=true;
   rows.replaceChildren();
   $("object-strategy-period").textContent="";
@@ -32,10 +34,12 @@ export function showSavedStrategies() {
 function render(data,savedLabel="") {
   const prefix=savedLabel?savedLabel+" · ":"";
   $("object-strategy-period").textContent=prefix+"Остаток по журналу на "+data.as_of+" — "+formatMoney(data.opening)
-    +". Решение на "+data.decision_on+". Горизонт до "+data.horizon+".";
+    +". Решение на "+data.decision_on+". Горизонт до "+data.horizon+"."
+    +(data.scope?" Кредиты: "+data.scope.loan_count+"; шаблоны вклада: "+data.scope.deposit_template_count+".":"");
   rows.replaceChildren(...data.variants.map(variant=>{
     const currency=variant.cash.currency;
-    const columns=[labels[variant.strategy],formatMoney(variant.cash),formatMoney(variant.debt),
+    const name=labels[variant.strategy]+(variant.target?" · "+variant.target.label:"");
+    const columns=[name,formatMoney(variant.cash),formatMoney(variant.debt),
       formatMoney(variant.locked_deposit),formatMoney(variant.net),
       variant.forecast.first_shortfall[currency]??"—",variant.forecast.first_below_reserve[currency]??"—"];
     const row=document.createElement("tr");
@@ -84,6 +88,10 @@ export function setupSavedStrategies(people,api) {
       if(fields.loan.onchange)fields.loan.onchange();
       fields.account.value=selection.account;
       fields.deposit.value=selection.deposit;
+      fields.account.onchange?.();
+      const extras=[...selection.extra_loans??[],...selection.extra_deposits??[]];
+      for(const field of form.querySelectorAll('input[name="extra_loans"],input[name="extra_deposits"]'))field.checked=extras.includes(field.value);
+      $("object-strategy-alternatives").open=extras.length>0;
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
@@ -111,18 +119,47 @@ export function setupSavedStrategies(people,api) {
         displayMessage("Добавьте кредит с графиком по датам, вклад и денежный счёт в одной валюте.");
         return;
       }
+      function extraChoices() {
+        const loan=eligible.find(loan=>loan.id===fields.loan.value);
+        const account=fields.account.value;
+        for(const [id,name,title,items] of [
+          ["object-strategy-extra-loans","extra_loans","Другие кредиты",loan?eligible.filter(item=>item.id!==loan.id&&item.currency===loan.currency&&(!item.account||item.account===account)):[]],
+          ["object-strategy-extra-deposits","extra_deposits","Другие условия вклада",loan?deposits.filter(item=>item.id!==fields.deposit.value&&item.currency===loan.currency):[]]
+        ]){
+          const container=$(id), selected=new Set([...container.querySelectorAll("input:checked")].map(input=>input.value));
+          const heading=document.createElement("strong");heading.textContent=title+" (до 3)";
+          container.replaceChildren(heading);
+          for(const item of items){
+            const label=document.createElement("label");label.className="inline-field";
+            const input=document.createElement("input");input.type="checkbox";input.name=name;input.value=item.id;
+            input.checked=selected.has(item.id);
+            input.onchange=()=>{
+              if(container.querySelectorAll("input:checked").length>3){
+                input.checked=false;
+                displayMessage("Выберите не более трёх дополнительных объектов каждого типа.",true);
+              }
+            };
+            label.append(input,document.createTextNode(item.label));container.append(label);
+          }
+          if(!items.length)container.append(document.createTextNode("Нет подходящих объектов."));
+        }
+      }
       function choicesForLoan() {
         const loan=eligible.find(loan=>loan.id===fields.loan.value);
         if(!loan){
           fields.deposit.replaceChildren();
           fields.account.replaceChildren();
+          extraChoices();
           return;
         }
         fields.deposit.replaceChildren(...deposits.filter(deposit=>deposit.currency===loan.currency)
           .map(deposit=>new Option(deposit.label,deposit.id)));
         fields.account.replaceChildren(...cash.filter(account=>account.currency===loan.currency&&(!loan.account||account.id===loan.account))
           .map(account=>new Option(account.label+" · "+names.get(account.person_id),account.id)));
+        extraChoices();
       }
+      fields.account.onchange=extraChoices;
+      fields.deposit.onchange=extraChoices;
       fields.loan.onchange=choicesForLoan;
       choicesForLoan();
       const today=Date.now();
@@ -147,7 +184,13 @@ export function setupSavedStrategies(people,api) {
     event.preventDefault();
     const request=++revision;
     const active=()=>current()&&request===revision;
-    const fields=Object.fromEntries(new FormData(form));
+    const formData=new FormData(form);
+    const fields=Object.fromEntries(formData);
+    for(const name of ["extra_loans","extra_deposits"]){
+      const ids=formData.getAll(name);
+      if(ids.length)fields[name]=ids;
+      else delete fields[name];
+    }
     for(const name of ["allocation","reserve"])fields[name]=fields[name].trim().replace(/\s/g,"").replace(",",".");
     fields.save_label=fields.save_label.trim();
     if(fields.save_label){

@@ -339,7 +339,9 @@ pub(in crate::cabinet) fn reconcile_loan(
     reported: Money,
 ) -> Result<Value, ApiError> {
     if !matches!(kind, "loan" | "mortgage") {
-        return Err(ApiError::Bad("Сверка доступна для кредитов и ипотеки.".into()));
+        return Err(ApiError::Bad(
+            "Сверка доступна для кредитов и ипотеки.".into(),
+        ));
     }
     let settings = serde_json::from_value::<Settings>(input.clone())
         .map_err(|_| ApiError::Bad("Сначала настройте договор.".into()))?;
@@ -353,15 +355,17 @@ pub(in crate::cabinet) fn reconcile_loan(
         _ => return Err(ApiError::Bad("Сначала настройте договор.".into())),
     };
     if date < balance_on || date > Utc::now().date_naive() {
-        return Err(ApiError::Bad("Дата выписки вне периода учёта договора.".into()));
+        return Err(ApiError::Bad(
+            "Дата выписки вне периода учёта договора.".into(),
+        ));
     }
     if principal.currency != reported.currency {
         return Err(ApiError::Bad("Для сверки нужна валюта договора.".into()));
     }
     let (expected, unconfirmed, model) = match settings {
         Settings::Loan { terms, .. } => {
-            let rows = loan_schedule(terms, None)
-                .map_err(|error| ApiError::Bad(error.to_string()))?;
+            let rows =
+                loan_schedule(terms, None).map_err(|error| ApiError::Bad(error.to_string()))?;
             let balance = rows
                 .iter()
                 .rfind(|row| row.date <= date)
@@ -384,7 +388,11 @@ pub(in crate::cabinet) fn reconcile_loan(
             recorded.prepayments.retain(|event| event.date <= date);
             recorded.as_of = Some(date);
             let result = schedule(recorded)?;
-            (result.outstanding_principal, unconfirmed, result.calculation_version)
+            (
+                result.outstanding_principal,
+                unconfirmed,
+                result.calculation_version,
+            )
         }
         _ => return Err(ApiError::Bad("Сначала настройте договор.".into())),
     };

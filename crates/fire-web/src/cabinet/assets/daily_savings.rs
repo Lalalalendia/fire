@@ -1,3 +1,5 @@
+mod reconciliation;
+
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, header};
@@ -18,6 +20,7 @@ use super::cash;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(reconciliation::routes())
         .route(
             "/api/v1/cabinet/objects/{id}/daily-savings",
             get(describe).post(configure),
@@ -245,6 +248,7 @@ async fn configure(
         .await?
         .ok_or(ApiError::NotFound)?;
     let account = account(&mut tx, owner, account_id).await?;
+    reconciliation::guard_terms(&mut tx, owner, object, &request.terms).await?;
     if !account.eligible {
         return Err(ApiError::Bad(
             "Выберите действующий неброкерский денежный счёт.".into(),
@@ -352,7 +356,9 @@ async fn describe(
         "person_id":account.person_id,"eligible":account.eligible},"balance":Money::new(balance,currency(&account)?),
         "as_of":today,"terms":terms,"through":through});
     let source = read_input(&mut tx, owner, &account, &terms, today, through).await;
+    let payments = reconciliation::payments(&mut tx, owner, object).await?;
     tx.commit().await?;
+    result["payments"] = json!(payments);
     let mut input = match source {
         Ok(input) => input,
         Err(ApiError::Bad(message)) => {
@@ -369,6 +375,7 @@ async fn describe(
             if actual.balance.amount != balance {
                 return Err(ApiError::Internal);
             }
+            result["reconciliation"] = json!(reconciliation::summarize(&actual.credits, &payments));
             result["past_expected"] = json!(actual.credits);
             result["pending_interest"] = json!(actual.pending_interest);
             result["forecast"] = json!({

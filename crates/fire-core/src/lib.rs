@@ -50,7 +50,9 @@ pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,
     calculate_portfolio, portfolio_trade_accounting,
 };
-pub use saved_strategy::{SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved};
+pub use saved_strategy::{
+    SavedStrategyInput, SavedStrategyResult, SavedVariant, compare_saved, compare_saved_alternatives,
+};
 
 mod strategy;
 pub use strategy::{

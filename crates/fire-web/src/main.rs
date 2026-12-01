@@ -42,6 +42,7 @@ fn app(cabinet_available: bool) -> Router {
     Router::new()
         .route("/", get(guest_page))
         .route("/health", get(|| async { "ok" }))
+        .route("/api/v1/version", get(navigation::version))
         .route(
             "/robots.txt",
             get(|| async {

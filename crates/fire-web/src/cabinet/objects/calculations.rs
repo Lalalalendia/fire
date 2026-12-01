@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use fire_core::{
-    Currency, DepositTerms, LoanTerms, MarginInput, Money, calculate_margin, loan_schedule,
-    value_deposit,
+    Currency, DatedLoanTerms, DepositTerms, LoanTerms, MarginInput, Money, calculate_margin,
+    dated_loan_schedule, loan_schedule, value_deposit,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -15,6 +15,10 @@ enum Settings {
     Loan {
         balance_on: NaiveDate,
         terms: LoanTerms,
+    },
+    DatedLoan {
+        balance_on: NaiveDate,
+        terms: DatedLoanTerms,
     },
     Deposit {
         terms: DepositTerms,
@@ -53,6 +57,37 @@ pub(super) fn calculate(kind: &str, settings: &Value) -> Result<Value, ApiError>
                 "payments":payments,
                 "interest":Money::new(interest,terms.principal.currency),
                 "total":Money::new(total,terms.principal.currency)
+            }))
+        }
+        ("loan" | "mortgage", Settings::DatedLoan { balance_on, terms }) => {
+            if balance_on != terms.issued_on {
+                return Err(ApiError::Bad(
+                    "Дата исходного остатка должна совпадать с началом начисления.".into(),
+                ));
+            }
+            let currency = terms.principal.currency;
+            let result =
+                dated_loan_schedule(terms).map_err(|error| ApiError::Bad(error.to_string()))?;
+            let regular: Decimal = result
+                .payments
+                .iter()
+                .map(|row| row.payment.payment.amount)
+                .sum();
+            let extra: Decimal = result
+                .prepayments
+                .iter()
+                .map(|row| row.allocation.amount.amount - row.allocation.excess.amount)
+                .sum();
+            Ok(json!({
+                "type":"loan",
+                "calculation_model":result.calculation_version,
+                "payments":result.payments,
+                "prepayments":result.prepayments,
+                "interest":result.total_interest,
+                "total":Money::new(regular+extra,currency),
+                "as_of":result.as_of,
+                "outstanding_principal":result.outstanding_principal,
+                "accrued_interest":result.accrued_interest
             }))
         }
         ("deposit" | "savings", Settings::Deposit { terms }) => {

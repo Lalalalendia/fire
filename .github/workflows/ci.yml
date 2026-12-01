@@ -54,6 +54,7 @@ jobs:
           node tests/object_movements.mjs
           node --check crates/fire-web/static/object-calendar.js
           node tests/object_schedules.mjs
+          node tests/object_dated_loans.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
           node --check crates/fire-web/static/object-bills.js

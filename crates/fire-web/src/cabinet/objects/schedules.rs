@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::NaiveDate;
-use fire_core::{DepositValue, LoanPayment, Money};
+use fire_core::{DepositValue, LoanPayment, LoanPayoffPayment, Money};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,14 +41,30 @@ fn payments(kind: &str, settings: &Value) -> Result<BTreeMap<NaiveDate, Money>, 
         "loan" | "mortgage" => {
             let rows: Vec<LoanPayment> = serde_json::from_value(result["payments"].clone())
                 .map_err(|_| ApiError::Internal)?;
-            rows.into_iter()
+            let mut flows: Vec<_> = rows
+                .into_iter()
                 .map(|row| {
                     (
                         row.date,
                         Money::new(-row.payment.amount, row.payment.currency),
                     )
                 })
-                .collect()
+                .collect();
+            if let Some(extra) = result.get("prepayments") {
+                let rows: Vec<LoanPayoffPayment> =
+                    serde_json::from_value(extra.clone()).map_err(|_| ApiError::Internal)?;
+                // Unused extra-payment budget never leaves the cash account.
+                flows.extend(rows.into_iter().map(|row| {
+                    (
+                        row.date,
+                        Money::new(
+                            row.excess.amount - row.amount.amount,
+                            row.amount.currency,
+                        ),
+                    )
+                }));
+            }
+            flows
         }
         "deposit" | "savings" => {
             let value: DepositValue =

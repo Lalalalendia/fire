@@ -108,6 +108,13 @@ async function verify(){
     assert.equal(record.amount,"12345.67");
     assert.equal(record.account_id,accounts[0].id);
     const saved=(await call("/export",200,{cookie})).data;
+    assert.deepEqual((await call("/export",200,{cookie})).data,saved);
+    for(const [name,keys] of [["accounts",["id"]],["operations",["id"]],["objects",["id"]],
+        ["object_strategies",["id"]],["ownership_sets",["object_id","revision"]],
+        ["object_shares",["object_id","ownership_revision","person_id"]]]){
+        const compare=(a,b)=>{for(const key of keys){if(a[key]===b[key])continue;return a[key]<b[key]?-1:1;}return 0;};
+        assert.deepEqual(saved[name],[...saved[name]].sort(compare),name+" export primary-key order");
+    }
     assert.equal(saved.operations.length,6);
     assert.ok(saved.objects.some(item=>item.id===object));
     assert.equal(saved.object_actuals[0].operation_id,record.id);

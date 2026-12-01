@@ -317,3 +317,8 @@ textarea {
 .loan-curve-baseline { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .loan-curve-forecast { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .loan-curve-range { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+
+/* Build identity remains in the lower-right corner, outside content and dialogs. */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
+.build-info { flex: none; margin-top: auto; padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) 16px; text-align: right; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

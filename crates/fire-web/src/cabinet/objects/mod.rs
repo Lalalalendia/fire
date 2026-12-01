@@ -1,5 +1,6 @@
 mod bills;
 mod calculations;
+mod margins;
 mod movements;
 mod ownership;
 mod people;
@@ -25,7 +26,6 @@ const KINDS: &[&str] = &[
     "credit_card",
     "installment",
     "portfolio",
-    "margin",
     "property",
     "income",
     "expense",
@@ -109,6 +109,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/objects/{object}/bills/{id}/remove",
             axum::routing::post(bills::remove),
         )
+        .route(
+            "/api/v1/cabinet/objects/{id}/margins",
+            get(margins::list).post(margins::create),
+        )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))
         .route(
@@ -136,6 +140,7 @@ async fn list(
         "SELECT jsonb_build_object('id',id,'kind',kind,'label',label,'archived',archived,
                  'configured',settings IS NOT NULL OR EXISTS(SELECT 1 FROM financial_portfolio_objects l WHERE l.profile_id=financial_objects.profile_id AND l.object_id=financial_objects.id),'revision',revision)
          FROM financial_objects WHERE profile_id=$1 AND ($2::uuid IS NULL OR id>$2)
+           AND NOT EXISTS(SELECT 1 FROM financial_margin_links m WHERE m.profile_id=financial_objects.profile_id AND m.margin_id=financial_objects.id)
          ORDER BY id LIMIT 101",
     )
     .bind(owner)
@@ -200,7 +205,13 @@ async fn load(
     .fetch_optional(&mut *tx)
     .await?;
     let mut row = row.ok_or(ApiError::NotFound)?;
-    let history = ownership::history(&mut tx, owner, id).await?;
+    let margin_link = margins::describe(&mut tx, owner, id).await?;
+    let ownership_id = margin_link
+        .as_ref()
+        .and_then(|link| serde_json::from_value(link["portfolio_object_id"].clone()).ok())
+        .unwrap_or(id);
+    let history = ownership::history(&mut tx, owner, ownership_id).await?;
+    row["margin_link"] = json!(margin_link);
     row["schedule_binding"] = schedules::describe(&mut tx, owner, id).await?;
     tx.commit().await?;
     let result = match row.get("settings").filter(|value| !value.is_null()) {
@@ -232,6 +243,7 @@ async fn update(
     let owner = auth::profile(&cabinet, &headers).await?;
     let name = label(&request.label)?;
     let mut tx = cabinet.pool.begin().await?;
+    let linked_currency = margins::lock_parent(&mut tx, owner, id, request.archived).await?;
     let row: Option<(String, i64, Option<Value>)> = sqlx::query_as(
         "SELECT kind,revision,settings FROM financial_objects WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
@@ -250,6 +262,27 @@ async fn update(
     }
     if let Some(settings) = &request.settings {
         calculations::calculate(&kind, settings)?;
+        if let Some(currency) = &linked_currency {
+            if settings["terms"]["currency"].as_str() != Some(currency.as_str())
+                || settings["terms"]["collateral"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty())
+            {
+                return Err(ApiError::Bad(
+                    "Валюта привязана к счёту; произвольное обеспечение не допускается.".into(),
+                ));
+            }
+        }
+    }
+    if request.archived && (kind == "portfolio" || linked_currency.is_some()) {
+        margins::guard_archive(
+            &mut tx,
+            owner,
+            id,
+            previous.is_some() || request.settings.is_some(),
+            linked_currency.is_some(),
+        )
+        .await?;
     }
     schedules::synchronize(
         &mut tx,

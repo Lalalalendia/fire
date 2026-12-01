@@ -96,6 +96,18 @@ pub(super) async fn change(
     .fetch_optional(&mut *tx)
     .await?;
     let (revision, archived) = row.ok_or(ApiError::NotFound)?;
+    let linked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM financial_margin_links WHERE profile_id=$1 AND margin_id=$2)",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if linked {
+        return Err(ApiError::Bad(
+            "Маржинальная задолженность наследует принадлежность портфеля.".into(),
+        ));
+    }
     if revision != request.revision || archived {
         return Err(ApiError::Conflict);
     }

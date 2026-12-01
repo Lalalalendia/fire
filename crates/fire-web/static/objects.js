@@ -31,7 +31,7 @@ function objectIcon(kind) {
   icon.append(use);
   return icon;
 }
-for(const [kind,title] of Object.entries(createTitles)){
+for(const [kind,title] of Object.entries(createTitles).filter(([kind])=>kind!=="margin")){
   const tile=el("label");tile.className="object-kind";
   const radio=el("input");radio.type="radio";radio.name="kind";radio.value=kind;radio.required=true;
   const content=el("span");content.className="object-kind-content";
@@ -167,7 +167,7 @@ async function loadList(after=null) {
 function showOwnership(object) {
   const history=object.ownership??[], latest=history[0];
   const panel=$("ownership-panel");
-  panel.hidden=people.length<=1;
+  panel.hidden=people.length<=1||Boolean(object.margin_link);
   if(panel.hidden||!latest)return;
   const active=people.filter(p=>!p.archived);
   const names=new Map(people.map(p=>[p.id,p.label]));
@@ -192,6 +192,12 @@ async function loadDetail() {
   current=await api("/objects/"+encodeURIComponent(path[1]));
   $("page-title").textContent=current.label;
   $("object-type").textContent=types[current.kind];
+  const parent=$("object-back");
+  parent.href=current.margin_link?"/cabinet/objects/"+encodeURIComponent(current.margin_link.portfolio_object_id):"/cabinet";
+  parent.textContent=current.margin_link?"← "+current.margin_link.portfolio_label:"← Все объекты";
+  if(current.kind==="margin")$("object-type").textContent=current.margin_link
+    ?types.margin+" · "+current.margin_link.broker_account+" · "+current.margin_link.currency
+    :types.margin+" · прежний непривязанный объект";
   objectForm.elements.label.value=current.label;
   $("object-state").textContent=current.archived?"В архиве":["income","expense","property","other"].includes(current.kind)?"Журнал движений":current.settings?"Настроен":"Черновик";
   $("save-object").disabled=current.archived;

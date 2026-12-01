@@ -28,15 +28,40 @@ pub(super) async fn save(
     let result =
         DbJson(calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?);
     let id = request.id;
+    let mut tx = cabinet.pool.begin().await?;
+    // Account labels are the current portfolio account keys. Until a
+    // dedicated rename operation exists, a linked account cannot disappear.
+    sqlx::query("SELECT id FROM private_portfolios WHERE profile_id=$1 AND id=$2 FOR UPDATE")
+        .bind(owner)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let linked_accounts: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT m.broker_account FROM financial_margin_links m
+         JOIN financial_portfolio_objects l ON l.profile_id=m.profile_id AND l.object_id=m.portfolio_object_id
+         WHERE l.profile_id=$1 AND l.portfolio_id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if linked_accounts
+        .iter()
+        .any(|account| !input.trades.iter().any(|trade| &trade.account == account))
+    {
+        return Err(ApiError::Bad(
+            "Нельзя удалить или переименовать счёт, связанный с маржинальным долгом.".into(),
+        ));
+    }
     let row: Option<i64> = match request.revision {
         None => sqlx::query_scalar(
             "INSERT INTO private_portfolios (profile_id,id,label,input,result)
              VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING revision",
-        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).fetch_optional(&cabinet.pool).await?,
+        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).fetch_optional(&mut *tx).await?,
         Some(revision) => sqlx::query_scalar(
             "UPDATE private_portfolios SET label=$3,input=$4,result=$5,revision=revision+1,updated_at=now()
              WHERE profile_id=$1 AND id=$2 AND revision=$6 RETURNING revision",
-        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).bind(revision).fetch_optional(&cabinet.pool).await?,
+        ).bind(owner).bind(id).bind(label).bind(&input).bind(&result).bind(revision).fetch_optional(&mut *tx).await?,
     };
     let revision = match row {
         Some(revision) => revision,
@@ -54,10 +79,11 @@ pub(super) async fn save(
                 .revision
                 .map_or(1, |revision| revision.saturating_add(1)),
         )
-        .fetch_optional(&cabinet.pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError::Conflict)?,
     };
+    tx.commit().await?;
     Ok(Json(json!({"id":id,"revision":revision})))
 }
 

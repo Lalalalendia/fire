@@ -1,6 +1,7 @@
 mod auth;
 mod fx;
 mod ledger;
+mod objects;
 mod plan;
 mod planning;
 mod portfolio;
@@ -91,7 +92,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
         .route("/ready", get(readiness))
         .route(
-            "/cabinet",
+            "/cabinet/ledger",
             get(|| async { axum::response::Html(include_str!("../../static/cabinet.html")) }),
         )
         .route(
@@ -147,6 +148,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         )
         .route("/api/v1/cabinet/portfolios/{id}", get(portfolio::load))
         .route("/api/v1/cabinet/export", get(export))
+        .merge(objects::routes())
         .with_state(cabinet)
 }
 
@@ -284,7 +286,11 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text)), '[]') FROM exchange_operations e WHERE profile_id = $1),
             'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text)), '[]') FROM income_goals g WHERE profile_id = $1),
             'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM private_portfolios p WHERE profile_id = $1),
-            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1)
+            'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id'), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
+            'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id'), '[]') FROM financial_people p WHERE profile_id = $1),
+            'objects', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id'), '[]') FROM financial_objects o WHERE profile_id = $1),
+            'ownership_sets', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_ownership_sets s WHERE profile_id = $1),
+            'object_shares', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id'), '[]') FROM financial_object_shares s WHERE profile_id = $1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

@@ -135,11 +135,23 @@ pub(crate) fn accrued_interest(
 }
 
 pub(crate) fn annuity(principal: Decimal, rates: impl IntoIterator<Item = Decimal>) -> Decimal {
+    annuity_with_first_interest(principal, Decimal::ZERO, rates)
+}
+
+pub(crate) fn annuity_with_first_interest(
+    principal: Decimal,
+    first_interest: Decimal,
+    rates: impl IntoIterator<Item = Decimal>,
+) -> Decimal {
     let mut discount = Decimal::ONE;
     let mut present_value_factor = Decimal::ZERO;
-    for rate in rates {
+    let mut present_value = principal;
+    for (index, rate) in rates.into_iter().enumerate() {
         discount /= Decimal::ONE + rate;
         present_value_factor += discount;
+        if index == 0 && !first_interest.is_zero() {
+            present_value += first_interest * discount;
+        }
     }
-    round_money(principal / present_value_factor)
+    round_money(present_value / present_value_factor)
 }

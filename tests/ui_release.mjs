@@ -1,0 +1,202 @@
+// Release acceptance uses actual pages, API, cookies and a dedicated synthetic cabinet.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir,writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname),
+    "UI acceptance must only use an isolated loopback test server");
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+const version=await (await fetch(origin+"/api/v1/version")).json();
+const now=new Date(),date=(offset,day=15)=>new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+offset,day)).toISOString().slice(0,10);
+const today=now.toISOString().slice(0,10);
+const money=amount=>({amount:String(amount),currency:"RUB"});
+const results=[];
+const password="synthetic UI acceptance password";
+const visible=id=>"!document.getElementById("+JSON.stringify(id)+").hidden";
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const api=(path,body)=>run(async(path,body)=>{
+        const res=await fetch("/api/v1/cabinet"+path,body===null?undefined:{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+        });
+        if(!res.ok)throw Error(path+" HTTP "+res.status+" "+await res.text());
+        return res.json();
+    },path,body??null);
+    const click=selector=>run(selector=>document.querySelector(selector).click(),selector);
+    const submit=(selector,values)=>run((selector,values)=>{
+        const form=document.querySelector(selector);
+        for(const [name,value] of Object.entries(values)){
+            const field=form.elements[name];if(!field)throw Error("Missing field: "+name);
+            field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+            field.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+        if(!form.checkValidity())throw Error("Invalid fields: "+[...form.querySelectorAll(":invalid")].map(f=>f.name).join(", "));
+        form.requestSubmit();
+    },selector,values);
+    const status=message=>b.wait("document.querySelector('#objects-status').textContent.includes("+JSON.stringify(message)+")",message);
+    const login="visual-"+randomUUID().slice(0,12);
+    const workspace=visible("object-workspace");
+    let header=null,stage="start";
+    async function audit(name){
+        stage=name;
+        const path=join(folder,width+"-"+name+".png");
+        await b.capture(path);
+        const info=await run(()=>{
+            const rect=element=>{const r=element.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(n=>Math.round(n*10)/10);};
+            const main=document.querySelector("main.page"),footer=document.querySelector(".build-info");
+            return {
+                title:document.querySelector("h1")?.textContent,
+                header:[...document.querySelectorAll(".topbar,.topbar .brand,.topbar nav a")].map(rect),
+                navigation:document.querySelectorAll('.topbar [aria-current="page"]').length,
+                width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+                footer:footer?.textContent,
+                footerBelow:footer&&main&&footer.getBoundingClientRect().top>=main.getBoundingClientRect().bottom-1,
+                errors:[...document.querySelectorAll("[data-error]")].filter(e=>e.getClientRects().length&&e.textContent.trim()).map(e=>e.textContent)
+            };
+        });
+        results.push({width,name,...info,screenshot:width+"-"+name+".png"});
+        assert.equal(info.navigation,1,name+" active navigation");
+        assert.equal(info.footer,version.label,name+" build identity");
+        assert.ok(info.footerBelow,name+" footer overlaps main");
+        assert.ok(info.scrollWidth<=info.width+1,name+" horizontal overflow "+JSON.stringify(info));
+        assert.deepEqual(info.errors,[],name+" visible error");
+        assert.deepEqual(b.errors,[],name+" uncaught browser error");
+        if(header)assert.deepEqual(info.header,header,name+" top bar layout shifted");
+        else header=info.header;
+        console.log(width+"px "+name+" OK");
+    }
+    const detail=async(id,label,extra="true")=>{
+        await b.navigate(origin+"/cabinet/objects/"+id,workspace+" && document.querySelector('#page-title').textContent==="+JSON.stringify(label)+" && ("+extra+")");
+    };
+    async function create(kind,label,settings=null){
+        const id=randomUUID();
+        await api("/objects",{id,kind,label});
+        if(settings)await api("/objects/"+id,{revision:1,label,archived:false,settings});
+        return id;
+    }
+    try{
+        await b.navigate(origin+"/cabinet",visible("object-access"));
+        await audit("01-login");
+        await submit("#object-access",{mode:"register",login,password});
+        await b.wait(workspace+" && !document.querySelector('#object-recovery-result').hidden","Registration");
+        await click("#object-hide-code");
+        assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),0);
+        await audit("02-empty-cabinet");
+
+        const cash=(await api("/accounts",{kind:"cash",label:"Основной счёт",currency:"RUB"})).id;
+        const equity=(await api("/accounts",{kind:"equity",label:"Начальный остаток",currency:"RUB"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Начальный остаток",entries:[
+            {account_id:cash,amount:"150000.01"},{account_id:equity,amount:"-150000.01"}]});
+        await click("#new-object");
+        await audit("03-create-dialog");
+        await click('#object-kinds input[value="mortgage"]');
+        await submit("#create-object-form",{label:"Ипотека квартиры"});
+        await b.wait("!document.querySelector('#object-create').open && document.querySelector('#object-list').children.length===1","Object creation");
+        const loan=(await api("/objects")).objects[0].id;
+        await detail(loan,"Ипотека квартиры","document.querySelector('#object-fields [name=principal]')!==null");
+        await audit("04-mortgage-draft");
+        await run((on)=>{
+            document.querySelector("#loan-prepayments button").click();
+            const row=document.querySelector("#loan-prepayments .event-editor");
+            const [date,amount,mode,state]=row.querySelectorAll("input,select");
+            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
+            state.dispatchEvent(new Event("change",{bubbles:true}));
+        },date(-1,20));
+        await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
+            balance_on:date(-2),first_payment:date(-1)});
+        await status("Объект сохранён");
+        await audit("05-mortgage-overview");
+        const saved=await api("/objects/"+loan);
+        assert.equal(saved.settings.loan_origin,"original");
+        assert.equal(saved.settings.terms.months,240);
+        assert.equal(saved.settings.terms.prepayments[0].status,"recorded");
+        await click('#object-result a[href="#loan-prepayments"]');
+        assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
+        await audit("06-mortgage-terms");
+        await submit("#schedule-form",{account_id:cash,starts_on:today});
+        await status("График связан");
+        await submit("#object-valuation-form",{valued_on:today,amount:saved.result.history.estimated_principal.amount});
+        await status("Остаток сохранён");
+        assert.ok(await b.evaluate("document.querySelector('#object-valuation-history').textContent.includes('Суммы совпадают')"));
+        await audit("07-mortgage-reconciliation");
+
+        const deposit=await create("deposit","Вклад",{type:"deposit",terms:{principal:money(500000),
+            annual_percent:"15",start:date(-1,1),maturity:date(6,1),payment:"monthly_payout",day_count:"actual_365_fixed"}});
+        const savings=await create("savings","Накопительный счёт",{type:"deposit",terms:{principal:money(150000),
+            annual_percent:"10",start:date(-1,1),maturity:date(2,1),payment:"monthly_capitalization",day_count:"actual_365_fixed"}});
+        await api("/objects/"+deposit+"/schedule",{revision:2,account_id:cash,starts_on:today});
+        const property=await create("property","Квартира");
+        await api("/objects/"+property+"/valuations",{valued_on:today,value:money("8500000.01")});
+        await api("/objects/"+property+"/bills",{id:randomUUID(),service:"Электричество",
+            period_on:date(0,1),due_on:date(1,10),payer:"owner",account_id:cash,amount:money("1200.01")});
+        const income=await create("income","Зарплата"),expense=await create("expense","Повседневные расходы");
+        for(const [id,label,amount] of [[income,"Зарплата","95000.01"],[expense,"Продукты","-2500.02"]]){
+            await api("/objects/"+id+"/movements",{id:randomUUID(),account_id:cash,date:today,label,amount,kind:"actual",occurrences:1});
+        }
+        const portfolio=await create("portfolio","Инвестиции");
+        const portfolioId=(await api("/objects/"+portfolio+"/portfolio",{portfolio_id:null})).portfolio_id;
+        await api("/portfolios",{id:portfolioId,revision:1,label:"Инвестиции",input:{
+            as_of:today,trades:[{date:date(-1),account:"Брокер",instrument:"ABC",kind:"buy",quantity:"10",price:money("1234.56"),fee:money("0.01")},
+                {date:date(-1),account:"Брокер",instrument:"XYZ",kind:"buy",quantity:"2",price:money(500),fee:money(0)}],
+            marks:[{date:today,instrument:"ABC",price:money(1500)}]}});
+        const margin=(await api("/objects/"+portfolio+"/margins",{broker_account:"Брокер",currency:"RUB"})).id;
+        await api("/objects/"+margin,{revision:1,label:"Маржинальный долг",archived:false,settings:{
+            type:"margin",terms:{start:date(-1),end:date(0),currency:"RUB",balances:[{date:date(-1),debt:money(10000)}],
+                tariffs:[{effective_from:date(-1),free_limit:money(0),charge_on_excess:false,day_basis:365,charge_weekends:true,
+                    tiers:[{from_debt:money(0),charge:{by:"fixed_per_day",value:money(10)}}]}]}}});
+        const card=await create("credit_card","Кредитная карта",{type:"manual_debt",currency:"RUB",limit:"100000",
+            annual_percent:"20",minimum_payment:"1000",due_on:date(1)});
+        const installment=await create("installment","Рассрочка",{type:"manual_debt",currency:"RUB",limit:"50000",minimum_payment:"5000",due_on:date(1)});
+        const cashObject=await create("cash","Наличные");
+        await api("/people",{label:"Член семьи"});
+        await b.navigate(origin+"/cabinet",workspace);
+        await audit("08-object-list");
+        for(const view of ["summary","calendar","settings"]){
+            await click('#cabinet-views [data-view="'+view+'"]');
+            await b.wait(visible("cabinet-view-"+view),view);
+            await audit("09-"+view);
+        }
+        for(const [id,label,name,ready] of [
+            [deposit,"Вклад","10-deposit",visible("object-result")],
+            [savings,"Накопительный счёт","11-savings",visible("object-result")],
+            [portfolio,"Инвестиции","12-portfolio",visible("object-portfolio")],
+            [margin,"Маржинальный долг","13-margin",visible("object-result")],
+            [property,"Квартира","14-property",visible("property-bills")],
+            [income,"Зарплата","15-income",visible("object-movements")],
+            [expense,"Повседневные расходы","16-expense",visible("object-movements")],
+            [card,"Кредитная карта","17-card",visible("object-result")],
+            [installment,"Рассрочка","18-installment",visible("object-result")],
+            [cashObject,"Наличные","19-cash-draft",visible("object-detail")]
+        ]){
+            await detail(id,label,ready);
+            await audit(name);
+            if(id===property){
+                await click("#bill-add");await audit("14-property-bill-editor");
+            }
+        }
+        await b.navigate(origin+"/cabinet/ledger",visible("workspace"));
+        await audit("20-ledger");
+        await b.navigate(origin+"/");await audit("21-strategies");
+        await b.navigate(origin+"/tools");await audit("22-calculators");
+        await b.navigate(origin+"/cabinet",workspace);
+        await click("#object-logout");
+        await b.wait(visible("object-access")+" && document.querySelector('#object-list').children.length===0","Logout");
+        await audit("23-logout");
+        await submit("#object-access",{mode:"login",login,password});
+        await b.wait(workspace+" && document.querySelector('#object-list').children.length>=10","Login again");
+        await audit("24-returning-user");
+    }catch(error){
+        await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
+        throw error;
+    }finally{
+        await writeFile(join(folder,"report.json"),JSON.stringify({version,results},null,2));
+        await b.close();
+    }
+}
+console.log("Release UI acceptance passed: "+results.length+" rendered states; screenshots contain synthetic test data only.");

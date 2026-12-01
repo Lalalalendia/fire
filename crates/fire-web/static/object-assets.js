@@ -1,3 +1,5 @@
+import {formatMoney} from "/object-cards.js";
+
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
@@ -15,6 +17,7 @@ function bind(form,action,report,disabled=false) {
 export function clearAssets() {
   for(const id of ["object-capital-totals","object-capital-rows","object-valuation-history"])$(id).replaceChildren();
   $("object-valuation-form").reset();
+  const editor=$("property-valuation-editor");if(editor)editor.open=false;
 }
 export async function showAssetsOverview(people,api,report) {
   const form=$("object-summary-form"), select=form.elements.person_id, previous=select.value;
@@ -67,9 +70,10 @@ export async function showAssetValuation(object,api,report) {
   $("object-valuation-history").replaceChildren();
   if(panel.hidden)return;
   const loan=["loan","mortgage"].includes(object.kind);
+  const property=object.kind==="property";
   const contractCurrency=loan?object.settings?.terms?.principal?.currency:null;
   const lockedCurrency=object.margin_link?.currency??contractCurrency;
-  $("valuation-title").textContent=loan?"Остаток по банковской выписке":debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
+  $("valuation-title").textContent=loan?"Остаток по банковской выписке":property?"Стоимость недвижимости":debts.includes(object.kind)?"Фактический остаток долга":"Стоимость / фактический остаток";
   $("valuation-note").textContent=loan
     ?"Укажите остаток основного долга на конец дня, без начисленных процентов и суммы полного погашения. Сверка не изменяет график или денежные операции."
     :"Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.";
@@ -78,6 +82,16 @@ export async function showAssetValuation(object,api,report) {
   form.elements.currency.value=object.margin_link?.currency??object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
   form.elements.currency.disabled=Boolean(lockedCurrency);
   form.elements.amount.parentElement.firstChild.textContent=loan?"Основной долг по выписке":"Сумма";
+  let editor=$("property-valuation-editor");
+  if(property){
+    if(!editor){
+      editor=el("details");editor.id="property-valuation-editor";editor.className="stack";
+      form.before(editor);editor.append(el("summary","Указать стоимость на дату"),form);
+    }
+    editor.hidden=object.archived;editor.open=false;
+  }else if(editor){
+    editor.before(form);editor.remove();
+  }
   form.querySelector('button[type="submit"]').textContent=loan?"Сохранить остаток":"Сохранить оценку";
   async function compare(row,output,button) {
     button.disabled=true;output.hidden=false;
@@ -101,7 +115,25 @@ export async function showAssetValuation(object,api,report) {
   async function load(compareDate=null) {
     const rows=await api(path);
     let selected;
-    $("object-valuation-history").replaceChildren(el("h3",loan?"История остатков":"История оценок"),...rows.map(row=>{
+    const history=$("object-valuation-history");
+    if(property){
+      history.replaceChildren();
+      const last=rows[0],value=el("strong",last?formatMoney(last.value):"Не указана");
+      value.className="capital-value";
+      history.append(el("p","Последняя сохранённая оценка"),value);
+      if(last)history.append(el("p","На "+last.valued_on+" · не рыночная котировка"));
+      if(editor)editor.before(history);
+      if(rows.length){
+        const details=el("details");details.append(el("summary","История оценок ("+rows.length+")"));
+        for(const row of rows){
+          const line=el("div");line.className="panel-heading";
+          line.append(el("span",row.valued_on),el("strong",formatMoney(row.value)));details.append(line);
+        }
+        history.append(details);
+      }
+      return;
+    }
+    history.replaceChildren(el("h3",loan?"История остатков":"История оценок"),...rows.map(row=>{
       const entry=el("div");entry.className="stack";
       const line=el("div");line.className="panel-heading";
       line.append(el("span",row.valued_on),el("strong",fmt(row.value)));
@@ -122,7 +154,7 @@ export async function showAssetValuation(object,api,report) {
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount))throw new Error("Сумма должна быть неотрицательной, до двух знаков.");
     await api(path,{valued_on:fields.valued_on,value:{amount,currency:lockedCurrency??fields.currency}});
-    form.elements.amount.value="";await load(loan?fields.valued_on:null);report(loan?"Остаток сохранён.":"Оценка сохранена.");
+    form.elements.amount.value="";await load(loan?fields.valued_on:null);if(property&&editor)editor.open=false;report(loan?"Остаток сохранён.":"Оценка сохранена.");
   },report,object.archived);
   await load();
 }

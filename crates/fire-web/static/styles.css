@@ -370,3 +370,12 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 .object-card-fact > strong { font-size: var(--font-metric); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .object-card-fact > small { font-size: var(--font-label); }
 .object-card-footer { margin-top: auto; }
+
+/* Utility bills follow the same disclosure and action primitives as loans. */
+.bill-row { border-top: 1px solid var(--line); padding-block: var(--space-3); }
+.bill-row > .panel-heading > strong { overflow-wrap: anywhere; min-width: 0; }
+.bill-row > .panel-heading > strong:last-child { font-variant-numeric: tabular-nums; }
+#bill-editor[open] > form { margin-top: var(--space-3); }
+#bill-editor .inline-field { margin-top: var(--space-2); }
+#bill-calculation-fields { margin-top: var(--space-3); }
+#property-valuation-editor[open] > form { margin-top: var(--space-3); }

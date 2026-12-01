@@ -1,7 +1,8 @@
 use std::str::FromStr;
 
 use fire_core::{
-    Currency, Money, UtilityInput, UtilityQuantity, allocate_money, calculate_utility,
+    Currency, Money, UtilityInput, UtilityQuantity, allocate_balance, allocate_money,
+    calculate_utility,
 };
 use rust_decimal::Decimal;
 
@@ -65,6 +66,17 @@ fn invalid_shares_and_money_are_rejected() {
     }
     assert!(allocate_money(money("1.001"), &[10000]).is_err());
     assert!(allocate_money(money("1000000000001"), &[10000]).is_err());
+}
+
+#[test]
+fn ledger_balance_above_the_single_movement_limit_keeps_every_cent() {
+    let total = money("-2000000000000.01");
+    let parts = allocate_balance(total, &[5000, 5000]).unwrap();
+    assert_eq!(
+        parts,
+        vec![money("-1000000000000.01"), money("-1000000000000")]
+    );
+    assert!(allocate_balance(money("0.001"), &[10000]).is_err());
 }
 
 fn meter(previous: &str, current: &str, rate: &str) -> UtilityInput {

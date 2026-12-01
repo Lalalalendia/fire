@@ -128,6 +128,33 @@
           </div>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
+        <section id="cash-account" class="panel parameters stack" hidden>
+          <h2>Денежный счёт</h2>
+          <div id="cash-account-unlinked" class="stack">
+            <p>Подключите счёт из журнала или создайте новый для этой карточки.</p>
+            <p id="cash-account-archived" hidden>Восстановите карточку, чтобы подключить счёт.</p>
+            <form method="post" id="cash-account-connect" class="compact-filters">
+              <label>Существующий счёт<select name="account_id" required></select></label>
+              <button type="submit" class="secondary">Подключить</button>
+            </form>
+            <form method="post" id="cash-account-create" class="compact-filters">
+              <label>Валюта нового счёта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label id="cash-account-person">Владелец<select name="person_id"></select></label>
+              <button type="submit" class="secondary">Создать счёт</button>
+            </form>
+          </div>
+          <div id="cash-account-linked" class="stack" hidden>
+            <p id="cash-account-name" class="muted-copy"></p>
+            <strong id="cash-account-balance" class="capital-value"></strong>
+            <h3>Последние операции</h3>
+            <p id="cash-account-history-empty">Операций пока нет.</p>
+            <div id="cash-account-table" class="scroll"><table>
+              <thead><tr><th>Дата</th><th>Операция</th><th>Сумма</th></tr></thead>
+              <tbody id="cash-account-history"></tbody>
+            </table></div>
+            <a href="/cabinet/ledger">Открыть журнал операций</a>
+          </div>
+        </section>
         <section id="object-portfolio" class="panel parameters stack" hidden>
           <h2>Инвестиционный портфель</h2>
           <div id="object-portfolio-value" class="stack"></div>
@@ -267,7 +294,7 @@
             <label>На кого оформлен<select name="contract_person_id" required></select></label>
             <label>Кто платит / получает<select name="flow_person_id" required></select></label>
             <div id="share-fields" class="stack"></div>
-            <p>Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
+            <p id="ownership-note">Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
             <button type="submit" class="primary">Сохранить принадлежность</button>
           </form>
           <div id="ownership-history" class="parameters stack"></div>

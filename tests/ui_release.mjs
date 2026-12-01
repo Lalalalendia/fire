@@ -184,7 +184,7 @@ for(const width of [375,1440]){
             [expense,"Повседневные расходы","16-expense",visible("object-movements")],
             [card,"Кредитная карта","17-card",visible("object-result")],
             [installment,"Рассрочка","18-installment",visible("object-result")],
-            [cashObject,"Наличные","19-cash-draft",visible("object-detail")]
+            [cashObject,"Наличные","19-cash-draft",visible("cash-account-unlinked")]
         ]){
             await detail(id,label,ready);
             await audit(name);
@@ -196,6 +196,13 @@ for(const width of [375,1440]){
             if(id===property){
                 await click("#bill-add");await audit("14-property-bill-editor");
                 await b.capture(join(folder,width+"-14-bill-entry-fields.png"),"#bill-editor");
+            }
+            if(id===cashObject){
+                await submit("#cash-account-connect",{account_id:cash});
+                await status("Счёт подключён");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0500,00 ₽");
+                assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),3);
+                await audit("19-cash-linked");
             }
         }
         await b.navigate(origin+"/cabinet/ledger",visible("workspace"));

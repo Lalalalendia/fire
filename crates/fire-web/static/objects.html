@@ -266,7 +266,10 @@
             <label class="span">Название<input name="label" maxlength="120" required></label>
             <label class="span">Денежный счёт<select name="account_id" required></select></label>
             <label id="object-repeat" hidden>Ежемесячных движений<input name="occurrences" type="number" min="1" max="120" value="1" required></label>
-            <button type="submit" class="primary span">Добавить движение</button>
+            <div class="span object-form-actions">
+              <button type="submit" class="primary">Добавить движение</button>
+              <button type="button" class="secondary" id="object-movement-cancel" hidden>Отменить исправление</button>
+            </div>
           </form>
           <details>
             <summary>Добавить денежный счёт</summary>

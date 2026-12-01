@@ -1,5 +1,6 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
 import {showMovements} from "/object-movements.js";
+import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -58,6 +59,7 @@ function hidePrivate() {
   objectForm.reset();
   ownershipForm.reset();
   if(createDialog.open)createDialog.close();
+  clearAssets();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -139,6 +141,7 @@ async function loadDetail() {
   renderResult($("object-result"),current.result);
   showOwnership(current);
   await showMovements(current,people,api,report);
+  await showAssetValuation(current,api,report);
 }
 async function refresh() {
   const seq=++loadSequence;
@@ -148,7 +151,7 @@ async function refresh() {
     people=result;
     $("object-overview").hidden=Boolean(path);
     $("object-detail").hidden=!path;
-    if(path)await loadDetail();else{renderPeople();await loadList();}
+    if(path)await loadDetail();else{renderPeople();await loadList();await showAssetsOverview(people,api,report);}
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;
   } catch(error) {

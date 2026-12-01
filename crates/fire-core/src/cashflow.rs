@@ -48,7 +48,13 @@ pub fn forecast(
     if events.len() > 4096 {
         return Err(CalculationError::TooManyEvents);
     }
-    let mut balance = amounts_by_currency(opening, "начальный остаток")?;
+    let mut balance = BTreeMap::new();
+    for value in opening {
+        crate::money::check_amount(value.amount.abs(), "начальный остаток")?;
+        if balance.insert(value.currency, value.amount).is_some() {
+            return Err(CalculationError::InvalidTerms("начальный остаток"));
+        }
+    }
     let reserves = amounts_by_currency(reserves, "резерв")?;
     let mut minimum = balance.clone();
     let mut groups = BTreeMap::<_, Vec<_>>::new();

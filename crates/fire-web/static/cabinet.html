@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Личный кабинет — FIRE</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/cabinet.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
+    <nav aria-label="Разделы"><a href="/">Сравнение стратегий</a> <a aria-current="page" href="/cabinet">Кабинет</a></nav>
+  </div></header>
+  <main class="page">
+    <div class="title"><h1>Личный кабинет</h1></div>
+    <p id="cabinet-status" role="status" aria-live="polite"></p>
+    <form method="post" id="access" class="panel parameters compact" hidden>
+      <h2>Доступ к кабинету</h2>
+      <fieldset class="stack">
+        <label>Действие<select name="mode"><option value="login">Войти</option><option value="register">Регистрация</option><option value="recover">Восстановить доступ</option></select></label>
+        <label>Логин<input name="login" autocomplete="username" required minlength="3" maxlength="40"></label>
+        <label id="recovery-input" hidden>Код восстановления<input name="recovery_code" autocomplete="off"></label>
+        <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+        <button class="primary" type="submit">Продолжить</button>
+      </fieldset>
+    </form>
+    <section id="workspace" hidden>
+      <div class="panel-heading cabinet-actions">
+        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+        <button id="logout" type="button" class="secondary">Выйти</button>
+      </div>
+      <div id="recovery-result" class="panel parameters stack" hidden>
+        <strong>Сохраните одноразовый код восстановления</strong>
+        <label>Код<input id="recovery-code" readonly></label>
+        <button type="button" class="secondary" id="hide-code">Я сохранил код</button>
+      </div>
+      <div class="workspace">
+        <div class="stack">
+          <form method="post" id="account-form" class="panel parameters">
+            <h2>Добавить счёт</h2>
+            <fieldset class="stack">
+              <label>Название<input name="label" required maxlength="120"></label>
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+              <label>Тип<select name="kind"><option value="cash">Деньги</option><option value="asset">Актив</option><option value="debt">Долг</option><option value="income">Доходы</option><option value="expense">Расходы</option><option value="equity">Начальные остатки</option></select></label>
+              <button type="submit" class="primary">Добавить счёт</button>
+            </fieldset>
+          </form>
+          <form method="post" id="operation-form" class="panel parameters">
+            <h2>Записать операцию</h2>
+            <fieldset class="stack">
+              <label>Название<input name="label" required maxlength="120"></label>
+              <label>Дата<input name="happened_on" type="date" required></label>
+              <label>Уменьшить баланс<select name="credit" required></select></label>
+              <label>Увеличить баланс<select name="debit" required></select></label>
+              <label>Сумма<input name="amount" inputmode="decimal" required></label>
+              <button type="submit" class="primary">Записать</button>
+            </fieldset>
+          </form>
+          <form method="post" id="plan-form" class="panel parameters">
+            <h2>Запланировать движение</h2>
+            <fieldset class="stack">
+              <label>Название<input name="label" required maxlength="120"></label>
+              <label>Счёт<select name="account_id" required></select></label>
+              <label>Дата<input name="due_on" type="date" required></label>
+              <label>Движение<select name="direction"><option value="out">Списание</option><option value="in">Поступление</option></select></label>
+              <label>Сумма<input name="amount" inputmode="decimal" required></label>
+              <label>Число ежемесячных движений<input name="occurrences" type="number" min="1" max="120" value="1" required></label>
+              <button type="submit" class="primary">Добавить в план</button>
+            </fieldset>
+          </form>
+        </div>
+        <div>
+          <section class="panel table-panel">
+            <h2>Счета</h2>
+            <div class="scroll"><table><thead><tr><th>Название</th><th>Тип</th><th>Валюта</th><th>Баланс</th></tr></thead><tbody id="account-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <h2>Операции</h2>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <div class="panel-heading" id="plan-heading"><h2>План и исполнение</h2></div>
+            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Привязать к факту</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <h2>Календарь денег</h2>
+            <form method="post" id="calendar-form" class="parameters grid">
+              <label>Дата остатка<input name="as_of" type="date" required></label>
+              <label>Горизонт<input name="through" type="date" required></label>
+              <button type="submit" class="secondary span">Обновить прогноз</button>
+            </form>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <h2>Сохранённые расчёты</h2>
+            <div class="scroll"><table><thead><tr><th>Название</th><th>Версия расчёта</th><th>Результат</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

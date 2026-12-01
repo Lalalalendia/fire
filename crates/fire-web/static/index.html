@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/">FIRE<span aria-hidden="true">.</span></a>
-      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a></nav>
+      <nav aria-label="Разделы"><a aria-current="page" href="#comparison">Сравнение стратегий</a> <a id="cabinet-nav" href="/cabinet" hidden>Кабинет</a></nav>
     </div>
   </header>
   <main id="comparison" class="page">
@@ -21,7 +21,7 @@
       <p>Сравните вклад и досрочное погашение. Проверьте, хватит ли денег к датам платежей.</p>
     </div>
     <div class="workspace">
-      <form id="strategy-form" method="post" class="panel parameters">
+      <form method="post" id="strategy-form" class="panel parameters">
         <div class="panel-heading"><h2>Параметры</h2><button id="sample" type="button" class="link">Заполнить пример</button></div>
         <fieldset>
           <legend>Деньги и горизонт</legend>
@@ -70,6 +70,10 @@
             <div class="chart-key"><span class="line-key">Свободные деньги</span><span class="reserve-key">Резерв</span></div>
             <p id="conditional" class="conditional" hidden></p>
             <div id="strategy-details" class="details"></div>
+            <div id="save-comparison" hidden>
+              <form method="post" id="save-form"><label>Название расчёта<input name="label" maxlength="120" required></label><button class="secondary" type="submit">Сохранить расчёт</button></form>
+              <p id="save-status" role="status"></p>
+            </div>
           </section>
           <details class="panel table-panel" open>
             <summary>Платежи и поступления</summary>

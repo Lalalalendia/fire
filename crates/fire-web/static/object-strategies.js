@@ -89,7 +89,7 @@ export function setupSavedStrategies(people,api) {
       fields.account.value=selection.account;
       fields.deposit.value=selection.deposit;
       fields.account.onchange?.();
-      const extras=[...selection.extra_loans??[],...selection.extra_deposits??[]];
+      const extras=[...(selection.extra_loans??[]),...(selection.extra_deposits??[])];
       for(const field of form.querySelectorAll('input[name="extra_loans"],input[name="extra_deposits"]'))field.checked=extras.includes(field.value);
       $("object-strategy-alternatives").open=extras.length>0;
       fields.allocation.value=selection.allocation;

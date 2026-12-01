@@ -396,6 +396,95 @@ for(const width of [375,1440]){
         await b.wait("document.querySelector('#object-capital-totals').textContent.includes('Нет курса для USD')","Missing USD rate visible");
         assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),2);
         await audit("25-summary-missing-rate");
+        // One independent budget, two debts and two new placement templates.
+        const groupCash=(await api("/accounts",{kind:"cash",label:"Счёт для сравнения",currency:"RUB"})).id;
+        await api("/operations",{id:randomUUID(),happened_on:today,label:"Бюджет сравнения",entries:[
+            {account_id:groupCash,amount:"1000.00"},{account_id:equity,amount:"-1000.00"}]});
+        const days=n=>new Date(Date.parse(today+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
+        const firstPayment=days(30);
+        async function groupLoan(label,amount){
+            const id=await create("loan",label,{type:"dated_loan",balance_on:today,loan_origin:"original",
+                terms:{principal:money(amount),annual_percent:"0",issued_on:today,first_payment:firstPayment,
+                    months:12,kind:"annuity",day_count:"actual_365_fixed"}});
+            await api("/objects/"+id+"/schedule",{revision:2,account_id:groupCash,starts_on:today});
+            return id;
+        }
+        const firstLoan=await groupLoan("Первый кредит",1200), secondLoan=await groupLoan("Второй кредит",600);
+        const firstDeposit=await create("deposit","Вклад А",{type:"deposit",terms:{principal:money(1),
+            annual_percent:"0",start:today,maturity:days(180),payment:"at_maturity",day_count:"actual_365_fixed"}});
+        const secondDeposit=await create("deposit","Вклад Б",{type:"deposit",terms:{principal:money(1),
+            annual_percent:"0",start:today,maturity:days(200),payment:"monthly_capitalization",day_count:"actual_365_fixed"}});
+        await api("/plans",{account_id:groupCash,due_on:days(20),label:"Общий расход сравнения",amount:"-350.00"});
+        const groupInput={loan:firstLoan,deposit:firstDeposit,account:groupCash,extra_loans:[secondLoan],
+            extra_deposits:[secondDeposit],horizon:firstPayment,allocation:"200",reserve:"50"};
+        const groupBefore=await api("/export");
+        const groupResult=await api("/object-strategies",groupInput);
+        const cents=money=>BigInt(String(money.amount).split(".")[0])*100n+
+            BigInt((String(money.amount).split(".")[1]??"").padEnd(2,"0"))*(String(money.amount).startsWith("-")?-1n:1n);
+        assert.equal(groupResult.calculation_version,"saved-strategy-v2");
+        assert.deepEqual(groupResult.scope,{loan_count:2,deposit_template_count:2});
+        assert.equal(groupResult.variants.length,7);
+        const baseline=groupResult.variants[0], reduced=groupResult.variants.find(v=>v.strategy==="reduce_term"&&v.target.id===secondLoan);
+        assert.equal(cents(baseline.cash),50000n);
+        assert.equal(cents(baseline.debt),165000n);
+        assert.equal(cents(reduced.cash),30000n);
+        assert.equal(cents(reduced.debt),145000n);
+        assert.deepEqual(groupResult.variants.filter(v=>v.strategy==="deposit").map(v=>v.target.id),[firstDeposit,secondDeposit]);
+        for(const row of groupResult.variants){
+            assert.equal(cents(row.net),-115000n);
+            const events=row.forecast.days.flatMap(day=>day.events);
+            assert.equal(events.filter(e=>e.label==="Общий расход сравнения").length,1);
+            assert.equal(events.filter(e=>e.label==="Платёж по кредиту").length,2);
+        }
+        await assert.rejects(api("/object-strategies",{...groupInput,extra_loans:[firstLoan]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...groupInput,extra_deposits:[firstDeposit]}),/HTTP 422/);
+        await assert.rejects(api("/object-strategies",{...groupInput,extra_loans:[randomUUID()]}),/HTTP 404/);
+        await assert.rejects(api("/object-strategies",{...groupInput,extra_loans:[loan]}),/HTTP 422/);
+        assert.deepEqual(await api("/export"),groupBefore);
+
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Group strategy options");
+        await run((primary,template,account)=>{
+            const f=document.querySelector("#object-strategy-form").elements;
+            f.loan.value=primary;f.loan.dispatchEvent(new Event("change",{bubbles:true}));
+            f.account.value=account;f.account.dispatchEvent(new Event("change",{bubbles:true}));
+            f.deposit.value=template;f.deposit.dispatchEvent(new Event("change",{bubbles:true}));
+        },firstLoan,firstDeposit,groupCash);
+        await click("#object-strategy-alternatives > summary");
+        await click('input[name="extra_loans"][value="'+secondLoan+'"]');
+        await click('input[name="extra_deposits"][value="'+secondDeposit+'"]');
+        await submit("#object-strategy-form",{horizon:firstPayment,allocation:"200",reserve:"50"});
+        await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-rows').rows.length===7","Seven comparable variants");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('Сократить срок · Второй кредит')"));
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('Открыть вклад · Вклад Б')"));
+        assert.deepEqual(await api("/export"),groupBefore);
+        await audit("26-group-strategies");
+        await submit("#object-strategy-form",{save_label:"Сравнение двух кредитов и вкладов"});
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved grouped scenario");
+        const groupSaved=(await api("/object-strategies/saved")).find(row=>row.label==="Сравнение двух кредитов и вкладов");
+        const groupSnapshot=await api("/object-strategies/saved/"+groupSaved.id);
+        assert.deepEqual(groupSnapshot.selection.extra_loans,[secondLoan]);
+        assert.deepEqual(groupSnapshot.selection.extra_deposits,[secondDeposit]);
+        assert.deepEqual(groupSnapshot.result.variants,groupResult.variants);
+        const exportedGroup=(await api("/export")).object_strategies.find(row=>row.id===groupSaved.id);
+        assert.equal(exportedGroup.snapshot.extra_loans.length,1);
+        assert.equal(exportedGroup.snapshot.extra_deposits.length,1);
+        assert.equal(exportedGroup.snapshot.object_revisions.extra_loans[0].id,secondLoan);
+        const beforeRename=await api("/objects/"+secondLoan);
+        await api("/objects/"+secondLoan,{revision:beforeRename.revision,label:"Переименованный кредит",archived:false,settings:beforeRename.settings});
+        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),groupSnapshot);
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Reload saved group");
+        await click("#object-strategy-history > summary");
+        await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Сравнение двух кредитов и вкладов'))","Saved group history");
+        await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Сравнение двух кредитов и вкладов")).click());
+        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Сравнение двух кредитов и вкладов')","Historical result opens");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('Сократить срок · Второй кредит')"));
+        assert.ok(await b.evaluate("document.querySelector('input[name=extra_loans]:checked')!==null"));
+        assert.ok(await b.evaluate("document.querySelector('input[name=extra_deposits]:checked')!==null"));
+        await audit("27-group-history");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

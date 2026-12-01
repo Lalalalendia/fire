@@ -85,7 +85,9 @@ async fn choices(
 
 fn selection_ids(first: Uuid, extra: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
     if extra.len() > 3 {
-        return Err(ApiError::Bad("Выберите не более четырёх объектов каждого типа.".into()));
+        return Err(ApiError::Bad(
+            "Выберите не более четырёх объектов каждого типа.".into(),
+        ));
     }
     let mut ids = vec![first];
     for id in extra {
@@ -144,7 +146,10 @@ async fn compare(
     if loans.len() != loan_ids.len() {
         return Err(ApiError::NotFound);
     }
-    if loans.iter().any(|row| row.3.is_some_and(|account| account != request.account)) {
+    if loans
+        .iter()
+        .any(|row| row.3.is_some_and(|account| account != request.account))
+    {
         return Err(ApiError::Bad(
             "Все выбранные кредиты должны использовать выбранный денежный счёт.".into(),
         ));
@@ -168,7 +173,9 @@ async fn compare(
     }
     let mut deposit_terms = deposits
         .iter()
-        .map(|row| serde_json::from_value::<DepositTerms>(row.2.clone()).map_err(|_| ApiError::Internal))
+        .map(|row| {
+            serde_json::from_value::<DepositTerms>(row.2.clone()).map_err(|_| ApiError::Internal)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let (code, balance): (String, Decimal) = sqlx::query_as(
         "SELECT a.currency,coalesce(sum(e.amount) FILTER (WHERE op.happened_on<=$3),0)

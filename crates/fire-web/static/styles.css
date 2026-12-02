@@ -262,6 +262,12 @@ textarea {
 .empty-state { text-align: center; padding: 28px 18px; border-style: dashed; }
 .empty-state strong { display: block; font-size: var(--font-subheading); }
 .empty-state p { margin-top: 6px; color: var(--muted); font-size: var(--font-small); }
+.starter-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-6); margin: 0; padding-inline-start: var(--space-5); }
+.starter-steps li { min-width: 0; padding-inline-start: var(--space-1); }
+.starter-steps p { color: var(--muted); font-size: var(--font-small); margin-top: var(--space-1); }
+#empty-object-action .action-button { max-width: 100%; }
+#cabinet-help { margin-top: calc(-1 * var(--space-2)); }
+@media (max-width: 620px) { .starter-steps { grid-template-columns: minmax(0,1fr); gap: var(--space-3); } }
 #object-list { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
 #object-list:empty { display: none; }
 .object-card { min-height: 118px; align-content: start; gap: var(--space-2); padding: var(--space-4); }

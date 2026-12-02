@@ -21,6 +21,20 @@ const types={mortgage:"Ипотека",loan:"Кредит",deposit:"Вклад",
   income:"Доход",expense:"Расход",cash:"Деньги и счета",savings:"Накопительный счёт",
   margin:"Маржинальное кредитование",other:"Другой объект"};
 const createTitles={...types,income:"Доход / зарплата / фриланс",expense:"Регулярные и разовые расходы"};
+const kindHelp={
+  cash:"Наличные, банковский счёт или карта с собственными деньгами. Подключите счёт и ведите его остаток.",
+  mortgage:"Ипотечный договор: остаток долга, график платежей и эффект досрочного погашения.",
+  loan:"Обычный кредит: сумма, ставка, срок и платежи по договору.",
+  deposit:"Вклад на определённую сумму и срок с расчётом процентов.",
+  savings:"Накопительный счёт: пополнения, снятия и проценты на ежедневный остаток.",
+  portfolio:"Ценные бумаги, сделки и оценки по котировкам. Маржинальный долг добавляется внутри портфеля.",
+  credit_card:"Лимит, льготный период, остаток долга и платежи по выписке. Условия сохраняются справочно.",
+  installment:"Задолженность и платежи по рассрочке. Сверяйте суммы с договором.",
+  property:"Недвижимость, аренда, коммунальные платежи и оценка стоимости.",
+  income:"Зарплата, фриланс и другие доходы: полученные и ожидаемые поступления.",
+  expense:"Регулярные и разовые расходы: фактические списания и планы.",
+  other:"Другие поступления, расходы или оценка имущества."
+};
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 let people=[], current=null, nextCursor=null, pendingId=null;
@@ -48,6 +62,9 @@ for(const [kind,title] of Object.entries(createTitles).filter(([kind])=>kind!=="
 function syncCreateName() {
   const selected=createForm.elements.kind.value;
   $("create-name").hidden=!selected;
+  const help=$("create-kind-help");
+  const description=kindHelp[selected]??"Выберите, что хотите учитывать.";
+  if(help.textContent!==description)help.textContent=description;
   createForm.querySelector('button[type="submit"]').disabled=!selected||!createForm.elements.label.value.trim();
 }
 let suggestedName="";
@@ -195,7 +212,12 @@ function appendObjects(objects) {
     link.append(header,title,preview);
     $("object-list").append(link);
   }
-  $("empty-objects").hidden=$("object-list").children.length>0;
+  const empty=$("object-list").children.length===0;
+  $("empty-objects").hidden=!empty;
+  $("cabinet-help").hidden=empty;
+  const button=$("new-object"), target=$(empty?"empty-object-action":"object-list-heading");
+  if(button.parentElement!==target)target.append(button);
+  button.textContent=empty?"+ Добавить первый объект":"+ Добавить объект";
 }
 async function loadList(after=null) {
   const page=await api("/objects"+(after?"?after="+encodeURIComponent(after):""));

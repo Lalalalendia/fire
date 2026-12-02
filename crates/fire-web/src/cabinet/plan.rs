@@ -1,5 +1,8 @@
 mod activity;
+mod forecast_plans;
 mod months;
+
+pub(super) use forecast_plans::{ForecastPlan, forecast_plans};
 
 use std::collections::BTreeMap;
 
@@ -7,7 +10,7 @@ use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
-use chrono::{Months, NaiveDate};
+use chrono::{Months, NaiveDate, Utc};
 use fire_core::{CashEvent, Currency, Flow, Money, forecast};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -242,18 +245,29 @@ pub(super) async fn calendar(
          WHERE a.profile_id=$1 AND a.kind='cash'
            AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3) GROUP BY a.currency",
     ).bind(owner).bind(range.as_of).bind(range.person_id).fetch_all(&mut *tx).await?;
-    let plans: Vec<(NaiveDate, String, String, Decimal, Decimal)> = sqlx::query_as(
-        "SELECT p.due_on, p.label, a.currency, p.amount,
-            abs(p.amount) - coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
-         FROM planned_movements p JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
-         LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id
-         LEFT JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
-         WHERE p.profile_id=$1 AND p.due_on <= $3
-           AND ($4::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$4)
-         GROUP BY p.profile_id, p.id, a.currency
-         HAVING abs(p.amount) > coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0)
-         ORDER BY p.due_on, p.id LIMIT 4097",
-    ).bind(owner).bind(range.as_of).bind(range.through).bind(range.person_id).fetch_all(&mut *tx).await?;
+    let plans = forecast_plans(
+        &mut tx,
+        owner,
+        range.as_of,
+        range.through,
+        range.person_id,
+        None,
+    )
+    .await?;
+    let (interest_events, interest_notes) =
+        if range.as_of == Utc::now().date_naive() && range.through > range.as_of {
+            super::assets::calendar_interest(
+                &mut tx,
+                owner,
+                range.person_id,
+                range.as_of,
+                range.through,
+                &plans,
+            )
+            .await?
+        } else {
+            (Vec::new(), Vec::new())
+        };
     tx.commit().await?;
     let parse_currency = |value: String| {
         serde_json::from_value::<Currency>(json!(value)).map_err(|_| ApiError::Internal)
@@ -275,7 +289,18 @@ pub(super) async fn calendar(
             label: "Остаток на дату факта".into(),
         });
     }
-    for (date, label, currency, original, remaining) in plans {
+    for plan in plans
+        .into_iter()
+        .filter(|plan| plan.remaining > Decimal::ZERO)
+    {
+        let ForecastPlan {
+            due_on: date,
+            label,
+            currency,
+            amount: original,
+            remaining,
+            ..
+        } = plan;
         events.push(CashEvent {
             date: date.max(range.as_of),
             direction: if original.is_sign_negative() {
@@ -291,11 +316,13 @@ pub(super) async fn calendar(
             },
         });
     }
+    events.extend(interest_events);
     let forecast =
         forecast(&opening, &[], &events).map_err(|error| ApiError::Bad(error.to_string()))?;
     let months = months::summarize(&forecast, range.as_of, range.through);
     Ok(Json(
-        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast, "months": months}),
+        json!({"as_of": range.as_of, "through": range.through, "forecast": forecast,
+            "months": months, "interest_notes": interest_notes}),
     ))
 }
 

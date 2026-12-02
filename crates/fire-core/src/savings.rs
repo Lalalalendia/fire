@@ -1,5 +1,7 @@
 //! Daily opening-balance savings projection, with calendar-month settlement.
 //! This is a calculation only: it neither owns a ledger balance nor records payment.
+use std::collections::BTreeSet;
+
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -75,7 +77,7 @@ pub struct SavingsValue {
 /// is rounded once per calendar month; a partial month's rounded amount is
 /// informational only. No maturity, early closure or minimum-month model.
 pub fn calculate_savings(input: &SavingsInput) -> Result<SavingsValue, CalculationError> {
-    calculate(input, None)
+    calculate(input, None, &BTreeSet::new())
 }
 
 /// Use recorded closing balances through actual_through. Interest expected
@@ -86,15 +88,26 @@ pub fn calculate_savings_from_ledger(
     input: &SavingsInput,
     actual_through: NaiveDate,
 ) -> Result<SavingsValue, CalculationError> {
+    calculate_savings_with_plans(input, actual_through, &BTreeSet::new())
+}
+
+/// Plans are already included in movements. For payout dates covered by a
+/// manual plan, keep the computed interest visible but do not add it again.
+pub fn calculate_savings_with_plans(
+    input: &SavingsInput,
+    actual_through: NaiveDate,
+    manual_payout_dates: &BTreeSet<NaiveDate>,
+) -> Result<SavingsValue, CalculationError> {
     if actual_through < input.balance_on || actual_through > input.through {
         return Err(CalculationError::InvalidDate("граница факта и прогноза"));
     }
-    calculate(input, Some(actual_through))
+    calculate(input, Some(actual_through), manual_payout_dates)
 }
 
 fn calculate(
     input: &SavingsInput,
     actual_through: Option<NaiveDate>,
+    manual_payout_dates: &BTreeSet<NaiveDate>,
 ) -> Result<SavingsValue, CalculationError> {
     let c = input.opening.currency;
     let money = |amount| Money::new(amount, c);
@@ -176,7 +189,8 @@ fn calculate(
             credited += interest;
             check_amount(credited, "выплаченные проценты")?;
             let capitalized = input.payment == SavingsPayment::MonthlyCapitalization
-                && actual_through.is_none_or(|through| day > through);
+                && actual_through.is_none_or(|through| day > through)
+                && !manual_payout_dates.contains(&day);
             if capitalized {
                 balance += interest;
                 check_amount(balance, "остаток после начисления")?;

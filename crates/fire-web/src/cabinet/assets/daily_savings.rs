@@ -1,4 +1,7 @@
+mod projection;
 mod reconciliation;
+
+pub(in crate::cabinet) use projection::calendar_interest;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
@@ -58,6 +61,10 @@ struct Terms {
     day_count: InterestDayCount,
     minimum_balance: Option<Decimal>,
     maximum_eligible: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    include_interest_in_calendar: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    payout_account_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +270,7 @@ async fn configure(
             "Выберите действующий неброкерский денежный счёт.".into(),
         ));
     }
+    projection::payment_account(&mut tx, owner, &account, &request.terms).await?;
     let source = read_input(&mut tx, owner, &account, &request.terms, today, today).await?;
     calculate_savings_from_ledger(&source, today)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
@@ -366,7 +374,7 @@ async fn describe(
         "as_of":today,"terms":terms,"through":through});
     let source = read_input(&mut tx, owner, &account, &terms, today, through).await;
     let payments = reconciliation::payments(&mut tx, owner, object).await?;
-    tx.commit().await?;
+    result["payout_accounts"] = json!(projection::payout_accounts(&mut tx, owner, &account).await?);
     result["payments"] = json!(payments);
     let mut input = match source {
         Ok(input) => input,
@@ -376,7 +384,8 @@ async fn describe(
         }
         Err(error) => return Err(error),
     };
-    let projection = calculate_savings_from_ledger(&input, today);
+    let projected = projection::for_card(&mut tx, owner, &account, &terms, &input, today).await;
+    tx.commit().await?;
     input.through = today;
     let actual = calculate_savings_from_ledger(&input, today);
     match actual {
@@ -387,16 +396,10 @@ async fn describe(
             result["reconciliation"] = json!(reconciliation::summarize(&actual.credits, &payments));
             result["past_expected"] = json!(actual.credits);
             result["pending_interest"] = json!(actual.pending_interest);
-            match projection {
-                Ok(projection) => {
-                    result["forecast"] = json!({
-                        "balance":projection.balance,
-                        "pending_interest":projection.pending_interest,
-                        "credits":projection.credits.into_iter().filter(|row| row.date>today).collect::<Vec<_>>(),
-                        "calculation_version":projection.calculation_version,
-                    })
-                }
-                Err(error) => result["forecast_error"] = json!(error.to_string()),
+            match projected {
+                Ok(projected) => result["forecast"] = json!(projected),
+                Err(ApiError::Bad(message)) => result["forecast_error"] = json!(message),
+                Err(error) => return Err(error),
             }
         }
         Err(error) => result["calculation_error"] = json!(error.to_string()),

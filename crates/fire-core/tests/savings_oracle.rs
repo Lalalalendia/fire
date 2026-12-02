@@ -2,7 +2,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use fire_core::{
     Currency, Flow, InterestDayCount, Money, SavingsCredit, SavingsInput, SavingsMovement,
     SavingsPayment, SavingsRateChange, SavingsValue, calculate_savings,
-    calculate_savings_from_ledger,
+    calculate_savings_from_ledger, calculate_savings_with_plans,
 };
 use rust_decimal::Decimal;
 
@@ -272,4 +272,23 @@ fn recorded_interest_is_not_capitalized_twice_and_partial_month_carries() {
     assert_eq!(actual.credited_interest, money(1000));
     assert_eq!(actual.pending_interest, money(1000));
     assert!(calculate_savings_from_ledger(&terms, date("2024-01-29")).is_err());
+}
+
+#[test]
+fn manual_planned_credit_replaces_hypothetical_capitalization() {
+    let start = date("2024-01-30");
+    let payout = date("2024-01-31");
+    let mut terms = input(start, 2, 3_650_000, Decimal::from(10));
+    terms.day_count = InterestDayCount::Actual365Fixed;
+    terms.rate_changes.clear();
+    terms.movements = vec![SavingsMovement {
+        date: payout,
+        direction: Flow::In,
+        amount: money(999),
+    }];
+    let result = calculate_savings_with_plans(&terms, start, &[payout].into()).unwrap();
+    assert_eq!(result.balance, money(3_650_999));
+    assert_eq!(result.credits[0].interest, money(1000));
+    assert!(!result.credits[0].capitalized);
+    assert_eq!(result.pending_interest, money(1000));
 }

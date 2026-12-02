@@ -35,7 +35,9 @@ const account=(await send("/accounts",{kind:"cash",label:"Накопления",
 const source=(await send("/accounts",{kind:"cash",label:"Источник переводов",currency:"RUB",person_id:mom})).id;
 const eq=(await send("/accounts",{kind:"equity",label:"Исходные деньги",currency:"RUB"})).id;
 async function operation(date,entries){
-    await send("/operations",{id:randomUUID(),happened_on:date,label:"Движение",entries:entries.map(([account_id,amount])=>({account_id,amount}))});
+    const id=randomUUID();
+    await send("/operations",{id,happened_on:date,label:"Движение",entries:entries.map(([account_id,amount])=>({account_id,amount}))});
+    return id;
 }
 await operation("2024-01-30",[[account,"36500.00"],[source,"500.00"],[eq,"-37000.00"]]);
 await operation("2024-01-31",[[account,"9.99"],[eq,"-9.99"]]);
@@ -72,8 +74,8 @@ assert.equal(current.past_expected[0].date,"2024-01-31");
 assert.equal(cents(current.past_expected[0].interest),1000n);
 assert.equal(current.past_expected[0].capitalized,false);
 assert.equal(cents(current.pending_interest),0n);
-assert.equal(cents(current.forecast.balance),3656000n);
-assert.equal(current.forecast.calculation_version,"daily-savings-ledger-v1");
+assert.equal(cents(current.forecast.balance),3651000n);
+assert.equal(current.forecast.calculation_version,"daily-savings-plans-v1");
 assert.deepEqual((await report(today)).totals,before.totals);
 assert.deepEqual((await report("2024-01-31")).totals,historical.totals);
 assert.deepEqual(await calendar(),beforeCalendar);
@@ -125,3 +127,57 @@ assert.equal((await report(today)).details.filter(row=>row.id===id).length,1);
 await send(path,{...request,revision:saved.revision+1},409);
 assert.ok((await get("/export")).cash_objects.some(row=>row.object_id===id&&row.account_id===account));
 console.log("Daily savings: real ledger, exact historical accrual, one cash balance, transfers, no automatic posting, legacy and ownership protections passed.");
+
+const projectedAccount=(await send("/accounts",{kind:"cash",label:"Прогноз накоплений",currency:"RUB",person_id:mom})).id;
+await operation(today,[[projectedAccount,"36400.00"],[eq,"-36400.00"]]);
+const partial=await operation(today,[[projectedAccount,"100.00"],[eq,"-100.00"]]);
+const planned=(await send("/plans",{account_id:projectedAccount,due_on:tomorrow,label:"Пополнение",amount:"36600.00"})).ids[0];
+await send("/plans/"+planned+"/match",{operation_id:partial,amount:"100.00"});
+const next=new Date(tomorrow);
+const through=new Date(Date.UTC(next.getUTCFullYear(),next.getUTCMonth()+1,0)).toISOString().slice(0,10);
+const days=BigInt((Date.parse(through)-Date.parse(today))/86400000);
+// 36,500 at 10% / 365 yields 10.00 on the first day; after the
+// planned 36,500 remainder, each subsequent day yields exactly 20.00.
+const expected=1000n+(days-1n)*2000n;
+await send("/plans",{account_id:projectedAccount,due_on:through,label:"Снятие в конце месяца",amount:"-100.00"});
+const projectionId=await add("savings","Остаток и внешняя выплата");
+const projectionPath="/objects/"+projectionId+"/daily-savings";
+const calendarPath="/calendar?as_of="+today+"&through="+through;
+const baseline=await get(calendarPath);
+const settings={balance_on:today,annual_percent:"10",payment:"monthly_payout",
+    include_interest_in_calendar:true,day_count:"actual_365_fixed"};
+await send(projectionPath,{revision:1,account_id:projectedAccount,terms:settings},422);
+await send(projectionPath,{revision:1,account_id:projectedAccount,terms:{...settings,payout_account_id:projectedAccount}},422);
+await send(projectionPath,{revision:1,account_id:projectedAccount,terms:{...settings,payout_account_id:randomUUID()}},422);
+await send(projectionPath,{revision:1,account_id:projectedAccount,terms:{...settings,payout_account_id:source}});
+const projection=()=>get(projectionPath+"?through="+through);
+const snapshot=await get("/export");
+const model=await projection();
+assert.equal(cents(model.balance),3650000n);
+assert.equal(cents(model.forecast.balance),7290000n);
+assert.equal(model.forecast.payout_account_id,source);
+assert.equal(model.forecast.credits.length,1);
+assert.equal(cents(model.forecast.credits[0].interest),expected);
+const forecast=await get(calendarPath);
+assert.equal(cents(forecast.forecast.closing.RUB)-cents(baseline.forecast.closing.RUB),expected);
+const interestEvents=result=>result.forecast.days.flatMap(day=>day.events.filter(row=>row.label.includes("Выплата процентов (прогноз)")));
+assert.equal(interestEvents(forecast).length,1);
+assert.match(interestEvents(forecast)[0].label,/Источник переводов/);
+assert.equal(interestEvents(await get(calendarPath+"&person_id="+mom)).length,1);
+assert.equal(interestEvents(await get(calendarPath,200,other)).length,0);
+assert.deepEqual(await get("/export"),snapshot);
+
+await send("/plans",{account_id:source,due_on:through,label:"Проценты по ручному плану",amount:"7.77"});
+const manual=await get(calendarPath);
+assert.equal(cents(manual.forecast.closing.RUB)-cents(baseline.forecast.closing.RUB),777n);
+assert.equal(interestEvents(manual).length,0);
+assert.ok(manual.interest_notes.some(note=>note.includes(through)));
+assert.equal((await projection()).forecast.credits[0].manual_plan,true);
+await send("/plans",{account_id:projectedAccount,due_on:tomorrow,label:"Риск дефицита",amount:"-100000.00"});
+const shortfall=await projection();
+assert.equal(cents(shortfall.balance),3650000n);
+assert.match(shortfall.forecast_error,/остаток/);
+const risk=await get(calendarPath);
+assert.equal(interestEvents(risk).length,0);
+assert.ok(risk.interest_notes.some(note=>note.includes("отрицательн")||note.includes("остаток")));
+console.log("Planned savings: partial matches, exact calendar accrual, external payout, manual overlap, deficit and read-only reports passed.");

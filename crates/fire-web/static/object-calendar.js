@@ -44,6 +44,9 @@ export function renderCalendar(data) {
   const {forecast,months,as_of,through}=data;
   const totals=$("object-calendar-totals"),rows=$("object-calendar-rows");
   totals.replaceChildren();rows.replaceChildren();
+  for(const note of data.interest_notes??[]){
+    const line=el("p",note);line.className="muted-copy";totals.append(line);
+  }
   const grouped=new Map(), first=new Map(), days=new Map();
   for(const month of months){
     const key=month.from.slice(0,7);

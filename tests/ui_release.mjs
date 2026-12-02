@@ -642,9 +642,34 @@ for(const width of [375,1440]){
         await status("Связь снята, операция в журнале сохранена");
         assert.equal((await api(dailyPath)).reconciliation[0].status,"unconfirmed");
         assert.deepEqual(await api("/export"),beforeReceipt);
+
+        const tomorrow=new Date(now.getTime()+86400000).toISOString().slice(0,10);
+        await api("/plans",{account_id:savingsCash,due_on:tomorrow,label:"Плановое снятие с накоплений",amount:"-10"});
+        await click("#savings-editor > summary");
+        await click("#savings-add-rate");
+        await run(on=>{
+            const change=document.querySelector("#savings-rates").lastElementChild;
+            change.querySelector("[data-field=effective_on]").value=on;
+            change.querySelector("[data-field=annual_percent]").value="10";
+        },today);
+        await click('#savings-form [name="include_interest_in_calendar"]');
+        await submit("#savings-form",{});
+        await status("Условия накопительного счёта сохранены");
+        const cardForecast=await api(dailyPath);
+        assert.equal(cents(cardForecast.balance),3650999n);
+        assert.equal(cardForecast.forecast.calculation_version,"daily-savings-plans-v1");
+        assert.equal(cardForecast.terms.include_interest_in_calendar,true);
+        assert.ok(cardForecast.forecast.credits.some(row=>row.capitalized&&cents(row.interest)>0n));
+        await audit("36-savings-planned-forecast");
         await b.navigate(origin+"/cabinet",workspace);
         await b.wait("[...document.querySelectorAll('#object-list a')].some(a=>a.href.endsWith('/"+daily+"')&&a.textContent.includes('Остаток по журналу'))","Savings card uses ledger");
         await audit("34-savings-list");
+        await click('#cabinet-views [data-view="calendar"]');
+        await b.wait("document.querySelector('#object-calendar-rows').textContent.includes('Капитализация (прогноз)')","Savings interest in calendar");
+        const calendarProjection=await api("/calendar?as_of="+today+"&through="+cardForecast.through);
+        assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label==="Плановое снятие с накоплений")));
+        assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label.startsWith("Капитализация (прогноз)"))));
+        await audit("37-savings-calendar-projection");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

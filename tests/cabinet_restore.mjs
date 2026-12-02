@@ -93,6 +93,7 @@ async function seed(){
         entries:[{account_id:linked,amount:"9.99"},{account_id:income,amount:"-9.99"}]}});
     await call("/objects/"+dailySavings+"/daily-savings/interest",200,{cookie,body:{
         operation_id:interestReceipt,account_id:linked,period_end:"2024-01-31"}});
+    await call("/plans",200,{cookie,body:{account_id:linked,due_on:day(30),label:"Пополнение после восстановления",amount:"20.01"}});
 
 }
 
@@ -210,7 +211,8 @@ async function verify(){
     assert.equal(daily.reconciliation[0].status,"under");
     assert.ok(saved.savings_interest_links.some(row=>row.object_id===dailySavings&&row.period_end==="2024-01-31"));
     assert.equal(Number(daily.pending_interest.amount),0);
-    assert.equal(daily.forecast.balance.amount,"36509.99");
+    assert.equal(daily.forecast.balance.amount,"36530.00");
+    assert.equal(daily.forecast.calculation_version,"daily-savings-plans-v1");
     assert.ok(saved.cash_objects.some(row=>row.object_id===dailySavings&&row.account_id===daily.account.id));
     const savingsReport=await report(daily.as_of);
     assert.equal(savingsReport.details.filter(row=>row.id===dailySavings).length,1);

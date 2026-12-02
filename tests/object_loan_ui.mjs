@@ -42,9 +42,20 @@ try {
   check(!fields.querySelector(".loan-advanced").open,"Advanced fields start collapsed");
   check(!form.elements.principal.value,"No fabricated loan amount");
   check(form.elements.loan_origin.value==="original","Original contract is default");
+  const help=name=>document.getElementById(form.elements[name].getAttribute("aria-describedby"))?.textContent??"";
+  const accessibleName=name=>document.getElementById(form.elements[name].getAttribute("aria-labelledby"))?.textContent??"";
+  check(help("loan_origin").includes("историю изменений"),"Original origin explained before input");
+  check(help("principal").includes("выданная банком"),"Original principal described");
+  check(accessibleName("principal")==="Первоначальная сумма кредита","Name separate from description");
   event(form.elements.loan_origin,"statement");
   form.elements.loan_origin.dispatchEvent(new Event("change",{bubbles:true}));
   check(form.elements.principal.parentElement.textContent.includes("Основной долг по выписке"),"Statement labels");
+  check(accessibleName("principal")==="Основной долг по выписке","Statement accessible name");
+  check(help("principal").includes("без ранее начисленных процентов"),"Principal excludes interest");
+  check(help("loan_origin").includes("повторно не вносите"),"Historical events not duplicated");
+  check(help("months").includes("Оставшийся срок"),"Remaining term described");
+  check(help("first_payment").includes("после даты начала учёта"),"First payment described");
+  check(!form.elements.principal.value&&!form.elements.months.value,"Mode switch does not fabricate inputs");
   event(form.elements.loan_origin,"original");
   form.elements.loan_origin.dispatchEvent(new Event("change",{bubbles:true}));
   check(form.elements.principal.parentElement.textContent.includes("Первоначальная сумма кредита"),"Original contract labels");
@@ -199,6 +210,16 @@ try {
   editor.open=true;renderFields(fields,deposit);
   check(!fields.querySelector("details").open,"Deposit accrual rules collapsed");
   check(JSON.stringify(read(deposit))===JSON.stringify(deposit.settings),"Deposit conditions preserved");
+  check(help("payment").includes("не увеличивается"),"Payout described");
+  form.elements.payment.value="monthly_capitalization";
+  form.elements.payment.dispatchEvent(new Event("change",{bubbles:true}));
+  check(help("payment").includes("на них тоже"),"Compounding described");
+  form.elements.payment.value="at_maturity";
+  form.elements.payment.dispatchEvent(new Event("change",{bubbles:true}));
+  check(help("payment").includes("в конце срока"),"Maturity payout described");
+  form.elements.payment.value="monthly_payout";
+  form.elements.payment.dispatchEvent(new Event("change",{bubbles:true}));
+  check(JSON.stringify(read(deposit))===JSON.stringify(deposit.settings),"Explanation has no side effects on terms");
   renderResult(overview,{type:"deposit",as_of:"2026-12-01",current:{locked_value:money("10050"),interest_earned:money("50")},
     value:{interest_earned:money("100"),payouts:[["2026-12-06",money("100")],["2026-12-06",money("10000")]]},
     next_payout:["2026-12-06",money("10100")]},deposit);

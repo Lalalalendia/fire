@@ -22,6 +22,19 @@ function field(container, name, title, value, options = null, type = "text", req
   container.append(label);
   return input;
 }
+// Keep the accessible name separate from the contextual description.
+function fieldHelp(input, message="") {
+  const label=input.parentElement, title=element("span",label.firstChild.textContent);
+  title.id="terms-"+input.name+"-label";
+  label.firstChild.replaceWith(title);
+  const help=element("small",message);
+  help.id="terms-"+input.name+"-help";
+  help.className="muted-copy";
+  label.append(help);
+  input.setAttribute("aria-labelledby",title.id);
+  input.setAttribute("aria-describedby",help.id);
+  return help;
+}
 function decimal(value) {
   const result=String(value).trim().replace(/\s/g,"").replace(",",".");
   if(!/^\d+(\.\d+)?$/.test(result)) throw new Error("Проверьте числовые поля.");
@@ -165,13 +178,15 @@ export function renderFields(container, object) {
       ?"Добавляйте фактические и плановые поступления и расходы ниже.":"Подключите соответствующий счёт или портфель ниже."));
     return;
   }
-  let origin;
+  let origin, originHelp;
   if(loan) {
     const choices=[["original","С даты выдачи кредита"],["statement","С остатка по банковской выписке"]];
     if(object.settings&&!object.settings.loan_origin)choices.push(["unspecified","Сохранённые исходные данные"]);
     else if(object.settings?.loan_origin==="unspecified")choices.push(["unspecified","Сохранённые исходные данные"]);
-    origin=field(container,"loan_origin","Начало учёта",object.settings?.loan_origin??(object.settings?"unspecified":"original"),choices);
+    origin=field(container,"loan_origin","С какого момента вести учёт?",object.settings?.loan_origin??(object.settings?"unspecified":"original"),choices);
     origin.parentElement.classList.add("span");
+    originHelp=fieldHelp(origin);
+    originHelp.setAttribute("aria-live","polite");
   }
   field(container,"currency","Валюта",terms.principal?.currency??"RUB",currencies.map(c=>[c,c]));
   const principal=field(container,"principal",loan?"Первоначальная сумма кредита":"Сумма вклада",terms.principal?.amount);
@@ -184,7 +199,7 @@ export function renderFields(container, object) {
     const date=field(container,"balance_on","Дата выдачи",object.settings?.balance_on,null,"date");
     const first=field(container,"first_payment","Дата первого платежа",terms.first_payment,null,"date");
     field(container,"kind","Тип платежа",terms.kind??"annuity",[["annuity","Аннуитетный (равные платежи)"],["equal_principal","Дифференцированный (платёж уменьшается)"]]);
-    const note=element("p");container.append(note);
+    const principalHelp=fieldHelp(principal), termHelp=fieldHelp(months), firstHelp=fieldHelp(first);
     function relabel(input,label){input.parentElement.firstChild.textContent=label;}
     function describe(){
       const original=origin.value==="original",statement=origin.value==="statement";
@@ -193,10 +208,17 @@ export function renderFields(container, object) {
       relabel(months,original?"Первоначальный срок":"Оставшийся срок");
       relabel(date,original?"Дата выдачи":statement?"Дата остатка по выписке":"Дата начала учёта");
       relabel(first,original?"Дата первого платежа":"Первый платёж после начала учёта");
-      note.textContent=original
-        ?"Введите первоначальные условия один раз. Внесите досрочные платежи и изменения ставки по датам."
-        :statement?"Введите основной долг без ранее начисленных процентов, оставшийся срок и следующий платёж. События до этой даты повторно не учитываются."
-        :"Дата и сумма старого объекта сохранены без изменения. Уточните начало учёта при наличии договора.";
+      originHelp.textContent=original
+        ?"Выберите, если хотите вести кредит с даты выдачи и знаете историю изменений и досрочных платежей."
+        :statement?"Выберите, если начинаете с действующего кредита. События до даты выписки повторно не вносите."
+        :"Сохранённые исходные данные старого объекта. Сверьте их с договором перед изменением режима.";
+      principalHelp.textContent=original
+        ?"Сумма, выданная банком по первоначальному договору."
+        :"Только основной долг, без ранее начисленных процентов.";
+      termHelp.textContent=original?"Срок по первоначальному договору.":"Оставшийся срок на дату начала учёта.";
+      firstHelp.textContent=original
+        ?"Первый регулярный платёж по договору."
+        :"Ближайший регулярный платёж после даты начала учёта.";
     }
     function limit(){months.max=unit.value==="years"?"50":"600";}
     origin.addEventListener("change",describe);unit.addEventListener("change",limit);
@@ -205,7 +227,17 @@ export function renderFields(container, object) {
   } else {
     field(container,"start","Начало вклада",terms.start,null,"date");
     field(container,"maturity","Окончание вклада",terms.maturity,null,"date");
-    field(container,"payment","Выплата процентов",terms.payment??"at_maturity",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячная выплата"],["monthly_capitalization","Ежемесячная капитализация"]]);
+    const payment=field(container,"payment","Как банк выплачивает проценты?",terms.payment??"at_maturity",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячная выплата"],["monthly_capitalization","Ежемесячная капитализация"]]);
+    const paymentHelp=fieldHelp(payment);
+    paymentHelp.setAttribute("aria-live","polite");
+    function describePayment(){
+      paymentHelp.textContent={
+        at_maturity:"Проценты выплачиваются в конце срока вклада.",
+        monthly_payout:"Проценты выплачиваются отдельно, сумма вклада не увеличивается.",
+        monthly_capitalization:"Проценты прибавляются к сумме вклада; затем на них тоже начисляются проценты."
+      }[payment.value]??"";
+    }
+    payment.addEventListener("change",describePayment);describePayment();
     const advanced=disclosure(container,"Расширенные условия вклада");
     advanced.classList.add("span");
     field(advanced,"day_count","База начисления процентов",terms.day_count??"actual_365_fixed",[["actual_365_fixed","365 дней"],["actual_by_calendar_year","365/366 по году"]]);

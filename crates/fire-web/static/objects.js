@@ -110,6 +110,8 @@ function hidePrivate() {
   $("object-list").replaceChildren();
   $("people-list").replaceChildren();
   $("object-fields").replaceChildren();
+  $("object-form-status").textContent="";
+  $("object-form-status").removeAttribute("data-error");
   $("object-result").replaceChildren();
   $("ownership-current").replaceChildren();
   $("ownership-history").replaceChildren();
@@ -381,8 +383,9 @@ $("new-object").addEventListener("click",()=>{
 $("cancel-create").addEventListener("click",()=>createDialog.close());
 handle(createForm,async fields=>{
   pendingId??=crypto.randomUUID();
-  await api("/objects",{id:pendingId,...fields});
-  pendingId=null;createDialog.close();await loadList();report("Объект создан.");
+  const created=await api("/objects",{id:pendingId,...fields});
+  createDialog.close();
+  location.assign("/cabinet/objects/"+encodeURIComponent(created.id));
 },$("create-status"));
 $("more-objects").addEventListener("click",async()=>{
   const button=$("more-objects");button.disabled=true;
@@ -395,7 +398,11 @@ handle(objectForm,async fields=>{
   await api("/objects/"+current.id,{revision:current.revision,label:fields.label,
     archived:false,settings:readSettings(current,fields)});
   await loadDetail();report("Объект сохранён.");
-});
+  const heading=$("object-result").querySelector("h2");
+  if(heading&&["loan","deposit"].includes(current.result?.type)){
+    heading.tabIndex=-1;heading.focus();
+  }
+},$("object-form-status"));
 $("archive-object").addEventListener("click",async()=>{
   const button=$("archive-object");button.disabled=true;
   try{
@@ -419,4 +426,5 @@ handle(ownershipForm,async fields=>{
   editor.querySelector("summary").focus({preventScroll:true});
   $("ownership-status").textContent="Распределение сохранено.";
 },$("ownership-status"));
+window.addEventListener("pageshow",event=>{if(event.persisted&&!path)refresh().catch(e=>report(e.message,true));});
 refresh().catch(e=>report(e.message,true));

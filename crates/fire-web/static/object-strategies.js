@@ -1,4 +1,5 @@
 import {formatMoney} from "/object-cards.js";
+import {renderStrategyOverview} from "/object-strategy-summary.js";
 
 const $=id=>document.getElementById(id);
 const form=$("object-strategy-form"), message=$("object-strategy-message");
@@ -70,6 +71,8 @@ export function clearSavedStrategies() {
   accountRows.replaceChildren();
   result.hidden=true;
   rows.replaceChildren();
+  $("object-strategy-summary").replaceChildren();
+  $("object-strategy-full-details").open=false;
   $("object-strategy-period").textContent="";
   displayMessage("");
 }
@@ -122,6 +125,8 @@ function render(data,savedLabel="") {
       formatMoney(forecast.closing[currency]),formatMoney(forecast.minimum[currency]),
       forecast.first_shortfall[currency]??"—",forecast.first_below_reserve[currency]??"—"]);
   })):[]));
+  renderStrategyOverview($("object-strategy-summary"),data,variantName);
+  $("object-strategy-full-details").open=false;
   result.hidden=false;
   $("object-strategy-results-heading").focus();
   const warning=data.variants.some(variant=>(variant.account_forecasts??[variant.forecast])

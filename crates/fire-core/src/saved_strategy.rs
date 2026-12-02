@@ -1,7 +1,9 @@
 mod accounts;
+mod savings;
 
 use accounts::AccountProjection;
 pub use accounts::{SavedAccountInput, SavedAccountScope, SavedTransfer};
+pub use savings::{SavedSavingsCredit, SavedSavingsInput, SavedSavingsProjection};
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -46,6 +48,8 @@ pub struct SavedVariant {
     pub forecast: Forecast,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub account_forecasts: Vec<Forecast>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub savings: Vec<SavedSavingsProjection>,
 }
 
 pub fn compare_saved(input: &SavedStrategyInput) -> Result<SavedStrategyResult, CalculationError> {
@@ -147,7 +151,9 @@ pub fn compare_saved_accounts(
         )?);
     }
     Ok(SavedStrategyResult {
-        calculation_version: if !scope.transfers.is_empty() {
+        calculation_version: if !scope.savings.is_empty() {
+            "saved-strategy-v5"
+        } else if !scope.transfers.is_empty() {
             "saved-strategy-v4"
         } else if multi_account {
             "saved-strategy-v3"
@@ -284,7 +290,7 @@ fn variant<'a>(
     } else {
         money(Decimal::ZERO)
     };
-    let (forecast, account_forecasts) = accounts.forecasts(events)?;
+    let (forecast, account_forecasts, savings) = accounts.forecasts(events)?;
     let cash = forecast.closing[&c];
     let debt = money(debt);
     let net = money(cash.amount + locked_deposit.amount - debt.amount);
@@ -297,6 +303,7 @@ fn variant<'a>(
         net,
         forecast,
         account_forecasts,
+        savings,
     })
 }
 

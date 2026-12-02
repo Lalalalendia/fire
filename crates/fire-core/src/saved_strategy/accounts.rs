@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use super::SavedStrategyInput;
+use super::{SavedSavingsInput, SavedSavingsProjection, SavedStrategyInput, savings};
 use crate::money::check_amount;
 use crate::{CalculationError, CashEvent, Flow, Forecast, Money, forecast};
 
@@ -30,6 +30,8 @@ pub struct SavedAccountScope {
     pub loan_accounts: Vec<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub transfers: Vec<SavedTransfer>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub savings: Vec<SavedSavingsInput>,
 }
 
 pub(super) struct AccountProjection<'a> {
@@ -103,6 +105,10 @@ impl<'a> AccountProjection<'a> {
             }
         }
         check_amount(total.abs(), "общий начальный остаток")?;
+        let openings = std::iter::once(input.opening)
+            .chain(scope.extra_accounts.iter().map(|account| account.opening))
+            .collect::<Vec<_>>();
+        savings::validate(&scope.savings, &openings, input.as_of, input.horizon)?;
         Ok(Self {
             input,
             decision_on,
@@ -139,21 +145,14 @@ impl<'a> AccountProjection<'a> {
     pub fn forecasts(
         &self,
         mut events: Vec<Vec<CashEvent>>,
-    ) -> Result<(Forecast, Vec<Forecast>), CalculationError> {
+    ) -> Result<(Forecast, Vec<Forecast>, Vec<SavedSavingsProjection>), CalculationError> {
         if events.iter().map(Vec::len).sum::<usize>() + 2 * self.scope.transfers.len() > 4096 {
             return Err(CalculationError::TooManyEvents);
-        }
-        if self.scope.extra_accounts.is_empty() {
-            return Ok((
-                forecast(&[self.input.opening], &[self.input.reserve], &events[0])?,
-                vec![],
-            ));
         }
         // A transfer conserves total money. Exclude both legs from the
         // aggregate BEFORE adding them to the individual account projections.
         // Otherwise out-before-in would invent an aggregate intraday dip.
-        let pooled = events.iter().flatten().cloned().collect::<Vec<_>>();
-        let total = forecast(&[self.total_opening], &[self.input.reserve], &pooled)?;
+        let mut pooled = events.iter().flatten().cloned().collect::<Vec<_>>();
         for transfer in &self.scope.transfers {
             for (index, direction, label) in [
                 (transfer.from, Flow::Out, "Сценарный перевод: списание"),
@@ -166,6 +165,17 @@ impl<'a> AccountProjection<'a> {
                     label: label.into(),
                 });
             }
+        }
+        let plans = std::iter::once(self.input.other_plans.as_slice())
+            .chain(self.scope.extra_accounts.iter().map(|account| account.other_plans.as_slice()))
+            .collect::<Vec<_>>();
+        let interest = savings::apply(&self.scope.savings, self.input.as_of, &plans, &mut events, &mut pooled);
+        if events.iter().map(Vec::len).sum::<usize>() > 4096 {
+            return Err(CalculationError::TooManyEvents);
+        }
+        let total = forecast(&[self.total_opening], &[self.input.reserve], &pooled)?;
+        if self.scope.extra_accounts.is_empty() {
+            return Ok((total, vec![], interest));
         }
         let separate = std::iter::once(self.input.opening)
             .chain(
@@ -186,6 +196,6 @@ impl<'a> AccountProjection<'a> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // The aggregate does not certify the solvency of individual accounts.
-        Ok((total, separate))
+        Ok((total, separate, interest))
     }
 }

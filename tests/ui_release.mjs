@@ -107,9 +107,11 @@ for(const width of [375,1440]){
         await audit("03-create-dialog");
         await click('#object-kinds input[value="mortgage"]');
         await submit("#create-object-form",{label:"Ипотека квартиры"});
-        await b.wait("!document.querySelector('#object-create').open && document.querySelector('#object-list').children.length===1","Object creation");
+        await b.wait("location.pathname.startsWith('/cabinet/objects/') && "+workspace+" && document.querySelector('#page-title').textContent==='Ипотека квартиры' && document.querySelector('#object-fields [name=principal]')!==null","Create directly opens object settings");
         const loan=(await api("/objects")).objects[0].id;
-        await detail(loan,"Ипотека квартиры","document.querySelector('#object-fields [name=principal]')!==null");
+        assert.equal(await b.evaluate("location.pathname"),"/cabinet/objects/"+loan);
+        assert.equal((await api("/objects")).objects.length,1);
+        assert.equal((await api("/objects/"+loan)).settings,null);
         await audit("04-mortgage-draft");
         await run((on)=>{
             document.querySelector("#loan-prepayments button").click();
@@ -119,7 +121,11 @@ for(const width of [375,1440]){
             state.dispatchEvent(new Event("change",{bubbles:true}));
         },date(-1,20));
         await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
-            balance_on:date(-2),first_payment:date(-1)});
+            balance_on:date(-2),first_payment:date(-2)});
+        await b.wait("Boolean(document.querySelector('#object-form-status[data-error]')?.textContent)","Invalid contract feedback next to save");
+        assert.equal((await api("/objects/"+loan)).settings,null);
+        assert.equal(await b.evaluate("document.querySelector('#object-form').elements.principal.value"),"3000000");
+        await submit("#object-form",{first_payment:date(-1)});
         await status("Объект сохранён");
         await audit("05-mortgage-overview");
         const saved=await api("/objects/"+loan);
@@ -128,10 +134,20 @@ for(const width of [375,1440]){
         assert.equal(saved.settings.terms.prepayments[0].status,"recorded");
         await click('#object-result a[href="#loan-prepayments"]');
         assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
+        assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);
+        assert.equal(await b.evaluate("document.activeElement.type"),"date");
+        await click('#object-result a[href="#loan-prepayments"]');
+        assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);
+        assert.deepEqual((await api("/objects/"+loan)).settings,saved.settings);
+        await click("#loan-prepayments .event-editor:last-child button");
+        assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),1);
         await audit("06-mortgage-terms");
         await b.capture(join(folder,width+"-06-contract-fields.png"),"#object-form");
+        await click('#object-result a[href="#object-schedule"]');
         await submit("#schedule-form",{account_id:cash,starts_on:today});
         await status("График связан");
+        assert.equal(await run(()=>document.querySelector('#object-result a[href="#object-schedule"]').textContent),"Настроить календарь");
+        await click('#object-result a[href="#object-valuation"]');
         await submit("#object-valuation-form",{valued_on:today,amount:saved.result.history.estimated_principal.amount});
         await status("Остаток сохранён");
         assert.ok(await b.evaluate("document.querySelector('#object-valuation-history').textContent.includes('Суммы совпадают')"));

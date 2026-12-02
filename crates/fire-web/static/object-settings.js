@@ -37,7 +37,7 @@ function eventRows(container,name,title,buttonText,columns,values) {
   section.append(element("h3",title));
   const hidden=element("input");hidden.type="hidden";hidden.name=name;
   const list=element("div");list.className="stack";
-  const add=element("button",buttonText);add.type="button";add.className="secondary";
+  const add=element("button",buttonText);add.type="button";add.className="secondary";add.dataset.addEvent=name;
   section.append(hidden,list,add);container.append(section);
   const items=[];
   function sync() {
@@ -298,6 +298,25 @@ function loanCurve(container,history) {
   range.append(element("span",new Date(start).toISOString().slice(0,10)),element("span",new Date(end).toISOString().slice(0,10)));
   container.append(element("h3","Динамика основного долга"),svg,range,legend);
 }
+function contractActions(container,object,entries) {
+  if(object?.archived)return;
+  const actions=element("div");actions.className="loan-actions";
+  for(const [href,title] of entries){
+    const link=element("a",title);link.href=href;link.className="secondary";
+    link.addEventListener("click",event=>{
+      const target=document.querySelector(href);
+      const editor=target?.closest("details");if(editor)editor.open=true;
+      if(href==="#loan-prepayments"&&target){
+        event.preventDefault();
+        const incomplete=target.querySelector(".event-editor :invalid");
+        if(incomplete)incomplete.focus();
+        else target.querySelector('[data-add-event="prepayments"]')?.click();
+      }
+    });
+    actions.append(link);
+  }
+  container.append(actions);
+}
 export function renderResult(container,result,object=null) {
   container.replaceChildren();
   container.hidden=!result||result.type==="daily_savings";
@@ -317,6 +336,10 @@ export function renderResult(container,result,object=null) {
       ["Осталось платежей по датам",String(future.length),"Не подтверждение оплаты"]);
     container.append(element("h2","Обзор кредита"));
     loanMetrics(container,entries);
+    contractActions(container,object,[...(dated?[["#loan-prepayments","Добавить досрочный платёж"]]:[]),
+      ["#object-valuation","Сверить остаток по выписке"],
+      ["#object-schedule",object?.schedule_binding?"Настроить календарь":"Включить в календарь"],
+      ["#object-form","Изменить условия"]]);
     if(history){
       const summary=element("p");
       summary.textContent="Оценка предполагает исполнение обычного графика. Это не остаток, подтверждённый банком.";
@@ -329,16 +352,6 @@ export function renderResult(container,result,object=null) {
       if(history.overdue_count)container.append(element("p","Неподтверждённых взносов в прошлом: "+history.overdue_count+". Уточните их статус. Они включены только в условный прогноз."));
       loanCurve(container,history);
     }
-    const actions=element("div");actions.className="loan-actions";
-    for(const [href,title] of [["#object-form","Изменить условия"],...(dated?[["#loan-prepayments","Досрочные платежи"]]:[])]){
-      const link=element("a",title);link.href=href;link.className="secondary";
-      link.addEventListener("click",()=>{
-        const target=document.querySelector(href);
-        const editor=target?.closest("details");if(editor)editor.open=true;
-      });
-      actions.append(link);
-    }
-    container.append(actions);
     const breakdown=disclosure(container,"Суммы и проценты по всему графику");
     breakdown.append(element("p","Всего платежей: "+loanMoney(result.total)),
       element("p","Проценты: "+loanMoney(result.interest)));
@@ -381,13 +394,9 @@ export function renderResult(container,result,object=null) {
     container.append(element("h2","Обзор вклада"));
     loanMetrics(container,entries);
     container.append(element("p","Расчёт по договору не подтверждает фактический остаток, выплату или продление вклада. Капитализация не является денежным поступлением до выплаты."));
-    const actions=element("div");actions.className="loan-actions";
-    for(const [href,title] of [["#object-form","Условия вклада"],["#object-valuation","Указать остаток по выписке"],["#object-schedule","Добавить в календарь"]]){
-      const link=element("a",title);link.href=href;link.className="secondary";
-      link.addEventListener("click",()=>{const editor=document.querySelector(href)?.closest("details");if(editor)editor.open=true;});
-      actions.append(link);
-    }
-    container.append(actions);
+    contractActions(container,object,[["#object-valuation","Указать остаток по выписке"],
+      ["#object-schedule",object?.schedule_binding?"Настроить календарь":"Включить в календарь"],
+      ["#object-form","Изменить условия"]]);
     const schedule=disclosure(container,"График выплат ("+result.value.payouts.length+")");
     table(schedule,["Дата","Сумма поступления"],result.value.payouts.map(([date,amount])=>[date,loanMoney(amount)]));
   }

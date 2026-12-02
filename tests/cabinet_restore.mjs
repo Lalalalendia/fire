@@ -12,6 +12,7 @@ const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
 const groupId="1dc83f99-4442-4c64-bfa7-888f3fea35ef";
 const scopeId="1dc83f99-4442-4c64-bfa7-888f3fea35f0";
 const transferId="1dc83f99-4442-4c64-bfa7-888f3fea35f1";
+const savingsStrategyId="1dc83f99-4442-4c64-bfa7-888f3fea35f2";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const dailySavings="487a4721-b149-4c91-be0b-9a7efebda6ad";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
@@ -101,6 +102,12 @@ async function seed(){
     await call("/objects/"+dailySavings+"/daily-savings/interest",200,{cookie,body:{
         operation_id:interestReceipt,account_id:linked,period_end:"2024-01-31"}});
     await call("/plans",200,{cookie,body:{account_id:linked,due_on:day(30),label:"Пополнение после восстановления",amount:"20.01"}});
+    const scenario=await call(strategies,200,{cookie,body:{loan,deposit,account:linked,horizon:day(1),
+        allocation:"1000",reserve:"0",include_savings_interest:true,save_id:savingsStrategyId,save_label:"Накопления в стратегии"}});
+    assert.equal(scenario.data.calculation_version,"saved-strategy-v5");
+    assert.equal(scenario.data.savings_sources[0].object_id,dailySavings);
+    assert.equal(scenario.data.variants[0].cash.amount,"36509.99");
+    assert.equal(Number(scenario.data.variants[0].savings[0].added_interest.amount),0);
 
 }
 
@@ -232,6 +239,15 @@ async function verify(){
     const savingsReport=await report(daily.as_of);
     assert.equal(savingsReport.details.filter(row=>row.id===dailySavings).length,1);
     assert.equal(value(savingsReport,dailySavings),"36509.99");
+    const interestScenario=(await call(strategies+"/saved/"+savingsStrategyId,200,{cookie})).data;
+    assert.equal(interestScenario.result.calculation_version,"saved-strategy-v5");
+    assert.equal(interestScenario.selection.include_savings_interest,true);
+    assert.equal(interestScenario.result.savings_sources[0].object_id,dailySavings);
+    assert.equal(interestScenario.result.variants[0].cash.amount,"36509.99");
+    const interestRecord=saved.object_strategies.find(row=>row.id===savingsStrategyId);
+    assert.equal(interestRecord.snapshot.account_scope.savings[0].history.balance_on,"2024-01-30");
+    assert.equal(interestRecord.snapshot.savings_sources[0].account_id,daily.account.id);
+    await call(strategies+"/saved/"+savingsStrategyId,404,{cookie:otherCookie});
     await call(dailyPath,404,{cookie:otherCookie});
 }
 

@@ -117,7 +117,8 @@ pub(super) async fn list(
                 'actual'::text AS kind,m.person_id,m.cash_account_id AS account_id,
                 NULL::numeric AS remaining,false AS generated,m.revision,
                 NOT (EXISTS(SELECT 1 FROM plan_matches x WHERE x.profile_id=m.profile_id AND x.operation_id=m.operation_id)
-                    OR EXISTS(SELECT 1 FROM portfolio_ledger_links l WHERE l.profile_id=m.profile_id AND l.operation_id=m.operation_id)) AS editable
+                    OR EXISTS(SELECT 1 FROM portfolio_ledger_links l WHERE l.profile_id=m.profile_id AND l.operation_id=m.operation_id)
+                    OR EXISTS(SELECT 1 FROM savings_interest_links s WHERE s.profile_id=m.profile_id AND s.operation_id=m.operation_id)) AS editable
             FROM financial_object_actuals m
             JOIN ledger_operations o ON o.profile_id=m.profile_id AND o.id=m.operation_id
             JOIN ledger_entries e ON e.profile_id=m.profile_id AND e.operation_id=m.operation_id
@@ -436,7 +437,8 @@ pub(super) async fn remove(
              ON m.profile_id=o.profile_id AND m.operation_id=o.id
              WHERE o.profile_id=$1 AND o.id=$2 AND m.object_id=$3 FOR UPDATE OF o",
             "SELECT EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND operation_id=$2)
-                 OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=$2)",
+                 OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=$2)
+                 OR EXISTS(SELECT 1 FROM savings_interest_links WHERE profile_id=$1 AND operation_id=$2)",
             "DELETE FROM ledger_operations WHERE profile_id=$1 AND id=$2",
         ),
         "planned" => (
@@ -462,7 +464,7 @@ pub(super) async fn remove(
         .await?;
     if used {
         return Err(ApiError::Bad(
-            "Движение связано с планом или сделкой портфеля. Сохраните связанную историю.".into(),
+            "Движение связано с планом, сделкой портфеля или процентами. Сначала снимите соответствующую связь.".into(),
         ));
     }
     sqlx::query(delete)

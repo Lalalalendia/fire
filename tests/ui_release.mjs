@@ -589,8 +589,10 @@ for(const width of [375,1440]){
         const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;
         await api("/operations",{id:randomUUID(),happened_on:"2024-01-30",label:"Начальный остаток накоплений",entries:[
             {account_id:savingsCash,amount:"36500.00"},{account_id:equity,amount:"-36500.00"}]});
-        await api("/operations",{id:randomUUID(),happened_on:"2024-01-31",label:"Проценты по выписке",entries:[
-            {account_id:savingsCash,amount:"9.99"},{account_id:equity,amount:"-9.99"}]});
+        const interestIncome=(await api("/accounts",{kind:"income",label:"Проценты банка",currency:"RUB"})).id;
+        const interestReceipt=randomUUID();
+        await api("/operations",{id:interestReceipt,happened_on:"2024-01-31",label:"Проценты по выписке",entries:[
+            {account_id:savingsCash,amount:"9.99"},{account_id:interestIncome,amount:"-9.99"}]});
         const daily=await create("savings","Накопления с ежедневным остатком");
         const dailyPath="/objects/"+daily+"/daily-savings";
         const beforeDaily=await api("/summary?date="+today);
@@ -622,9 +624,53 @@ for(const width of [375,1440]){
         await audit("32-savings-linked");
         await click("#savings-history > summary");
         await audit("33-savings-history");
+        assert.equal(await b.evaluate("document.querySelector('#savings-interest-form [name=period_end]').value"),"2024-01-31");
+        await click("#savings-find-receipts");
+        await b.wait("[...document.querySelector('#savings-interest-form [name=operation_id]').options].some(o=>o.value==="+JSON.stringify(interestReceipt)+")","Interest receipt available");
+        const beforeReceipt=await api("/export");
+        await submit("#savings-interest-form",{operation_id:interestReceipt});
+        await status("Выплата подтверждена без повторной записи денег");
+        assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('Меньше расчёта')"));
+        assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('−0,01')||document.querySelector('#savings-past-rows').textContent.includes('-0,01')"));
+        const matched=await api(dailyPath);
+        assert.equal(cents(matched.reconciliation[0].paid),999n);
+        assert.equal(cents(matched.reconciliation[0].difference),-1n);
+        const afterReceipt=await api("/export");
+        assert.deepEqual(afterReceipt.operations,beforeReceipt.operations);
+        assert.deepEqual(afterReceipt.entries,beforeReceipt.entries);
+        await audit("35-savings-reconciled");
+        await click('#savings-receipts button[data-operation="'+interestReceipt+'"]');
+        await status("Связь снята, операция в журнале сохранена");
+        assert.equal((await api(dailyPath)).reconciliation[0].status,"unconfirmed");
+        assert.deepEqual(await api("/export"),beforeReceipt);
+
+        const tomorrow=new Date(now.getTime()+86400000).toISOString().slice(0,10);
+        await api("/plans",{account_id:savingsCash,due_on:tomorrow,label:"Плановое снятие с накоплений",amount:"-10"});
+        await click("#savings-editor > summary");
+        await click("#savings-add-rate");
+        await run(on=>{
+            const change=document.querySelector("#savings-rates").lastElementChild;
+            change.querySelector("[data-field=effective_on]").value=on;
+            change.querySelector("[data-field=annual_percent]").value="10";
+        },today);
+        await click('#savings-form [name="include_interest_in_calendar"]');
+        await submit("#savings-form",{});
+        await status("Условия накопительного счёта сохранены");
+        const cardForecast=await api(dailyPath);
+        assert.equal(cents(cardForecast.balance),3650999n);
+        assert.equal(cardForecast.forecast.calculation_version,"daily-savings-plans-v1");
+        assert.equal(cardForecast.terms.include_interest_in_calendar,true);
+        assert.ok(cardForecast.forecast.credits.some(row=>row.capitalized&&cents(row.interest)>0n));
+        await audit("36-savings-planned-forecast");
         await b.navigate(origin+"/cabinet",workspace);
         await b.wait("[...document.querySelectorAll('#object-list a')].some(a=>a.href.endsWith('/"+daily+"')&&a.textContent.includes('Остаток по журналу'))","Savings card uses ledger");
         await audit("34-savings-list");
+        await click('#cabinet-views [data-view="calendar"]');
+        await b.wait("document.querySelector('#object-calendar-rows').textContent.includes('Капитализация (прогноз)')","Savings interest in calendar");
+        const calendarProjection=await api("/calendar?as_of="+today+"&through="+cardForecast.through);
+        assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label==="Плановое снятие с накоплений")));
+        assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label.startsWith("Капитализация (прогноз)"))));
+        await audit("37-savings-calendar-projection");
         const totalsBefore=await api("/summary?date="+today);
         const operationsBefore=(await api("/export")).operations.length;
         const movementLink=async direction=>{
@@ -638,7 +684,7 @@ for(const width of [375,1440]){
         await submit("#operation-form",{label:"Перевод на накопительный счёт",credit:cash,amount:"20.01"});
         await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция записана.')","Savings funded through the shared ledger");
         assert.equal((await api(dailyPath)).balance.amount,"36530.00");
-        await audit("35-savings-funding");
+        await audit("38-savings-funding");
         await movementLink("out");
         assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),[savingsCash,""]);
         await submit("#operation-form",{label:"Снятие с накопительного счёта",debit:cash,amount:"0.01"});

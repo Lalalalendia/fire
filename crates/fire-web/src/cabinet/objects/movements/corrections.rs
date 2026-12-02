@@ -75,11 +75,12 @@ pub(super) async fn correct(
     .ok_or(ApiError::NotFound)?;
     let protected: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND operation_id=$2)
-             OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=$2)",
+             OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=$2)
+             OR EXISTS(SELECT 1 FROM savings_interest_links WHERE profile_id=$1 AND operation_id=$2)",
     ).bind(owner).bind(id).fetch_one(&mut *tx).await?;
     if protected {
         return Err(ApiError::Bad(
-            "Операция связана с планом или сделкой портфеля.".into(),
+            "Операция связана с планом, сделкой портфеля или процентами.".into(),
         ));
     }
     if input.revision != previous.revision {

@@ -212,6 +212,7 @@ pub(super) async fn candidates(
                            AND l.operation_id=e.operation_id AND l.cash_account_id=e.account_id)
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
                            AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           AND NOT EXISTS (SELECT 1 FROM savings_interest_links s WHERE s.profile_id=e.profile_id AND s.operation_id=e.operation_id)
            AND NOT EXISTS (SELECT 1 FROM portfolio_cash_accounts b WHERE b.profile_id=e.profile_id
              AND ((b.portfolio_id=$5 AND b.broker_account=$6 AND b.currency=$3 AND b.cash_account_id<>e.account_id)
                OR (b.cash_account_id=e.account_id AND (b.portfolio_id<>$5 OR b.broker_account<>$6 OR b.currency<>$3))))
@@ -247,6 +248,15 @@ pub(super) async fn link(
     .await?
     .ok_or(ApiError::NotFound)?;
     cash_binding::check_match(&mut tx, owner, id, trade, request.cash_account_id).await?;
+    // Serialize receipt classification with savings and other journal consumers.
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(request.operation_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     let mut matching: LedgerMatch = sqlx::query_as(
         "SELECT NULL::uuid AS link_id,e.operation_id,e.account_id AS cash_account_id,o.label AS operation_label,a.label AS cash_account_label,false AS generated
          FROM ledger_entries e
@@ -256,6 +266,7 @@ pub(super) async fn link(
            AND o.happened_on=$4 AND e.currency=$5 AND e.amount=$6
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
                            AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           AND NOT EXISTS (SELECT 1 FROM savings_interest_links s WHERE s.profile_id=e.profile_id AND s.operation_id=e.operation_id)
            FOR KEY SHARE OF o",
     ).bind(owner).bind(request.operation_id).bind(request.cash_account_id).bind(trade.date)
     .bind(serde_json::json!(cash.currency).as_str()).bind(cash.amount).fetch_optional(&mut *tx).await?

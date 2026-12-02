@@ -219,6 +219,10 @@
               <label>Годовая ставка, %<input name="annual_percent" inputmode="decimal" required></label>
               <label>Начисление<select name="payment"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select></label>
               <label>Дней в году<select name="day_count"><option value="actual_365_fixed">365</option><option value="actual_by_calendar_year">365/366</option></select></label>
+              <fieldset id="savings-calendar-options" class="grid span" hidden disabled>
+                <label class="span inline-field"><input name="include_interest_in_calendar" type="checkbox"> Учитывать расчётные проценты в календаре</label>
+                <label id="savings-payout-option" class="span" hidden>Счёт выплаты<select name="payout_account_id" disabled></select></label>
+              </fieldset>
               <label class="span inline-field"><input name="confirmed" type="checkbox" required> На конец даты начала учёта нет ранее начисленных, но не выплаченных процентов</label>
               <details class="span" id="savings-advanced">
                 <summary>Ограничения и изменения ставки</summary>
@@ -233,20 +237,30 @@
               <button type="submit" class="primary span">Сохранить условия</button>
             </form>
           </details>
-          <details id="savings-history" hidden>
-            <summary>Расчёт за прошедшие месяцы</summary>
-            <p class="muted-copy">Это ожидаемые суммы по условиям договора, а не подтверждённые выплаты банка.</p>
-            <div class="scroll"><table><thead><tr><th>Дата</th><th>Расчётное начисление</th></tr></thead><tbody id="savings-past-rows"></tbody></table></div>
+          <details id="savings-history" class="stack" hidden>
+            <summary>Начисления и сверка выплат</summary>
+            <p class="muted-copy">Выберите поступление из журнала и месяц начисления. Сверка не создаёт денежных операций.</p>
+            <div class="scroll"><table><thead><tr><th>Период</th><th>Расчёт</th><th>Подтверждено</th><th>Разница</th><th>Статус</th></tr></thead><tbody id="savings-past-rows"></tbody></table></div>
+            <form method="post" id="savings-interest-form" class="grid" hidden>
+              <label>Месяц начисления<select name="period_end" required></select></label>
+              <label>Дата поступления (необязательно)<input type="date" name="received_on"></label>
+              <button type="button" class="secondary span" id="savings-find-receipts">Найти поступления</button>
+              <label class="span">Операция из журнала<select name="operation_id" required></select></label>
+              <p id="savings-receipt-note" class="span muted-copy" aria-live="polite"></p>
+              <button type="submit" class="primary span" disabled>Подтвердить выплату</button>
+            </form>
+            <div id="savings-receipts" class="stack"></div>
           </details>
           <section id="savings-forecast" class="stack" hidden>
-            <h3>Прогноз без новых пополнений и снятий</h3>
+            <h3>Прогноз с плановыми движениями</h3>
             <form method="post" id="savings-period" class="compact-filters">
               <label>До даты<input name="through" type="date" required></label>
               <button type="submit" class="secondary">Рассчитать</button>
             </form>
             <div id="savings-forecast-metrics"></div>
+            <p id="savings-plan-note" class="muted-copy" hidden></p>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Ожидаемые проценты</th><th>Тип</th></tr></thead><tbody id="savings-future-rows"></tbody></table></div>
-            <p class="muted-copy">Будущие платежи из календаря пока не включаются. Прогноз не создаёт операции и не добавляется к фактическому капиталу.</p>
+            <p class="muted-copy">Учитываются остатки будущих планов. До фактической выплаты проценты остаются прогнозом.</p>
           </section>
           <a id="savings-journal" href="/cabinet/ledger" hidden>Пополнения, снятия и фактические выплаты — в журнале</a>
         </section>

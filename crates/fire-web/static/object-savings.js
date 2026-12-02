@@ -1,5 +1,6 @@
 import {formatMoney,metricGrid} from "/object-cards.js";
 import {showMovementLinks} from "/object-cash.js";
+import {clearInterest, renderInterest} from "/object-savings-interest.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("daily-savings"),form=$("savings-form"),editor=$("savings-editor"),period=$("savings-period");
@@ -27,6 +28,7 @@ function addRate(change={},max="") {
 
 export function clearSavings() {
   generation++;
+  clearInterest();
   panel.hidden=true;form.onsubmit=null;period.onsubmit=null;
   showMovementLinks($("savings-cash-actions"),null);
   form.reset();period.reset();editor.open=false;rates.replaceChildren();
@@ -71,6 +73,22 @@ export async function showSavings(object,people,api,report,reload) {
   form.elements.balance_on.value=terms.balance_on??data.as_of;
   form.elements.annual_percent.value=terms.annual_percent??"";
   form.elements.payment.value=terms.payment??"monthly_capitalization";
+  const calendarOptions=$("savings-calendar-options");
+  calendarOptions.hidden=calendarOptions.disabled=!account;
+  const includeInterest=form.elements.include_interest_in_calendar;
+  const payout=form.elements.payout_account_id;
+  const payoutNames=new Map((data.payout_accounts??[]).map(row=>[row.id,row.label]));
+  includeInterest.checked=terms.include_interest_in_calendar===true;
+  payout.replaceChildren(new Option("Выбрать счёт",""),...[...payoutNames].map(([id,label])=>new Option(label,id)));
+  payout.value=terms.payout_account_id??"";
+  function showPayout(){
+    const show=Boolean(account)&&includeInterest.checked&&form.elements.payment.value==="monthly_payout";
+    $("savings-payout-option").hidden=!show;
+    payout.disabled=!show;payout.required=show;
+  }
+  includeInterest.onchange=showPayout;
+  form.elements.payment.onchange=showPayout;
+  showPayout();
   form.elements.day_count.value=terms.day_count??"actual_365_fixed";
   form.elements.minimum_balance.value=terms.minimum_balance??"";
   form.elements.maximum_eligible.value=terms.maximum_eligible??"";
@@ -90,15 +108,28 @@ export async function showSavings(object,people,api,report,reload) {
       ?"Расчёт недоступен: "+model.calculation_error
       :"История процентов расчётная. Подтверждённые поступления уже входят в остаток журнала; повторной капитализации факта нет.";
     $("savings-journal").hidden=false;
-    $("savings-history").hidden=!model.past_expected?.length;
-    $("savings-past-rows").replaceChildren(...(model.past_expected??[]).map(credit=>row([credit.date,formatMoney(credit.interest)])));
+    renderInterest(model,object,api,report,active,async()=>{
+      const next=await api(path+"?through="+encodeURIComponent(model.through));
+      if(active()){data=next;render(data);}
+    });
     $("savings-forecast").hidden=false;
     period.elements.through.min=model.as_of;period.elements.through.value=model.through;
     const preview=$("savings-forecast-metrics");preview.replaceChildren();
+    const note=$("savings-plan-note");note.hidden=true;note.textContent="";
     $("savings-future-rows").replaceChildren();
-    if(!model.forecast)return;
+    if(!model.forecast){
+      if(model.forecast_error)preview.textContent="Прогноз недоступен: "+model.forecast_error;
+      return;
+    }
     metricGrid(preview,[["Остаток на конец прогноза",formatMoney(model.forecast.balance)],["Начислено к концу прогноза",formatMoney(model.forecast.pending_interest)]]);
-    $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>row([credit.date,formatMoney(credit.interest),credit.capitalized?"Капитализация":"Отдельная выплата"])));
+    if(model.forecast.excludes_overdue_plans){
+      note.hidden=false;note.textContent="Движения со сроком сегодня или раньше учитываются в начислении после фактического исполнения.";
+    }
+    const target=payoutNames.get(model.forecast.payout_account_id);
+    $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>row([
+      credit.date,formatMoney(credit.interest),
+      credit.manual_plan?"В календаре есть ручное поступление":credit.capitalized?"Капитализация":target?"Выплата на "+target:"Отдельная выплата"
+    ])));
   }
   render(data);
   form.onsubmit=async event=>{
@@ -112,7 +143,9 @@ export async function showSavings(object,people,api,report,reload) {
       const selection=select.value==="new"?{new_account:{currency:fields.currency.value,person_id:fields.person_id.value||null}}:{account_id:select.value};
       await api(path,{revision:object.revision,...selection,terms:{
         balance_on:fields.balance_on.value,annual_percent:decimal(fields.annual_percent.value),payment:fields.payment.value,
-        day_count:fields.day_count.value,minimum_balance:optional("minimum_balance"),maximum_eligible:optional("maximum_eligible"),rate_changes}});
+        day_count:fields.day_count.value,minimum_balance:optional("minimum_balance"),maximum_eligible:optional("maximum_eligible"),rate_changes,
+        include_interest_in_calendar:Boolean(account)&&includeInterest.checked,
+        payout_account_id:payout.disabled?null:payout.value}});
       if(active()){await reload();report("Условия накопительного счёта сохранены.");}
     }catch(error){if(active())report(error.message,true);}
     finally{button.disabled=false;}

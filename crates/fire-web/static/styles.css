@@ -217,6 +217,7 @@ textarea {
 #objects-status[data-error], #object-strategy-message[data-error], #create-status, #object-form-status[data-error] { color: var(--error); }
 #object-form-status:empty { display: none; }
 #object-fields p { grid-column: 1 / -1; color: var(--muted); font-size: var(--font-label); }
+#object-fields > label, #savings-form > label:not(.inline-field) { align-content: start; }
 
 
 /* Compact, centered cabinet; calculators retain their wider workspace. */

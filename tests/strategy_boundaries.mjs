@@ -68,8 +68,11 @@ const base=result.variants.find(v=>v.strategy==="baseline");
 assert.equal(cents(base.debt),105000n);
 assert.equal(cents(base.cash),110001n);
 assert.equal(cents(base.net),5001n);
-assert.deepEqual(events(base.account_forecasts[0]),[]);
-const obligations=[[due,"Платёж по кредиту",10000n],[due,"Досрочный платёж",5000n]];
+// The forecast deliberately includes a zero-valued journal marker at as_of.
+// Require the marker explicitly, so no extra monetary events can be hidden.
+const journalStart=[today,"Остаток по журналу",0n];
+assert.deepEqual(events(base.account_forecasts[0]),[journalStart]);
+const obligations=[journalStart,[due,"Платёж по кредиту",10000n],[due,"Досрочный платёж",5000n]];
 assert.deepEqual(events(base.account_forecasts[1]),obligations);
 for(const mode of ["reduce_term","reduce_payment"]){
     const v=result.variants.find(v=>v.strategy===mode);
@@ -78,7 +81,7 @@ for(const mode of ["reduce_term","reduce_payment"]){
     assert.equal(cents(v.net),5001n);
     assert.equal(cents(v.account_forecasts[0].closing.RUB),5001n);
     assert.equal(cents(v.account_forecasts[1].closing.RUB),0n);
-    assert.deepEqual(events(v.account_forecasts[0]),[[due,"Досрочный платёж",105000n]]);
+    assert.deepEqual(events(v.account_forecasts[0]),[journalStart,[due,"Досрочный платёж",105000n]]);
     assert.deepEqual(events(v.account_forecasts[1]),obligations);
     assert.deepEqual(v.forecast.first_shortfall,{});
 }
@@ -88,7 +91,7 @@ for(const mode of ["reduce_term","reduce_payment"]){
     assert.equal(cents(v.debt),84999n);
     assert.equal(cents(v.cash),90000n);
     assert.equal(cents(v.net),5001n);
-    assert.deepEqual(events(v.account_forecasts[0]),[[due,"Досрочный платёж",20001n]]);
+    assert.deepEqual(events(v.account_forecasts[0]),[journalStart,[due,"Досрочный платёж",20001n]]);
     assert.deepEqual(events(v.account_forecasts[1]),obligations);
 }
 await post(route,{...input,allocation:"1100.02"},422);

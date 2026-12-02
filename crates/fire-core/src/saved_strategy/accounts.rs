@@ -12,6 +12,15 @@ pub struct SavedAccountInput {
     pub other_plans: Vec<CashEvent>,
 }
 
+/// An explicit hypothetical transfer, shared by every alternative.
+#[derive(Clone, Debug, Serialize)]
+pub struct SavedTransfer {
+    pub date: NaiveDate,
+    pub from: usize,
+    pub to: usize,
+    pub amount: Money,
+}
+
 #[derive(Default, Serialize)]
 pub struct SavedAccountScope {
     /// Additional accounts in the funding account's currency.
@@ -19,6 +28,8 @@ pub struct SavedAccountScope {
     /// Account index per loan, with index zero denoting the funding account.
     /// Empty is the legacy scope, where every loan belongs to account zero.
     pub loan_accounts: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub transfers: Vec<SavedTransfer>,
 }
 
 pub(super) struct AccountProjection<'a> {
@@ -46,6 +57,27 @@ impl<'a> AccountProjection<'a> {
             return Err(CalculationError::InvalidTerms("набор счетов и кредитов"));
         }
         let currency = input.opening.currency;
+        if scope.transfers.len() > 8 {
+            return Err(CalculationError::TooManyEvents);
+        }
+        for transfer in &scope.transfers {
+            if transfer.from == transfer.to
+                || transfer.from > scope.extra_accounts.len()
+                || transfer.to > scope.extra_accounts.len()
+            {
+                return Err(CalculationError::InvalidTerms("счета перевода"));
+            }
+            if !(decision_on..=input.horizon).contains(&transfer.date) {
+                return Err(CalculationError::InvalidDate("дата перевода"));
+            }
+            if transfer
+                .amount
+                .checked(currency, "сумма перевода")?
+                .is_zero()
+            {
+                return Err(CalculationError::InvalidAmount("сумма перевода"));
+            }
+        }
         let mut total = Decimal::ZERO;
         let mut event_count = 0;
         for (opening, plans) in std::iter::once((input.opening, &input.other_plans)).chain(
@@ -106,9 +138,9 @@ impl<'a> AccountProjection<'a> {
 
     pub fn forecasts(
         &self,
-        events: Vec<Vec<CashEvent>>,
+        mut events: Vec<Vec<CashEvent>>,
     ) -> Result<(Forecast, Vec<Forecast>), CalculationError> {
-        if events.iter().map(Vec::len).sum::<usize>() > 4096 {
+        if events.iter().map(Vec::len).sum::<usize>() + 2 * self.scope.transfers.len() > 4096 {
             return Err(CalculationError::TooManyEvents);
         }
         if self.scope.extra_accounts.is_empty() {
@@ -116,6 +148,24 @@ impl<'a> AccountProjection<'a> {
                 forecast(&[self.input.opening], &[self.input.reserve], &events[0])?,
                 vec![],
             ));
+        }
+        // A transfer conserves total money. Exclude both legs from the
+        // aggregate BEFORE adding them to the individual account projections.
+        // Otherwise out-before-in would invent an aggregate intraday dip.
+        let pooled = events.iter().flatten().cloned().collect::<Vec<_>>();
+        let total = forecast(&[self.total_opening], &[self.input.reserve], &pooled)?;
+        for transfer in &self.scope.transfers {
+            for (index, direction, label) in [
+                (transfer.from, Flow::Out, "Сценарный перевод: списание"),
+                (transfer.to, Flow::In, "Сценарный перевод: зачисление"),
+            ] {
+                events[index].push(CashEvent {
+                    date: transfer.date,
+                    direction,
+                    amount: transfer.amount,
+                    label: label.into(),
+                });
+            }
         }
         let separate = std::iter::once(self.input.opening)
             .chain(
@@ -135,10 +185,7 @@ impl<'a> AccountProjection<'a> {
                 forecast(&[opening], &[reserve], events)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // This is a nominal aggregate, not proof that funds are available
-        // on the account where an obligation is due.
-        let pooled = events.into_iter().flatten().collect::<Vec<_>>();
-        let total = forecast(&[self.total_opening], &[self.input.reserve], &pooled)?;
+        // The aggregate does not certify the solvency of individual accounts.
         Ok((total, separate))
     }
 }

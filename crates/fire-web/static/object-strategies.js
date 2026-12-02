@@ -5,8 +5,46 @@ const form=$("object-strategy-form"), message=$("object-strategy-message");
 const result=$("object-strategy-result"), rows=$("object-strategy-rows");
 const history=$("object-strategy-history"), historyList=$("object-strategy-history-list");
 const accountDetails=$("object-strategy-account-details"), accountRows=$("object-strategy-account-rows");
+const transferRows=$("object-strategy-transfer-rows"), addTransfer=$("object-strategy-add-transfer");
+const transferDetails=$("object-strategy-transfers"), transferSummary=$("object-strategy-transfer-summary");
 const labels={baseline:"По графику",reduce_term:"Сократить срок",reduce_payment:"Снизить платёж",deposit:"Открыть вклад"};
 let load=null, generation=0;
+let transferAccounts=[];
+const decimal=value=>value.trim().replace(/\s/g,"").replace(",",".");
+function updateTransferChoices(accounts=transferAccounts) {
+  transferAccounts=accounts;
+  for(const field of transferRows.querySelectorAll("select")){
+    const previous=field.value;
+    field.replaceChildren(new Option("Выбрать счёт",""),...accounts.map(account=>new Option(account.label,account.id)));
+    field.value=previous;
+    if(!field.value)field.value="";
+  }
+  for(const field of transferRows.querySelectorAll('input[type="date"]')){
+    field.min=form.elements.horizon.min;
+    field.max=form.elements.horizon.value;
+  }
+  addTransfer.disabled=accounts.length<2||transferRows.children.length>=8;
+  $("object-strategy-transfer-note").textContent=accounts.length<2?"Для перевода выберите минимум два счёта.":"";
+}
+function appendTransfer(value={}) {
+  if(transferRows.children.length>=8)return;
+  const row=document.createElement("div");row.className="event-editor grid";
+  for(const [key,title,type] of [["from_account","Со счёта","select"],["to_account","На счёт","select"],["date","Дата","date"],["amount","Сумма","text"]]){
+    const label=document.createElement("label");label.textContent=title;
+    const field=document.createElement(type==="select"?"select":"input");
+    field.dataset.field=key;field.required=true;
+    if(type!=="select"){field.type=type;if(type==="text")field.inputMode="decimal";}
+    label.append(field);row.append(label);
+  }
+  const remove=document.createElement("button");remove.type="button";remove.className="secondary span";remove.textContent="Удалить перевод";
+  remove.onclick=()=>{row.remove();updateTransferChoices();form.dispatchEvent(new Event("input",{bubbles:true}));};
+  row.append(remove);transferRows.append(row);updateTransferChoices();
+  for(const field of row.querySelectorAll("[data-field]"))field.value=value[field.dataset.field]??(field.type==="date"?form.elements.horizon.min:"");
+}
+function readTransfers(){
+  return [...transferRows.children].map(row=>Object.fromEntries([...row.querySelectorAll("[data-field]")]
+    .map(field=>[field.dataset.field,field.dataset.field==="amount"?decimal(field.value):field.value])));
+}
 
 function displayMessage(text,error=false) {
   message.textContent=text;
@@ -25,6 +63,8 @@ export function clearSavedStrategies() {
   $("object-strategy-alternatives").open=false;
   for(const id of ["object-strategy-extra-accounts","object-strategy-extra-loans","object-strategy-extra-deposits"])$(id).replaceChildren();
   $("object-strategy-account-note").textContent="";
+  transferRows.replaceChildren();transferAccounts=[];transferDetails.open=false;addTransfer.onclick=null;updateTransferChoices();
+  transferSummary.hidden=true;transferSummary.replaceChildren();
   accountDetails.hidden=true;
   accountDetails.open=false;
   accountRows.replaceChildren();
@@ -60,7 +100,15 @@ function render(data,savedLabel="") {
   $("object-strategy-period").textContent=prefix+(data.accounts?"Счёт для решения · "+data.accounts[0].label+": ":"Остаток по журналу: ")
     +formatMoney(data.opening)+" на "+data.as_of+". Решение на "+data.decision_on+". Горизонт до "+data.horizon+"."
     +(data.scope?" Кредиты: "+data.scope.loan_count+"; шаблоны вклада: "+data.scope.deposit_template_count+".":"")
-    +(data.accounts?" Счетов: "+data.accounts.length+". Переводы между ними не предполагаются.":"");
+    +(data.accounts?" Счетов: "+data.accounts.length+(data.transfers?.length?". Учтены только указанные переводы.":". Переводы между ними не предполагаются."):"");
+  transferSummary.hidden=!data.transfers?.length;
+  transferSummary.replaceChildren(...(data.transfers??[]).map(transfer=>{
+    const line=document.createElement("p");
+    const name=id=>data.accounts.find(account=>account.id===id)?.label??"Недоступный счёт";
+    line.textContent=transfer.date+" · "+name(transfer.from_account)+" → "+name(transfer.to_account)+" · "+
+      formatMoney({amount:transfer.amount,currency:data.opening.currency});
+    return line;
+  }));
   rows.replaceChildren(...data.variants.map(variant=>tableRow([
     variantName(variant),formatMoney(variant.cash),formatMoney(variant.debt),
     formatMoney(variant.locked_deposit),formatMoney(variant.net),
@@ -110,6 +158,7 @@ export function setupSavedStrategies(people,api) {
       if(!current()||request!==revision)return;
       const fields=form.elements;
       const selection=saved.selection;
+      transferRows.replaceChildren();
       fields.loan.value=selection.loan;
       if(fields.loan.onchange)fields.loan.onchange();
       fields.account.value=selection.account;
@@ -126,14 +175,18 @@ export function setupSavedStrategies(people,api) {
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
+      for(const transfer of selection.transfers??[])appendTransfer(transfer);
+      transferDetails.open=Boolean(selection.transfers?.length);
+      updateTransferChoices();
       fields.save_label.value="";
       render(saved.result,saved.label);
       const incomplete=groups.some(name=>{
         const selected=new Set([...form.querySelectorAll('input[name="'+name+'"]:checked')].map(field=>field.value));
         return (selection[name]??[]).some(id=>!selected.has(id));
       });
+      const missingTransfer=(selection.transfers??[]).some(transfer=>!transferAccounts.some(a=>a.id===transfer.from_account)||!transferAccounts.some(a=>a.id===transfer.to_account));
       if(fields.loan.value!==selection.loan||fields.account.value!==selection.account||
-          fields.deposit.value!==selection.deposit||incomplete){
+          fields.deposit.value!==selection.deposit||incomplete||missingTransfer){
         // The historical result is still valid, but copying an incomplete
         // selection would silently change the scope of a fresh calculation.
         fields.loan.value="";
@@ -187,6 +240,7 @@ export function setupSavedStrategies(people,api) {
         group("object-strategy-extra-accounts","extra_accounts","Другие денежные счета",account?cash.filter(item=>
           item.id!==account.id&&item.currency===account.currency&&item.person_id===account.person_id):[]);
         const ids=new Set([account?.id,...[...$("object-strategy-extra-accounts").querySelectorAll("input:checked")].map(input=>input.value)]);
+        updateTransferChoices(cash.filter(item=>ids.has(item.id)));
         group("object-strategy-extra-loans","extra_loans","Другие кредиты",loan?eligible.filter(item=>
           item.id!==loan.id&&item.currency===loan.currency&&(!item.account||ids.has(item.account))):[]);
         group("object-strategy-extra-deposits","extra_deposits","Другие условия вклада",loan?deposits.filter(item=>
@@ -220,6 +274,9 @@ export function setupSavedStrategies(people,api) {
       const today=Date.now();
       fields.horizon.min=new Date(today+86400000).toISOString().slice(0,10);
       fields.horizon.value=new Date(today+90*86400000).toISOString().slice(0,10);
+      fields.horizon.onchange=()=>updateTransferChoices();
+      addTransfer.onclick=()=>{appendTransfer();form.dispatchEvent(new Event("input",{bubbles:true}));};
+      updateTransferChoices();
       form.hidden=false;
       displayMessage("");
     }catch(error){
@@ -247,6 +304,8 @@ export function setupSavedStrategies(people,api) {
       else delete fields[name];
     }
     for(const name of ["allocation","reserve"])fields[name]=fields[name].trim().replace(/\s/g,"").replace(",",".");
+    const transfers=readTransfers();
+    if(transfers.length)fields.transfers=transfers;
     fields.save_label=fields.save_label.trim();
     if(fields.save_label){
       const key=JSON.stringify(fields);

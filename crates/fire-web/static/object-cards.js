@@ -16,9 +16,11 @@ export function metricGrid(container,entries) {
   }
   container.append(grid);
 }
-function fact(container,label,value,detail) {
+function fact(container,label,value,detail,missing=false) {
   const group=el("div");group.className="object-card-fact";
-  group.append(el("small",label),el("strong",value));
+  const display=el("strong",value);
+  if(missing)display.className="object-card-missing";
+  group.append(el("small",label),display);
   if(detail)group.append(el("small",detail));
   container.append(group);
 }
@@ -45,7 +47,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
     if(values.length){
       for(const row of values)fact(container,row.partial?"Известная стоимость бумаг · неполная оценка":"Стоимость бумаг по котировкам",
         formatMoney(row.value),"Оценка на "+row.valued_on+" · без вычета маржи");
-    }else if(portfolioRows)fact(container,"Стоимость бумаг","Нет оценки","Проверьте сделки и котировки");
+    }else if(portfolioRows)fact(container,"Стоимость бумаг","Нет оценки","Проверьте сделки и котировки",true);
     else fact(container,"Портфель","Подключён","Оценка в карточке портфеля");
   }else if(p.valuation?.value){
     fact(container,debts.has(object.kind)?"Сохранённый остаток долга":"Сохранённая оценка",
@@ -54,7 +56,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
     fact(container,debts.has(object.kind)?"Исходный основной долг":"Первоначальная сумма",
       formatMoney(p.initial.value),"На "+p.initial.date+" · не текущий остаток");
   }else if(assets.has(object.kind)){
-    fact(container,"Оценка","Не указана");
+    fact(container,"Оценка","Не указана",null,true);
   }
   if(manual.has(object.kind)){
     if(p.monthly_actuals.length){
@@ -63,7 +65,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
         fact(container,metric[0]+" · факт",formatMoney({amount:metric[1],currency:row.currency}),
           "По "+p.as_of+" · "+row.currency);
       }
-    }else if(object.kind!=="property")fact(container,"Движения за месяц","Нет записей");
+    }else if(object.kind!=="property")fact(container,"Движения за месяц","Нет записей",null,true);
   }
   if(p.next_event){
     const event=p.next_event, overdue=event.date<p.as_of, out=event.direction==="out";

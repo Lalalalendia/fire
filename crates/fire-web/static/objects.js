@@ -177,7 +177,9 @@ function appendObjects(objects) {
   for(const object of objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
     const type=el("span");type.className="object-card-type";
-    type.append(objectIcon(object.kind),el("span",types[object.kind]));
+    type.append(objectIcon(object.kind));
+    const typeName=types[object.kind];
+    if(object.label!==typeName)type.append(el("span",typeName));
     const header=el("div");header.className="object-card-header";
     const state=cardStatus(object);
     const indicator=el("span",state??"›");

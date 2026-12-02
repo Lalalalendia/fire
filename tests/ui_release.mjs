@@ -176,7 +176,7 @@ for(const width of [375,1440]){
             effective_on:today,contract_person_id:self,flow_person_id:self,
             shares:[{person_id:self,share_bps:5000},{person_id:family,share_bps:5000}]});
         await b.navigate(origin+"/cabinet",workspace);
-        const overview=await run((draft,archived,property)=>{
+        const overview=await run((draft,archived,property,credit)=>{
             const card=id=>document.querySelector('#object-list a[href="/cabinet/objects/'+id+'"]');
             const tabs=[...document.querySelectorAll('#cabinet-views a')];
             return {
@@ -189,9 +189,11 @@ for(const width of [375,1440]){
                 draftState:card(draft).querySelector('.object-card-state')?.textContent,
                 propertyState:Boolean(card(property).querySelector('.object-card-state')),
                 propertyValue:card(property).querySelector('.object-card-fact strong').textContent,
+                creditType:card(credit).querySelector('.object-card-type').textContent,
+                creditValue:card(credit).querySelector('.object-card-missing').textContent,
                 cardsFit:[...document.querySelectorAll('#object-list a')].every(item=>item.scrollWidth<=item.clientWidth+1),
             };
-        },cashObject,archived,property);
+        },cashObject,archived,property,card);
         assert.ok(overview.rows<=(width===375?2:1),`${width}px cabinet tabs take too many rows`);
         assert.ok(overview.tapHeight>=(width===375?44:40));
         assert.deepEqual(overview.active,["objects"]);
@@ -200,6 +202,8 @@ for(const width of [375,1440]){
         assert.equal(overview.draftState,"Не настроен");
         assert.equal(overview.propertyValue,"8\u00a0500\u00a0000,01 ₽");
         assert.equal(overview.propertyState,false);
+        assert.equal(overview.creditType,"");
+        assert.equal(overview.creditValue,"Не указана");
         assert.ok(overview.logoutInHeading&&overview.cardsFit);
         await audit("08-object-list");
         await detail(expense,"Повседневные расходы",visible("object-movements"));

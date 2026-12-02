@@ -373,6 +373,7 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 .object-card-preview { display: grid; gap: var(--space-3); min-width: 0; }
 .object-card-fact { display: grid; gap: 2px; min-width: 0; }
 .object-card-fact > strong { font-size: var(--font-metric); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.object-card-fact > .object-card-missing { font-size: var(--font-small); color: var(--muted); font-weight: 600; }
 .object-card-fact > small { font-size: var(--font-label); }
 
 /* Utility bills follow the same disclosure and action primitives as loans. */

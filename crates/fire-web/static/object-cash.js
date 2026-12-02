@@ -80,13 +80,18 @@ export async function showCash(object,people,api,report,reload) {
       report();
       feedback.textContent="";
       feedback.removeAttribute("data-error");
+      let saved=false;
       try{
         await api(path,{revision:object.revision,...request(form.elements)});
+        saved=true;
         await reload();
         report("Счёт подключён");
       }catch(error){
-        feedback.textContent=error.message;
-        feedback.setAttribute("data-error","");
+        if(saved)report("Счёт сохранён. Обновите страницу, чтобы увидеть его.",true);
+        else {
+          feedback.textContent=error.message;
+          feedback.setAttribute("data-error","");
+        }
       }
       finally{buttons.forEach(button=>button.disabled=false);}
     };

@@ -210,6 +210,7 @@
             <button id="save-object" type="submit" class="primary action-button">Сохранить</button>
             <button id="archive-object" type="button" class="secondary action-button">Архивировать</button>
           </div>
+          <p id="object-form-status" role="status" class="muted-copy"></p>
         </form>
         <section id="object-result" class="panel parameters stack" hidden></section>
         <section id="daily-savings" class="panel parameters stack" hidden>
@@ -294,8 +295,8 @@
               <p id="cash-opening-help" class="muted-copy span">Укажите остаток по выписке или сумму наличных. Если денег нет, введите 0. Это не доход и не банковская операция.</p>
               <button type="submit" class="primary span">Создать счёт</button>
             </form>
-            <p id="cash-account-status" role="status" aria-live="polite"></p>
           </div>
+          <p id="cash-account-status" role="status" aria-live="polite"></p>
           <div id="cash-account-linked" class="stack" hidden>
             <p id="cash-account-name" class="muted-copy"></p>
             <strong id="cash-account-balance" class="capital-value"></strong>
@@ -499,7 +500,7 @@
         </div>
         <div class="create-footer">
           <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
-          <button type="submit" class="primary" disabled>Создать объект</button>
+          <button type="submit" class="primary" disabled>Создать и открыть</button>
           <p id="create-status" role="status"></p>
         </div>
       </form>

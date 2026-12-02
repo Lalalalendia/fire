@@ -60,7 +60,7 @@ function dayTable(days) {
   }
   table.append(body);scroll.append(table);return scroll;
 }
-function renderCalendar(data,person) {
+export function renderCalendar(data,person="Все участники") {
   const {forecast,months,as_of,through}=data;
   const totals=$("object-calendar-totals"),rows=$("object-calendar-rows");
   const period=el("p",dayName(as_of)+" — "+dayName(through)+" · "+person);

@@ -1,7 +1,7 @@
 mod accounts;
 
 use accounts::AccountProjection;
-pub use accounts::{SavedAccountInput, SavedAccountScope};
+pub use accounts::{SavedAccountInput, SavedAccountScope, SavedTransfer};
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -69,7 +69,7 @@ pub fn compare_saved_alternatives(
 }
 
 /// The first account funds the decision. Existing loan flows stay on their
-/// designated account, and no transfers between accounts are invented.
+/// designated account. Only explicitly specified hypothetical transfers are added.
 pub fn compare_saved_accounts(
     input: &SavedStrategyInput,
     extra_loans: &[DatedLoanTerms],
@@ -147,7 +147,9 @@ pub fn compare_saved_accounts(
         )?);
     }
     Ok(SavedStrategyResult {
-        calculation_version: if multi_account {
+        calculation_version: if !scope.transfers.is_empty() {
+            "saved-strategy-v4"
+        } else if multi_account {
             "saved-strategy-v3"
         } else if grouped {
             "saved-strategy-v2"

@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, header};
 use axum::routing::get;
 use chrono::{Days, NaiveDate, Utc};
 use fire_core::{
-    DepositTerms, Money, SavedAccountScope, SavedStrategyInput, compare_saved_accounts,
+    DepositTerms, Money, SavedAccountScope, SavedStrategyInput, SavedTransfer, compare_saved_accounts,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -60,9 +60,19 @@ struct Selection {
     account: Uuid,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     extra_accounts: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    transfers: Vec<Transfer>,
     allocation: Decimal,
     reserve: Decimal,
     horizon: NaiveDate,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Transfer {
+    date: NaiveDate,
+    from_account: Uuid,
+    to_account: Uuid,
+    amount: Decimal,
 }
 
 async fn choices(
@@ -112,6 +122,9 @@ async fn compare(
     let mut request = input.selection;
     request.allocation = request.allocation.normalize();
     request.reserve = request.reserve.normalize();
+    for transfer in &mut request.transfers {
+        transfer.amount = transfer.amount.normalize();
+    }
     let loan_ids = selection_ids(request.loan, &request.extra_loans)?;
     let deposit_ids = selection_ids(request.deposit, &request.extra_deposits)?;
     let account_ids = selection_ids(request.account, &request.extra_accounts)?;
@@ -209,6 +222,17 @@ async fn compare(
     tx.commit().await?;
     let currency = cash[0].opening.currency;
     let money = |amount| Money::new(amount, currency);
+    let account_index = |id| {
+        account_ids.iter().position(|&selected| selected == id).ok_or_else(|| {
+            ApiError::Bad("Перевод возможен только между выбранными счетами.".into())
+        })
+    };
+    let transfers = request.transfers.iter().map(|transfer| Ok(SavedTransfer {
+        date: transfer.date,
+        from: account_index(transfer.from_account)?,
+        to: account_index(transfer.to_account)?,
+        amount: money(transfer.amount),
+    })).collect::<Result<Vec<_>, ApiError>>()?;
     let account_info = if multi_account {
         Some(json!(cash.iter().map(|account| json!({"id":account.id,"label":account.label,"opening":account.opening})).collect::<Vec<_>>()))
     } else {
@@ -221,6 +245,7 @@ async fn compare(
             .map(accounts::AccountData::into_input)
             .collect(),
         loan_accounts,
+        transfers,
     };
     let source = SavedStrategyInput {
         as_of: today,
@@ -235,6 +260,9 @@ async fn compare(
     let calculated = compare_saved_accounts(&source, &loan_terms, &deposit_terms, &scope)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut result = json!(calculated);
+    if !request.transfers.is_empty() {
+        result["transfers"] = json!(request.transfers);
+    }
     if grouped {
         let variants = result["variants"]
             .as_array_mut()

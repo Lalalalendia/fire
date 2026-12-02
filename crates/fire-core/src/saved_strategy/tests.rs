@@ -239,6 +239,7 @@ fn separate_accounts_do_not_hide_shortfall_or_fund_a_decision_implicitly() {
             }],
         }],
         loan_accounts: vec![1],
+        transfers: vec![],
     };
     let result = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
     assert_eq!(result.calculation_version, "saved-strategy-v3");
@@ -302,6 +303,52 @@ fn separate_accounts_do_not_hide_shortfall_or_fund_a_decision_implicitly() {
     );
     assert_eq!(deposit.net, baseline.net);
 
+    // Transfer 200.01 before the obligation: original account balance
+    // 100.00 - 50.00 - 150.00 - 100.00 = -200.00. The transfer cures
+    // the deficit with one cent left, without changing total cash or debt.
+    let transfer_scope = SavedAccountScope {
+        transfers: vec![SavedTransfer {
+            date: date("2024-03-09"),
+            from: 0,
+            to: 1,
+            amount: money(20_001),
+        }],
+        ..scope
+    };
+    let transferred = compare_saved_accounts(&input, &[], &[], &transfer_scope).unwrap();
+    assert_eq!(transferred.calculation_version, "saved-strategy-v4");
+    for (before, after) in result.variants.iter().zip(&transferred.variants) {
+        assert_eq!(before.forecast, after.forecast);
+        assert_eq!(before.net, after.net);
+        assert_eq!(before.cash, after.cash);
+    }
+    let projected = &transferred.variants[0];
+    assert_eq!(projected.account_forecasts[0].closing[&Currency::Rub], money(79_999));
+    assert_eq!(projected.account_forecasts[1].closing[&Currency::Rub], money(1));
+    assert!(projected.account_forecasts[1].first_shortfall.is_empty());
+
+    // A transfer arriving on the expense day is not guaranteed to precede
+    // the expense, so the receiving account still has a conservative gap.
+    let mut transfer_scope = transfer_scope;
+    transfer_scope.transfers[0].date = date("2024-03-10");
+    let same_day = compare_saved_accounts(&input, &[], &[], &transfer_scope).unwrap();
+    assert_eq!(same_day.variants[0].account_forecasts[1].first_shortfall[&Currency::Rub], date("2024-03-10"));
+    // A transfer that exceeds available money is not silently funded by
+    // the aggregate. All later values in that variant remain conditional.
+    transfer_scope.transfers[0].amount = money(100_001);
+    let unfunded = compare_saved_accounts(&input, &[], &[], &transfer_scope).unwrap();
+    assert_eq!(unfunded.variants[0].account_forecasts[0].first_shortfall[&Currency::Rub], date("2024-03-10"));
+    assert_eq!(unfunded.variants[0].forecast, baseline.forecast);
+
+    transfer_scope.transfers[0].from = 1;
+    assert!(compare_saved_accounts(&input, &[], &[], &transfer_scope).is_err());
+    transfer_scope.transfers[0].from = 0;
+    transfer_scope.transfers[0].amount = money(0);
+    assert!(compare_saved_accounts(&input, &[], &[], &transfer_scope).is_err());
+    transfer_scope.transfers[0].amount = money(1);
+    transfer_scope.transfers[0].date = input.as_of;
+    assert!(compare_saved_accounts(&input, &[], &[], &transfer_scope).is_err());
+    let scope = SavedAccountScope { transfers: vec![], ..transfer_scope };
     let too_large = SavedStrategyInput {
         allocation: money(100_001),
         ..input

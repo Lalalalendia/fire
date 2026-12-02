@@ -96,7 +96,7 @@ button { border: 1px solid transparent; border-radius: var(--radius-control); }
 #status[data-error] { color: var(--error); }
 .strategy-cards { margin: 12px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .strategy { min-width: 0; padding: 13px 10px; min-height: 100px; display: grid; align-content: space-between; gap: 5px; background: var(--surface); border-color: var(--line); text-align: left; color: var(--ink); }
-.strategy[aria-pressed="true"] { border-color: var(--accent); background: var(--selected-bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.strategy[aria-pressed="true"], .calendar-presets button[aria-pressed="true"] { border-color: var(--accent); background: var(--selected-bg); box-shadow: inset 0 0 0 1px var(--accent); }
 .strategy strong { font-size: var(--font-label); }
 .strategy span { display: block; font-size: var(--font-label); overflow-wrap: anywhere; }
 .strategy small { display: block; color: var(--muted); font-size: var(--font-caption); }
@@ -275,6 +275,15 @@ textarea {
 .compact-filters button { min-height: var(--control-height); }
 /* Calendar summaries reuse the existing panel, grid and table primitives. */
 .calendar-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.calendar-filters > summary, .calendar-next-payment summary { padding: var(--space-2) 0; }
+.calendar-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); overflow-wrap: anywhere; }
+.calendar-forecast h4 { font-size: var(--font-subheading); margin: 0; }
+.calendar-forecast > .calendar-risk, .calendar-next-payment { padding: var(--space-2) var(--space-3); border-radius: var(--radius-tile); }
+.calendar-forecast > .calendar-risk { background: var(--notice-bg); }
+.calendar-next-payment { background: var(--event-bg); }
+.calendar-payment-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); overflow-wrap: anywhere; }
+.calendar-payment-line strong { font-variant-numeric: tabular-nums; }
+.calendar-payment-line + .calendar-payment-line { margin-top: var(--space-1); }
 .calendar-month > summary { overflow-wrap: anywhere; }
 .calendar-month > summary > span { display: block; margin-top: var(--space-1); }
 .calendar-month > section { margin-top: var(--space-4); }

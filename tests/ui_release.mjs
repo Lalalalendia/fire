@@ -429,11 +429,45 @@ for(const width of [375,1440]){
         await b.wait("document.querySelector('#object-capital-totals').textContent.includes('Нет курса для USD')","Missing USD rate visible");
         assert.equal(await b.evaluate("document.querySelectorAll('#object-capital-totals .capital-card').length"),2);
         await audit("25-summary-missing-rate");
+        const days=n=>new Date(Date.parse(today+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
+        const displayDate=iso=>iso.split("-").reverse().join(".");
+        for(const [offset,label,amount] of [[1,"Поступление USD","1.00"],
+            [2,"Платёж USD","-2.02"],[2,"Комиссия USD","-0.01"],[2,"Расход USD","-0.03"]]){
+            await api("/plans",{account_id:foreignCash,due_on:days(offset),label,amount});
+        }
+        await click('#cabinet-views [data-view="calendar"]');
+        await b.wait(visible("cabinet-view-calendar"),"Open forecast");
+        await click('.calendar-filters > summary');
+        // Keep the custom end date distinct from the month-end presets.
+        const calendarThrough=days(4).endsWith("-01")?days(4):days(3);
+        await submit("#object-calendar-form",{as_of:today,through:calendarThrough,person_id:""});
+        const period=displayDate(today)+" — "+displayDate(calendarThrough);
+        await b.wait("document.querySelector('.calendar-heading p').textContent.includes("+JSON.stringify(period)+")","Applied forecast dates");
+        assert.equal(await b.evaluate("document.querySelectorAll('.calendar-presets [aria-pressed=true]').length"),0);
+        const usdSelector='.calendar-forecast[data-currency="USD"]';
+        const usd=await run(selector=>{
+            const card=document.querySelector(selector);
+            return {risk:card.querySelector(".calendar-risk").textContent,day:card.querySelector(".calendar-next-payment > p").textContent,
+                payments:[...card.querySelectorAll(".calendar-payment-line")].map(row=>row.textContent).sort(),
+                additional:card.querySelector(".calendar-next-payment details").open, closing:card.querySelectorAll(".capital-metrics strong")[1].textContent};
+        },usdSelector);
+        assert.deepEqual(usd,{risk:"Дефицит возможен с "+displayDate(days(2)),day:"Ближайшие платежи · "+displayDate(days(2)),
+            payments:["Комиссия USD−0,01 $","Платёж USD−2,02 $","Расход USD−0,03 $"],additional:false,closing:"-0,05 $"});
+        await click(usdSelector+' .calendar-next-payment details > summary');
+        assert.equal(await run(selector=>document.querySelector(selector+" .calendar-next-payment details").open,usdSelector),true);
+        await click('.calendar-filters > summary');
+        await audit("25-calendar-next-payment-and-risk");
+        await b.capture(join(folder,width+"-25-calendar-usd.png"),usdSelector);
+        await click('.calendar-presets [data-calendar-months="12"]');
+        await b.wait("document.querySelector('.calendar-presets [data-calendar-months=\"12\"]').getAttribute('aria-pressed')==='true'","Applied calendar preset");
+        await click('.calendar-filters > summary');
+        await submit("#object-calendar-form",{person_id:family,as_of:today,through:calendarThrough});
+        await b.wait("document.querySelector('.calendar-heading p').textContent.includes('Член семьи')","Applied calendar participant");
+        assert.equal(await run(selector=>!!document.querySelector(selector),usdSelector),false);
         // One independent budget, two debts and two new placement templates.
         const groupCash=(await api("/accounts",{kind:"cash",label:"Счёт для сравнения",currency:"RUB"})).id;
         await api("/operations",{id:randomUUID(),happened_on:today,label:"Бюджет сравнения",entries:[
             {account_id:groupCash,amount:"1000.00"},{account_id:equity,amount:"-1000.00"}]});
-        const days=n=>new Date(Date.parse(today+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
         const firstPayment=days(30);
         async function groupLoan(label,amount,bound=groupCash){
             const id=await create("loan",label,{type:"dated_loan",balance_on:today,loan_origin:"original",

@@ -434,18 +434,29 @@
           </form>
           <div class="scroll"><table><thead><tr><th>Дата и название</th><th>Сумма</th><th>Статус</th><th>Счёт и человек</th><th></th></tr></thead><tbody id="object-movement-rows"></tbody></table></div>
         </section>
-        <details id="ownership-panel" class="panel table-panel" hidden>
-          <summary>Принадлежность и доли</summary>
-          <form method="post" id="ownership-form" class="parameters stack">
-            <label>Дата изменения<input name="effective_on" type="date" required></label>
-            <label>На кого оформлен<select name="contract_person_id" required></select></label>
-            <label>Кто платит / получает<select name="flow_person_id" required></select></label>
-            <div id="share-fields" class="stack"></div>
-            <p id="ownership-note">Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.</p>
-            <button type="submit" class="primary">Сохранить принадлежность</button>
-          </form>
-          <div id="ownership-history" class="parameters stack"></div>
-        </details>
+        <section id="ownership-panel" class="panel parameters stack" hidden>
+          <h2>Принадлежность и доли</h2>
+          <div id="ownership-current" class="stack"></div>
+          <p class="muted-copy">Фактические платежи и поступления относятся к владельцу денежного счёта в журнале.</p>
+          <details id="ownership-editor" class="explanation">
+            <summary>Изменить распределение</summary>
+            <form method="post" id="ownership-form" class="stack" aria-describedby="ownership-status">
+              <div class="grid">
+                <label class="span">Действует с<input name="effective_on" type="date" required></label>
+                <label>На кого оформлен<select name="contract_person_id" required></select></label>
+                <label>Участник по денежному потоку<select name="flow_person_id" required></select></label>
+              </div>
+              <div id="share-fields" class="grid"></div>
+              <p class="muted-copy">Сумма долей должна быть ровно 100%.</p>
+              <button type="submit" class="primary">Сохранить распределение</button>
+            </form>
+          </details>
+          <p id="ownership-status" role="status"></p>
+          <details id="ownership-history-panel" class="explanation" hidden>
+            <summary>История распределения</summary>
+            <div id="ownership-history" class="stack"></div>
+          </details>
+        </section>
       </section>
     </section>
     <svg class="object-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" width="0" height="0">

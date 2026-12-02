@@ -12,7 +12,10 @@
 <body class="cabinet-layout">
   <!-- fire-navigation -->
   <main class="page cabinet-page">
-    <div class="title"><h1 id="page-title">Мои финансы</h1></div>
+    <div class="title objects-heading">
+      <h1 id="page-title">Мои финансы</h1>
+      <button id="object-logout" type="button" class="secondary" hidden>Выйти</button>
+    </div>
     <p id="objects-status" role="status" aria-live="polite"></p>
     <form method="post" id="object-access" class="panel parameters compact auth-card" hidden>
       <h2>Личный кабинет</h2>
@@ -34,7 +37,6 @@
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
         <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
-        <button id="object-logout" type="button" class="secondary">Выйти</button>
       </div>
       <div id="object-recovery-result" class="panel parameters stack" hidden>
         <strong>Сохраните одноразовый код восстановления</strong>

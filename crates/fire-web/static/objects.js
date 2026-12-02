@@ -1,5 +1,5 @@
 import {renderFields, readSettings, renderResult} from "/object-settings.js";
-import {renderCardPreview} from "/object-cards.js";
+import {cardStatus, renderCardPreview} from "/object-cards.js";
 import {showMovements} from "/object-movements.js";
 import {showBills, clearBills} from "/object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
@@ -88,6 +88,7 @@ function hidePrivate() {
   loadSequence++;
   people=[];current=null;nextCursor=null;pendingId=null;portfolioReport=null;linkedCards.clear();
   workspace.hidden=true;
+  $("object-logout").hidden=true;
   $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
   $("people-list").replaceChildren();
@@ -177,14 +178,17 @@ function appendObjects(objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
     const type=el("span");type.className="object-card-type";
     type.append(objectIcon(object.kind),el("span",types[object.kind]));
+    const header=el("div");header.className="object-card-header";
+    const state=cardStatus(object);
+    const indicator=el("span",state??"›");
+    if(state)indicator.className="object-card-state";
+    else {indicator.className="object-card-arrow";indicator.setAttribute("aria-hidden","true");}
+    header.append(type,indicator);
     const title=el("strong",object.label);
-    const footer=el("div");footer.className="object-card-footer";
-    const state=el("small",object.archived?"В архиве":["income","expense","property","other"].includes(object.kind)?"Журнал движений":object.configured?"Настроен":"Не настроен");
-    const arrow=el("span","›");arrow.setAttribute("aria-hidden","true");footer.append(state,arrow);
     const preview=el("div");
     renderCardPreview(preview,object,portfolioRows(object));
     if(object.preview?.portfolio_linked)linkedCards.set(object.id,[object,preview]);
-    link.append(type,title,preview,footer);
+    link.append(header,title,preview);
     $("object-list").append(link);
   }
   $("empty-objects").hidden=$("object-list").children.length>0;
@@ -303,6 +307,7 @@ async function refresh() {
     }
     if(seq!==loadSequence)return;
     access.hidden=true;workspace.hidden=false;
+    $("object-logout").hidden=false;
   } catch(error) {
     if(!error.unauthorized)throw error;
     hidePrivate();access.hidden=false;

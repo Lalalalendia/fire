@@ -26,6 +26,12 @@ const debts=new Set(["loan","mortgage","credit_card","installment","margin"]);
 const manual=new Set(["income","expense","property","other"]);
 const assets=new Set(["loan","mortgage","credit_card","installment","margin","deposit","savings","portfolio","property"]);
 
+export function cardStatus(object) {
+  if(object.archived)return "В архиве";
+  if(!object.configured&&!manual.has(object.kind))return "Не настроен";
+  return null;
+}
+
 export function renderCardPreview(container,object,portfolioRows=null) {
   container.replaceChildren();
   container.className="object-card-preview";

@@ -86,9 +86,15 @@ export async function showSavings(object,people,api,report,reload) {
     $("savings-payout-option").hidden=!show;
     payout.disabled=!show;payout.required=show;
   }
+  function describePayment(){
+    $("savings-payment-help").textContent=form.elements.payment.value==="monthly_capitalization"
+      ?"Проценты прибавляются к остатку, и на них тоже начисляются проценты."
+      :"Проценты выплачиваются отдельно, остаток накопительного счёта сам не увеличивается.";
+    showPayout();
+  }
   includeInterest.onchange=showPayout;
-  form.elements.payment.onchange=showPayout;
-  showPayout();
+  form.elements.payment.onchange=describePayment;
+  describePayment();
   form.elements.day_count.value=terms.day_count??"actual_365_fixed";
   form.elements.minimum_balance.value=terms.minimum_balance??"";
   form.elements.maximum_eligible.value=terms.maximum_eligible??"";

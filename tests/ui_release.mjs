@@ -121,6 +121,25 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("location.pathname"),"/cabinet/objects/"+loan);
         assert.equal((await api("/objects")).objects.length,1);
         assert.equal((await api("/objects/"+loan)).settings,null);
+        const beforeHelp=await api("/export");
+        const descriptions=await run(()=>{
+            const fields=document.querySelector("#object-form").elements;
+            const help=input=>document.getElementById(input.getAttribute("aria-describedby")).textContent;
+            const original=help(fields.principal);
+            fields.loan_origin.value="statement";
+            fields.loan_origin.dispatchEvent(new Event("change",{bubbles:true}));
+            return [original,help(fields.principal),help(fields.months),fields.principal.value,fields.months.value];
+        });
+        assert.match(descriptions[0],/выданная банком/);
+        assert.match(descriptions[1],/без ранее начисленных процентов/);
+        assert.match(descriptions[2],/Оставшийся срок/);
+        assert.deepEqual(descriptions.slice(3),["",""]);
+        await audit("04a-mortgage-from-statement");
+        await run(()=>{
+            const origin=document.querySelector('#object-form [name=loan_origin]');
+            origin.value="original";origin.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        assert.deepEqual(await api("/export"),beforeHelp);
         await audit("04-mortgage-draft");
         await run((on)=>{
             document.querySelector("#loan-prepayments button").click();
@@ -379,6 +398,21 @@ for(const width of [375,1440]){
         ]){
             await detail(id,label,ready);
             await audit(name);
+            if(id===deposit){
+                await click('#object-result a[href="#object-form"]');
+                const beforeTerms=await api("/export");
+                const explanations=await run(()=>{
+                    const input=document.querySelector('#object-form [name=payment]');
+                    const help=document.getElementById(input.getAttribute("aria-describedby"));
+                    const payout=help.textContent;
+                    input.value="monthly_capitalization";input.dispatchEvent(new Event("change",{bubbles:true}));
+                    return [payout,help.textContent];
+                });
+                assert.match(explanations[0],/не увеличивается/);
+                assert.match(explanations[1],/на них тоже/);
+                assert.deepEqual(await api("/export"),beforeTerms);
+                await audit("10a-deposit-payment-help");
+            }
             if(id===portfolio){
                 assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth >= document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Positions table present");
                 if(width===375)assert.ok(await b.evaluate("document.querySelector('#object-portfolio-value .scroll').scrollWidth > document.querySelector('#object-portfolio-value .scroll').clientWidth"),"Wide positions table scrolls internally");
@@ -766,6 +800,20 @@ for(const width of [375,1440]){
         const beforeDaily=await api("/summary?date="+today);
         await b.navigate(origin+"/cabinet/objects/"+daily,workspace);
         await b.wait(visible("daily-savings")+" && document.querySelector('#savings-form select[name=account_id]').options.length>1","Savings choices");
+        const beforeSavingsHelp=await api("/export");
+        assert.ok(await b.evaluate("document.querySelector('#savings-start-help').textContent.includes('остаток из журнала')"));
+        const savingsHelp=await run(()=>{
+            const input=document.querySelector('#savings-form [name=payment]');
+            const help=document.querySelector('#savings-payment-help'),initial=help.textContent;
+            input.value="monthly_payout";input.dispatchEvent(new Event("change",{bubbles:true}));
+            const payout=help.textContent;
+            input.value="monthly_capitalization";input.dispatchEvent(new Event("change",{bubbles:true}));
+            return [initial,payout,help.textContent];
+        });
+        assert.match(savingsHelp[0],/на них тоже/);
+        assert.match(savingsHelp[1],/отдельно/);
+        assert.equal(savingsHelp[0],savingsHelp[2]);
+        assert.deepEqual(await api("/export"),beforeSavingsHelp);
         await audit("31-savings-draft");
         await click("#savings-advanced > summary");
         await click("#savings-add-rate");

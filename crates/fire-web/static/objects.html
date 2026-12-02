@@ -243,9 +243,9 @@
                 <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
                 <label id="savings-new-person">Владелец<select name="person_id"></select></label>
               </fieldset>
-              <label>Начало учёта<input name="balance_on" type="date" required></label>
+              <label><span id="savings-start-label">С какой даты вести учёт?</span><input name="balance_on" type="date" required aria-labelledby="savings-start-label" aria-describedby="savings-start-help"><small class="muted-copy" id="savings-start-help">Берём остаток из журнала на конец этой даты.</small></label>
               <label>Годовая ставка, %<input name="annual_percent" inputmode="decimal" required></label>
-              <label>Начисление<select name="payment"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select></label>
+              <label><span id="savings-payment-label">Как банк выплачивает проценты?</span><select name="payment" aria-labelledby="savings-payment-label" aria-describedby="savings-payment-help"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select><small class="muted-copy" id="savings-payment-help" aria-live="polite"></small></label>
               <label>Дней в году<select name="day_count"><option value="actual_365_fixed">365</option><option value="actual_by_calendar_year">365/366</option></select></label>
               <fieldset id="savings-calendar-options" class="grid span" hidden disabled>
                 <label class="span inline-field"><input name="include_interest_in_calendar" type="checkbox"> Учитывать расчётные проценты в календаре</label>
@@ -261,7 +261,7 @@
                   <button type="button" class="secondary span" id="savings-add-rate">+ Изменение ставки</button>
                 </div>
               </details>
-              <p class="span muted-copy">Остаток берётся из журнала на конец выбранной даты. Проценты начисляются со следующего дня на предыдущий дневной остаток и рассчитываются в конце месяца.</p>
+              <p class="span muted-copy">Проценты начисляются со следующего дня на предыдущий дневной остаток и рассчитываются в конце месяца. Прогноз не зачисляет деньги на счёт.</p>
               <button type="submit" class="primary span">Сохранить условия</button>
             </form>
           </details>
@@ -520,8 +520,8 @@
           <fieldset id="object-kinds" class="object-kind-grid" aria-label="Тип объекта"></fieldset>
         </div>
         <div class="create-footer">
-          <p id="create-kind-help" class="muted-copy" aria-live="polite">Выберите, что хотите учитывать.</p>
           <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
+          <p id="create-kind-help" class="muted-copy" aria-live="polite">Выберите, что хотите учитывать.</p>
           <button type="submit" class="primary" disabled>Создать и открыть</button>
           <p id="create-status" role="status"></p>
         </div>

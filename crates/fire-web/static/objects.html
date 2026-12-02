@@ -45,19 +45,31 @@
       </div>
       <section id="object-overview">
         <section id="cabinet-view-objects" class="cabinet-view stack">
-          <div class="panel-heading view-heading">
+          <div id="object-list-heading" class="panel-heading view-heading">
             <h2>Мои объекты</h2>
-            <button class="primary action-button" id="new-object" type="button">+ Добавить</button>
+            <button class="primary action-button" id="new-object" type="button">+ Добавить объект</button>
           </div>
-          <div id="empty-objects" class="panel empty-state">
-            <strong>Добавьте первый объект</strong>
-            <p>Кредит, вклад, квартира, инвестиции или другой финансовый инструмент.</p>
-          </div>
+          <section id="empty-objects" class="panel parameters stack" aria-labelledby="starter-title">
+            <h3 id="starter-title">Начните с одного объекта</h3>
+            <p class="muted-copy">Объект — это то, что вы хотите учитывать: счёт, кредит, вклад, квартира или регулярный доход. Не обязательно добавлять всё сразу.</p>
+            <ol class="starter-steps">
+              <li><strong>Деньги и счета</strong><p>Создайте счёт и укажите начальный остаток или подключите уже существующий счёт.</p></li>
+              <li><strong>Кредиты и накопления</strong><p>Добавьте действующие договоры, укажите условия и подключите графики платежей.</p></li>
+              <li><strong>Посмотрите результат</strong><p>Откройте сводку и календарь, чтобы увидеть капитал и предстоящие платежи.</p></li>
+            </ol>
+            <div id="empty-object-action"></div>
+            <p class="muted-copy">FIRE ведёт учёт и прогнозы. Добавление объекта не переводит деньги и не открывает счёт в банке.</p>
+          </section>
+          <details id="cabinet-help" class="explanation" hidden>
+            <summary>Как пользоваться кабинетом</summary>
+            <p>Откройте карточку, чтобы внести условия или операции. <a href="#summary">Сводка</a> показывает известные активы и долги; <a href="#calendar">календарь</a> — будущие платежи, а <a href="#scenarios">сценарии</a> помогают сравнить решения без изменения фактических данных.</p>
+          </details>
           <div id="object-list" class="object-grid"></div>
           <button type="button" class="secondary action-button" id="more-objects" hidden>Показать ещё</button>
         </section>
         <section id="cabinet-view-summary" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовая сводка</h2></div>
+          <p class="muted-copy">Сколько у вас активов и обязательств на выбранную дату. Неуказанные суммы и курсы не заменяются нулём.</p>
           <form method="post" id="object-summary-form" class="compact-filters">
             <label id="summary-person-label">Человек<select name="person_id"></select></label>
             <label>Дата оценки<input name="date" type="date" required></label>
@@ -77,6 +89,7 @@
         </section>
         <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
+          <p class="muted-copy">Когда ожидаются поступления и платежи и может ли не хватить денег. Прогноз не списывает деньги со счетов.</p>
           <div class="panel parameters stack">
             <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза">
               <button type="button" class="secondary" data-calendar-months="1" aria-pressed="false">До конца месяца</button>
@@ -151,13 +164,14 @@
         </section>
         <section id="cabinet-view-scenarios" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Сравнение по сохранённым объектам</h2></div>
+          <p class="muted-copy">Что выгоднее: оставить деньги на счёте, погасить кредит раньше или открыть вклад? Сравнение не меняет реальные остатки и операции.</p>
           <form method="post" id="object-strategy-form" class="panel parameters grid" hidden>
             <label>Кредит или ипотека<select name="loan" required></select></label>
             <label>Условия нового вклада<select name="deposit" required></select></label>
             <label>Счёт для решения<select name="account" required></select></label>
-            <label>Горизонт<input type="date" name="horizon" required></label>
-            <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required></label>
-            <label>Резерв<input name="reserve" inputmode="decimal" value="0" required></label>
+            <label>Сравнить до<input type="date" name="horizon" required></label>
+            <label>Сумма для сравнения<input name="allocation" inputmode="decimal" required aria-describedby="strategy-budget-help"><span id="strategy-budget-help">Часть имеющихся денег, которой можно распорядиться.</span></label>
+            <label>Желаемый запас денег<input name="reserve" inputmode="decimal" value="0" required aria-describedby="strategy-reserve-help"><span id="strategy-reserve-help">Остаток, ниже которого нежелательно опускаться.</span></label>
             <details class="span" id="object-strategy-alternatives">
               <summary>Добавить счета, кредиты и вклады</summary>
               <p class="muted-copy">Счета одного человека и валюты. Все выбранные кредиты входят в исходный график, новое решение финансирует только выбранный счёт. Брокерские счета в совместном сравнении не поддерживаются.</p>
@@ -239,9 +253,9 @@
                 <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
                 <label id="savings-new-person">Владелец<select name="person_id"></select></label>
               </fieldset>
-              <label>Начало учёта<input name="balance_on" type="date" required></label>
+              <label><span id="savings-start-label">С какой даты вести учёт?</span><input name="balance_on" type="date" required aria-labelledby="savings-start-label" aria-describedby="savings-start-help"><small class="muted-copy" id="savings-start-help">Берём остаток из журнала на конец этой даты.</small></label>
               <label>Годовая ставка, %<input name="annual_percent" inputmode="decimal" required></label>
-              <label>Начисление<select name="payment"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select></label>
+              <label><span id="savings-payment-label">Как банк выплачивает проценты?</span><select name="payment" aria-labelledby="savings-payment-label" aria-describedby="savings-payment-help"><option value="monthly_capitalization">Ежемесячная капитализация</option><option value="monthly_payout">Ежемесячная выплата отдельно</option></select><small class="muted-copy" id="savings-payment-help" aria-live="polite"></small></label>
               <label>Дней в году<select name="day_count"><option value="actual_365_fixed">365</option><option value="actual_by_calendar_year">365/366</option></select></label>
               <fieldset id="savings-calendar-options" class="grid span" hidden disabled>
                 <label class="span inline-field"><input name="include_interest_in_calendar" type="checkbox"> Учитывать расчётные проценты в календаре</label>
@@ -257,7 +271,7 @@
                   <button type="button" class="secondary span" id="savings-add-rate">+ Изменение ставки</button>
                 </div>
               </details>
-              <p class="span muted-copy">Остаток берётся из журнала на конец выбранной даты. Проценты начисляются со следующего дня на предыдущий дневной остаток и рассчитываются в конце месяца.</p>
+              <p class="span muted-copy">Проценты начисляются со следующего дня на предыдущий дневной остаток и рассчитываются в конце месяца. Прогноз не зачисляет деньги на счёт.</p>
               <button type="submit" class="primary span">Сохранить условия</button>
             </form>
           </details>
@@ -314,7 +328,14 @@
               <a data-cash-movement="in">Пополнить</a><a data-cash-movement="out">Снять</a>
             </div>
             <h3>Последние операции</h3>
-            <p id="cash-account-history-empty">Операций пока нет.</p>
+            <div id="cash-account-history-empty" class="stack">
+              <p>Операций пока нет. Если начальный остаток равен нулю, дополнительных действий не требуется.</p>
+              <details class="explanation">
+                <summary>Как внести начальный остаток для старого счёта</summary>
+                <p>Только если этот счёт был создан раньше, а деньги ещё не учтены: в журнале добавьте счёт типа «Начальные остатки» в той же валюте. Затем запишите операцию: списать с начальных остатков, зачислить на этот денежный счёт. Укажите дату и сумму. Это не доход.</p>
+                <p><a href="/cabinet/ledger#account-form">Открыть журнал операций</a></p>
+              </details>
+            </div>
             <div id="cash-account-table" class="scroll"><table>
               <thead><tr><th>Дата</th><th>Операция</th><th>Сумма</th></tr></thead>
               <tbody id="cash-account-history"></tbody>
@@ -510,6 +531,7 @@
         </div>
         <div class="create-footer">
           <label id="create-name" hidden>Название<input name="label" maxlength="120" required></label>
+          <p id="create-kind-help" class="muted-copy" aria-live="polite">Выберите, что хотите учитывать.</p>
           <button type="submit" class="primary" disabled>Создать и открыть</button>
           <p id="create-status" role="status"></p>
         </div>

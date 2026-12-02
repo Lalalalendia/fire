@@ -33,7 +33,7 @@ for(const width of [375,1440]){
             check(host.querySelectorAll("[data-leading]").length===2,"Both ties identified");
             check(host.querySelector("[data-risk=shortfall]").textContent.includes("2026-12-10"),"First shortage visible");
             check(host.querySelector("[data-risk=reserve]").textContent.includes("2026-12-08"),"Reserve date visible");
-            check(host.textContent.includes("1\\u00a0000\\u00a0000\\u00a0000,02 ₽"),"Exact amount displayed");
+            check(host.textContent.includes("1\\u00a0000\\u00a0000\\u00a0000\\u00a0000,02 ₽"),"Exact amount displayed");
             check(JSON.stringify(cases)===before,"Read-only presentation");
             const separate={...data([variant("А","900.00")]),accounts:[{label:"Основной"},{label:"Счёт платежей"}]};
             separate.variants[0].account_forecasts=[forecast(),forecast("2026-12-07","2026-12-07")];

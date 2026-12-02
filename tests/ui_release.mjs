@@ -167,12 +167,44 @@ for(const width of [375,1440]){
             annual_percent:"20",minimum_payment:"1000",due_on:date(1)});
         const installment=await create("installment","Рассрочка",{type:"manual_debt",currency:"RUB",limit:"50000",minimum_payment:"5000",due_on:date(1)});
         const cashObject=await create("cash","Наличные");
+        const archivedLabel="Архивный объект с длинным названием для проверки переноса строки на экране телефона";
+        const archived=await create("other",archivedLabel);
+        await api("/objects/"+archived,{revision:1,label:archivedLabel,archived:true,settings:null});
         const family=(await api("/people",{label:"Член семьи"})).id;
         const self=(await api("/people")).find(person=>person.is_self).id;
         await api("/objects/"+property+"/ownership",{revision:(await api("/objects/"+property)).revision,
             effective_on:today,contract_person_id:self,flow_person_id:self,
             shares:[{person_id:self,share_bps:5000},{person_id:family,share_bps:5000}]});
         await b.navigate(origin+"/cabinet",workspace);
+        const overview=await run((draft,archived,property,credit)=>{
+            const card=id=>document.querySelector('#object-list a[href="/cabinet/objects/'+id+'"]');
+            const tabs=[...document.querySelectorAll('#cabinet-views a')];
+            return {
+                rows:new Set(tabs.map(tab=>tab.offsetTop)).size,
+                active:tabs.filter(tab=>tab.hasAttribute('aria-current')).map(tab=>tab.dataset.view),
+                tapHeight:Math.min(...tabs.map(tab=>tab.getBoundingClientRect().height)),
+                logoutInHeading:document.querySelector('.objects-heading > #object-logout')?.hidden===false,
+                archivedLabel:card(archived).querySelector('strong').textContent,
+                archivedState:card(archived).querySelector('.object-card-state')?.textContent,
+                draftState:card(draft).querySelector('.object-card-state')?.textContent,
+                propertyState:Boolean(card(property).querySelector('.object-card-state')),
+                propertyValue:card(property).querySelector('.object-card-fact strong').textContent,
+                creditType:card(credit).querySelector('.object-card-type').textContent,
+                creditValue:card(credit).querySelector('.object-card-missing').textContent,
+                cardsFit:[...document.querySelectorAll('#object-list a')].every(item=>item.scrollWidth<=item.clientWidth+1),
+            };
+        },cashObject,archived,property,card);
+        assert.ok(overview.rows<=(width===375?2:1),`${width}px cabinet tabs take too many rows`);
+        assert.ok(overview.tapHeight>=(width===375?44:40));
+        assert.deepEqual(overview.active,["objects"]);
+        assert.equal(overview.archivedLabel,archivedLabel);
+        assert.equal(overview.archivedState,"В архиве");
+        assert.equal(overview.draftState,"Не настроен");
+        assert.equal(overview.propertyValue,"8\u00a0500\u00a0000,01 ₽");
+        assert.equal(overview.propertyState,false);
+        assert.equal(overview.creditType,"");
+        assert.equal(overview.creditValue,"Не указана");
+        assert.ok(overview.logoutInHeading&&overview.cardsFit);
         await audit("08-object-list");
         await detail(expense,"Повседневные расходы",visible("object-movements"));
         await submit("#object-movement-form",{date:today,direction:"out",kind:"actual",account_id:cash,
@@ -375,7 +407,7 @@ for(const width of [375,1440]){
         await b.navigate(origin+"/tools");await audit("22-calculators");
         await b.navigate(origin+"/cabinet",workspace);
         await click("#object-logout");
-        await b.wait(visible("object-access")+" && document.querySelector('#object-list').children.length===0","Logout");
+        await b.wait(visible("object-access")+" && document.querySelector('#object-logout').hidden && document.querySelector('#object-list').children.length===0","Logout");
         await audit("23-logout");
         await submit("#object-access",{mode:"login",login,password});
         await b.wait(workspace+" && document.querySelector('#object-list').children.length>=10","Login again");

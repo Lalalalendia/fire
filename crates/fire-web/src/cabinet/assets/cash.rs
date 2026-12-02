@@ -2,8 +2,9 @@ use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::{HeaderMap, header};
 use axum::routing::get;
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use fire_core::Currency;
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -88,7 +89,29 @@ enum Action {
     Create {
         currency: Currency,
         person_id: Option<Uuid>,
+        opening_balance: Option<OpeningBalance>,
     },
+}
+
+#[derive(Deserialize)]
+struct OpeningBalance {
+    date: NaiveDate,
+    amount: Decimal,
+}
+
+impl OpeningBalance {
+    fn validate(&self) -> Result<(), ApiError> {
+        if self.date > Utc::now().date_naive()
+            || self.amount < Decimal::ZERO
+            || self.amount.normalize().scale() > 2
+            || self.amount > Decimal::from(1_000_000_000_000u64)
+        {
+            return Err(ApiError::Bad(
+                "Укажите неотрицательный начальный остаток с точностью до двух знаков и дату не позже сегодняшней.".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 async fn connect(
@@ -139,7 +162,11 @@ async fn connect(
         Action::Create {
             currency,
             person_id,
+            opening_balance,
         } => {
+            if let Some(opening) = &opening_balance {
+                opening.validate()?;
+            }
             let account = ledger::insert_account(
                 &mut tx,
                 owner,
@@ -153,12 +180,59 @@ async fn connect(
             .await?;
             let id =
                 serde_json::from_value(account["id"].clone()).map_err(|_| ApiError::Internal)?;
+            if let Some(opening) = opening_balance {
+                let code = account["currency"].as_str().ok_or(ApiError::Internal)?;
+                record_opening(&mut tx, owner, id, code, opening).await?;
+            }
             (id, person_id.unwrap_or(owner))
         }
     };
     let next = bind_account(&mut tx, owner, object, account, account_person).await?;
     tx.commit().await?;
     Ok(Json(json!({"account_id":account,"revision":next})))
+}
+
+// Opening money already belongs to the user. Balance it against equity,
+// not income, and commit the account, entries and object binding together.
+async fn record_opening(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: Uuid,
+    account: Uuid,
+    currency: &str,
+    opening: OpeningBalance,
+) -> Result<(), ApiError> {
+    if opening.amount.is_zero() {
+        return Ok(());
+    }
+    let equity = ledger::system_account(
+        tx,
+        owner,
+        currency,
+        "cash:opening",
+        "equity",
+        "Начальные остатки",
+    )
+    .await?;
+    ledger::write_operation(
+        tx,
+        owner,
+        ledger::NewOperation {
+            id: Uuid::new_v4(),
+            happened_on: opening.date,
+            label: "Начальный остаток".into(),
+            entries: vec![
+                ledger::Entry {
+                    account_id: account,
+                    amount: opening.amount,
+                },
+                ledger::Entry {
+                    account_id: equity,
+                    amount: -opening.amount,
+                },
+            ],
+        },
+    )
+    .await
 }
 
 pub(super) async fn bind_account(

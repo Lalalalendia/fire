@@ -15,6 +15,7 @@ const transferId="1dc83f99-4442-4c64-bfa7-888f3fea35f1";
 const savingsStrategyId="1dc83f99-4442-4c64-bfa7-888f3fea35f2";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const dailySavings="487a4721-b149-4c91-be0b-9a7efebda6ad";
+const openingCash="487a4721-b149-4c91-be0b-9a7efebda6ae";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
 const portfolioObject="b41865d3-df2a-4803-813d-e8f8a75048cd";
 const purchase="ab72c6e7-b02c-46c7-9897-d2941cb7ce3a";
@@ -108,7 +109,10 @@ async function seed(){
     assert.equal(scenario.data.savings_sources[0].object_id,dailySavings);
     assert.equal(scenario.data.variants[0].cash.amount,"36509.99");
     assert.equal(Number(scenario.data.variants[0].savings[0].added_interest.amount),0);
-
+    await call("/objects",200,{cookie,body:{id:openingCash,kind:"cash",label:"Начальный остаток восстановления"}});
+    await call("/objects/"+openingCash+"/cash",200,{cookie,body:{
+        action:"create",revision:1,currency:"EUR",opening_balance:{date,amount:"123.45"},
+    }});
 }
 
 async function seedValuations(cookie,account){
@@ -140,7 +144,7 @@ async function verify(){
     const login=async name=>(await call("/login",200,{body:{login:name,password}})).cookie;
     const cookie=await login(owner);
     const accounts=(await call("/accounts",200,{cookie})).data.filter(row=>row.kind==="cash");
-    assert.equal(accounts.length,3);
+    assert.equal(accounts.length,4);
     const primary=accounts.find(row=>row.label==="Счёт для восстановления");
     const secondary=accounts.find(row=>row.label==="Дополнительный счёт восстановления");
     assert.equal(primary.balance,"12345.42");
@@ -158,7 +162,7 @@ async function verify(){
         const compare=(a,b)=>{for(const key of keys){if(a[key]===b[key])continue;return a[key]<b[key]?-1:1;}return 0;};
         assert.deepEqual(saved[name],[...saved[name]].sort(compare),name+" export primary-key order");
     }
-    assert.equal(saved.operations.length,8);
+    assert.equal(saved.operations.length,9);
     assert.ok(saved.objects.some(item=>item.id===object));
     assert.equal(saved.object_actuals[0].operation_id,record.id);
     const otherCookie=await login(other);
@@ -249,6 +253,15 @@ async function verify(){
     assert.equal(interestRecord.snapshot.savings_sources[0].account_id,daily.account.id);
     await call(strategies+"/saved/"+savingsStrategyId,404,{cookie:otherCookie});
     await call(dailyPath,404,{cookie:otherCookie});
+    const openingPath="/objects/"+openingCash+"/cash";
+    const opening=(await call(openingPath,200,{cookie})).data;
+    assert.equal(opening.account.balance,"123.45");
+    assert.equal(opening.history.length,1);
+    assert.equal(opening.history[0].happened_on,date);
+    assert.equal(opening.history[0].label,"Начальный остаток");
+    assert.ok(saved.accounts.some(a=>a.kind==="equity"&&a.system_key==="cash:opening"&&a.currency==="EUR"));
+    assert.deepEqual(saved.entries.filter(e=>e.operation_id===opening.history[0].id).map(e=>e.amount).sort(),["-123.45","123.45"]);
+    await call(openingPath,404,{cookie:otherCookie});
 }
 
 const action=process.argv[2];

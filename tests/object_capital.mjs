@@ -134,3 +134,67 @@ assert.equal((await objCash()).history.length,2);
 assert.ok((await call("/export",200,{cookie})).data.cash_objects.some(o=>o.object_id===cashObject&&o.account_id===cash));
 assert.deepEqual((await call("/export",200,{cookie:other})).data.cash_objects,[]);
 console.log("Capital: dated snapshots, exact shares, contractual debt, ledger cash links, forecast, history and isolation passed.");
+
+
+// A new cash card can be funded atomically without any manual accounting fields.
+const openingObject=await create("cash","Исходные наличные");
+const openingPath="/objects/"+openingObject+"/cash";
+const opening=async(body,status=200,session=cookie)=>(await call(openingPath,status,{cookie:session,body})).data;
+const openingDate="2024-02-29";
+const openingRequest={action:"create",revision:1,currency:"KZT",person_id:mom,
+    opening_balance:{date:openingDate,amount:"10000.01"}};
+const snapshot=async()=>(await call("/export",200,{cookie})).data;
+await call("/goals",200,{cookie,body:{label:"Доход не равен остатку",currency:"KZT",
+    starts_on:openingDate,ends_on:today,target:"20000"}});
+const beforeOpening=await snapshot();
+for(const patch of [{date:tomorrow},{amount:"-1"},{amount:"0.001"},{amount:"1000000000000.01"}]){
+    await opening({...openingRequest,opening_balance:{...openingRequest.opening_balance,...patch}},422);
+    assert.deepEqual(await snapshot(),beforeOpening);
+}
+await opening({...openingRequest,person_id:stranger},404);
+await opening({...openingRequest,revision:2},409);
+await opening(openingRequest,404,other);
+assert.deepEqual(await snapshot(),beforeOpening);
+const concurrent=await Promise.all([0,1].map(async()=>fetch(root+openingPath,{
+    method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+    body:JSON.stringify(openingRequest),
+})));
+assert.deepEqual(concurrent.map(response=>response.status).sort(),[200,422]);
+const successful=await concurrent.find(response=>response.ok).json();
+const opened=await opening();
+assert.equal(successful.revision,2);
+assert.equal(opened.account.id,successful.account_id);
+assert.equal(opened.account.person_id,mom);
+assert.equal(opened.account.balance,"10000.01");
+assert.equal(opened.history.length,1);
+assert.equal(opened.history[0].happened_on,openingDate);
+assert.equal(opened.history[0].label,"Начальный остаток");
+const afterOpening=await snapshot();
+assert.equal(afterOpening.accounts.length,beforeOpening.accounts.length+2);
+assert.equal(afterOpening.operations.length,beforeOpening.operations.length+1);
+const openingEntries=afterOpening.entries.filter(e=>e.operation_id===opened.history[0].id);
+assert.equal(openingEntries.length,2);
+assert.deepEqual(openingEntries.map(e=>e.amount).sort(),["-10000.01","10000.01"]);
+assert.ok(openingEntries.every(e=>e.currency==="KZT"));
+const counter=afterOpening.accounts.find(a=>a.id!==opened.account.id&&openingEntries.some(e=>e.account_id===a.id));
+assert.equal(counter.kind,"equity");
+assert.equal(counter.system_key,"cash:opening");
+assert.ok(!(await call("/accounts",200,{cookie})).data.some(a=>a.id===counter.id));
+assert.equal(Number((await call("/goals",200,{cookie})).data.find(g=>g.currency==="KZT").earned),0);
+assert.equal((await report(today,mom)).totals.find(t=>t.currency==="KZT").cash,"10000.01");
+assert.equal(Number((await report("2024-02-28")).totals.find(t=>t.currency==="KZT").cash),0);
+await opening(openingRequest,422);
+await opening({...openingRequest,opening_balance:{date:openingDate,amount:"10000.02"}},422);
+assert.deepEqual(await snapshot(),afterOpening);
+const zero=await create("cash","Пустой счёт");
+const beforeZero=await snapshot();
+const zeroPath="/objects/"+zero+"/cash";
+await call(zeroPath,200,{cookie,body:{action:"create",revision:1,currency:"KZT",opening_balance:{date:today,amount:"0"}}});
+const emptyAccount=(await call(zeroPath,200,{cookie})).data;
+assert.equal(Number(emptyAccount.account.balance),0);
+assert.deepEqual(emptyAccount.history,[]);
+const afterZero=await snapshot();
+assert.equal(afterZero.accounts.length,beforeZero.accounts.length+1);
+assert.deepEqual(afterZero.entries,beforeZero.entries);
+assert.deepEqual(afterZero.operations,beforeZero.operations);
+console.log("Opening balances: atomic creation, concurrent replay, exact cents, ownership, zero, rejection and no income passed.");

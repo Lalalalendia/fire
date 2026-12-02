@@ -623,10 +623,11 @@ for(const width of [375,1440]){
         await audit("32-savings-linked");
         await click("#savings-history > summary");
         await audit("33-savings-history");
+        assert.equal(await b.evaluate("document.querySelector('#savings-interest-form [name=period_end]').value"),"2024-01-31");
         await click("#savings-find-receipts");
-        await b.wait("document.querySelector('#savings-interest-form select[name=operation_id]').options.length===2","Interest receipt choices");
+        await b.wait("[...document.querySelector('#savings-interest-form [name=operation_id]').options].some(o=>o.value==="+JSON.stringify(interestReceipt)+")","Interest receipt available");
         const beforeReceipt=await api("/export");
-        await submit("#savings-interest-form",{period_end:"2024-01-31",operation_id:interestReceipt});
+        await submit("#savings-interest-form",{operation_id:interestReceipt});
         await status("Выплата подтверждена без повторной записи денег");
         assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('Меньше расчёта')"));
         assert.ok(await b.evaluate("document.querySelector('#savings-past-rows').textContent.includes('−0,01')||document.querySelector('#savings-past-rows').textContent.includes('-0,01')"));

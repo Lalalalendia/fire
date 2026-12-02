@@ -166,6 +166,13 @@
               <div id="object-strategy-extra-deposits" class="stack"></div>
             </details>
             <p id="object-strategy-account-note" class="muted-copy span"></p>
+            <details class="span" id="object-strategy-transfers">
+              <summary>Планируемые переводы между счетами</summary>
+              <p class="muted-copy">Одинаковы для всех вариантов. Только прогноз, без записи в журнал. Укажите дату до обязательного платежа: порядок поступлений и списаний внутри дня неизвестен. Переводы без комиссий, до 8 событий.</p>
+              <div id="object-strategy-transfer-rows" class="stack"></div>
+              <button type="button" class="secondary" id="object-strategy-add-transfer" disabled>+ Перевод</button>
+              <p id="object-strategy-transfer-note" class="muted-copy"></p>
+            </details>
             <label class="span">Название для сохранения<input name="save_label" maxlength="120"></label>
             <button type="submit" class="primary span">Сравнить варианты</button>
           </form>
@@ -173,6 +180,7 @@
           <section id="object-strategy-result" class="panel parameters stack" hidden>
             <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
             <p id="object-strategy-period"></p>
+            <div id="object-strategy-transfer-summary" class="stack" hidden></div>
             <div class="scroll"><table>
               <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
               <tbody id="object-strategy-rows"></tbody>
@@ -184,7 +192,7 @@
                 <tbody id="object-strategy-account-rows"></tbody>
               </table></div>
             </details>
-            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранные счета, модельные долги всех выбранных кредитов и новый вклад. Общий остаток не гарантирует доступность денег для платежа на другом счёте. Существующие вклады служат шаблонами условий, а не новым бюджетом. Неиспользованная часть суммы остаётся на счёте.</p>
+            <p class="muted-copy">Будущие платежи кредита рассчитаны по договору. Прошедшие регулярные платежи считаются внесёнными. Вариант «Открыть вклад» копирует ставку, длительность и условия выбранного вклада для новой суммы. Капитал сценария учитывает выбранные счета, модельные долги всех выбранных кредитов и новый вклад. Общий остаток не гарантирует доступность денег для платежа на другом счёте. Существующие вклады служат шаблонами условий, а не новым бюджетом. Неиспользованная часть суммы остаётся на счёте. Будущие проценты по уже существующим накопительным счетам в это сравнение пока не входят.</p>
           </section>
           <details id="object-strategy-history" class="panel parameters">
             <summary>Сохранённые сравнения</summary>

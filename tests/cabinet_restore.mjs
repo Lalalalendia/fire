@@ -11,6 +11,7 @@ const label="Поступление для проверки восстановл
 const strategyId="1dc83f99-4442-4c64-bfa7-888f3fea35ee";
 const groupId="1dc83f99-4442-4c64-bfa7-888f3fea35ef";
 const scopeId="1dc83f99-4442-4c64-bfa7-888f3fea35f0";
+const transferId="1dc83f99-4442-4c64-bfa7-888f3fea35f1";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
 const dailySavings="487a4721-b149-4c91-be0b-9a7efebda6ad";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
@@ -77,6 +78,12 @@ async function seed(){
         extra_accounts:[secondary],allocation:"1000",reserve:"0",save_id:scopeId,save_label:"Раздельные счета"}});
     assert.equal(scoped.data.calculation_version,"saved-strategy-v3");
     assert.equal(scoped.data.variants[0].account_forecasts[1].closing.RUB.amount,"-150.00");
+    const transfer=await call(strategies,200,{cookie,body:{loan,deposit,account,horizon:day(1),
+        extra_accounts:[secondary],allocation:"1000",reserve:"0",save_id:transferId,save_label:"Сценарный перевод",
+        transfers:[{date:day(1),from_account:account,to_account:secondary,amount:"150.01"}]}});
+    assert.equal(transfer.data.calculation_version,"saved-strategy-v4");
+    assert.deepEqual(transfer.data.variants[0].forecast,scoped.data.variants[0].forecast);
+    assert.equal(transfer.data.variants[0].account_forecasts[1].closing.RUB.amount,"0.01");
     await seedValuations(cookie,account);
     await call("/objects",200,{cookie,body:{id:dailySavings,kind:"savings",label:"Накопления для восстановления"}});
     const linked=(await call("/objects/"+dailySavings+"/daily-savings",200,{cookie,body:{
@@ -180,6 +187,14 @@ async function verify(){
     assert.deepEqual(recordScope.snapshot.account_scope.loan_accounts,[0]);
     assert.equal(recordScope.snapshot.accounts[1].id,secondary.id);
     await call(strategies+"/saved/"+scopeId,404,{cookie:otherCookie});
+    const transferred=(await call(strategies+"/saved/"+transferId,200,{cookie})).data;
+    assert.equal(transferred.result.calculation_version,"saved-strategy-v4");
+    assert.deepEqual(transferred.result.variants[0].forecast,scoped.result.variants[0].forecast);
+    assert.equal(transferred.result.variants[0].account_forecasts[1].closing.RUB.amount,"0.01");
+    assert.equal(transferred.selection.transfers[0].to_account,secondary.id);
+    const transferRecord=saved.object_strategies.find(row=>row.id===transferId);
+    assert.equal(transferRecord.snapshot.account_scope.transfers[0].amount.amount,"150.01");
+    await call(strategies+"/saved/"+transferId,404,{cookie:otherCookie});
     const ledgerPath="/portfolios/"+portfolio+"/ledger";
     const portfolioLedger=(await call(ledgerPath,200,{cookie})).data;
     const [reconciled,posted]=portfolioLedger.trades;

@@ -671,6 +671,56 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('input[name=extra_accounts]:checked').value"),paymentAccount);
         assert.equal(await b.evaluate("document.querySelector('input[name=extra_loans]:checked').value"),paymentLoan);
         await audit("30-account-scoped-history");
+        // Explicit transfers are a shared assumption, not new journal operations.
+        const transfer={date:days(9),from_account:funding,to_account:paymentAccount,amount:"100.01"};
+        const transferInput={...scopedInput,transfers:[transfer]};
+        const transferBefore=await api("/export");
+        const transferred=await api("/object-strategies",transferInput);
+        assert.equal(transferred.calculation_version,"saved-strategy-v4");
+        for(let i=0;i<transferred.variants.length;i++){
+            const row=transferred.variants[i], original=scoped.variants[i];
+            assert.deepEqual(row.forecast,original.forecast);
+            assert.deepEqual(row.net,original.net);
+            assert.equal(cents(row.account_forecasts[0].closing.RUB),cents(original.account_forecasts[0].closing.RUB)-10001n);
+            assert.equal(cents(row.account_forecasts[1].closing.RUB),cents(original.account_forecasts[1].closing.RUB)+10001n);
+        }
+        assert.deepEqual(transferred.variants[0].account_forecasts[1].first_shortfall,{});
+        const delayed=await api("/object-strategies",{...transferInput,transfers:[{...transfer,date:deadline}]});
+        assert.equal(delayed.variants[0].account_forecasts[1].first_shortfall.RUB,deadline);
+        const excessive=await api("/object-strategies",{...transferInput,transfers:[{...transfer,amount:"1000.01"}]});
+        assert.equal(excessive.variants[0].account_forecasts[0].first_shortfall.RUB,days(9));
+        for(const invalid of [{...transfer,to_account:funding},{...transfer,to_account:otherCash},{...transfer,amount:"0"},{...transfer,amount:"0.001"},{...transfer,date:today}]){
+            await assert.rejects(api("/object-strategies",{...transferInput,transfers:[invalid]}),/HTTP 422/);
+        }
+        await assert.rejects(api("/object-strategies",{...transferInput,transfers:Array(9).fill(transfer)}),/HTTP 422/);
+        assert.deepEqual(await api("/export"),transferBefore);
+        await click("#object-strategy-transfers > summary");
+        await click("#object-strategy-add-transfer");
+        await run(value=>{
+            const row=document.querySelector("#object-strategy-transfer-rows > div");
+            for(const field of row.querySelectorAll("[data-field]")){field.value=value[field.dataset.field];field.dispatchEvent(new Event("input",{bubbles:true}));}
+        },transfer);
+        await submit("#object-strategy-form",{horizon:firstPayment,allocation:"200",reserve:"50"});
+        await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-transfer-summary').textContent.includes('Источник решения → Счёт платежей')","Explicit transfer result");
+        await click("#object-strategy-account-details > summary");
+        await audit("30a-strategy-transfers");
+        assert.deepEqual(await api("/export"),transferBefore);
+        await submit("#object-strategy-form",{save_label:"Сценарные переводы"});
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved transfer scenario");
+        const savedTransfer=(await api("/object-strategies/saved")).find(row=>row.label==="Сценарные переводы");
+        const storedTransfer=await api("/object-strategies/saved/"+savedTransfer.id);
+        assert.deepEqual(storedTransfer.result.variants,transferred.variants);
+        assert.deepEqual(storedTransfer.selection.transfers,[transfer]);
+        await b.navigate(origin+"/cabinet",workspace);
+        await click('#cabinet-views [data-view="scenarios"]');
+        await b.wait(visible("object-strategy-form"),"Reload transfer scenario");
+        await click("#object-strategy-history > summary");
+        await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Сценарные переводы'))","Saved transfer history");
+        await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Сценарные переводы")).click());
+        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Сценарные переводы')","Historical transfer opens");
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=to_account]').value"),paymentAccount);
+        assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=amount]').value"),"100.01");
+        await audit("30b-strategy-transfer-history");
         // New savings use one journal balance; the legacy fixed-sum card
         // exercised earlier in this test retains its original model.
         const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;

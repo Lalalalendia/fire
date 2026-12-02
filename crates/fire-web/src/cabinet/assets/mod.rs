@@ -6,6 +6,8 @@ mod saved_strategy;
 mod summary;
 mod valuations;
 
+pub(super) use daily_savings::calendar_interest;
+
 use axum::Router;
 use axum::http::header;
 use axum::routing::get;

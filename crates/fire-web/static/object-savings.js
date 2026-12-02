@@ -1,4 +1,5 @@
 import {formatMoney,metricGrid} from "/object-cards.js";
+import {showMovementLinks} from "/object-cash.js";
 import {clearInterest, renderInterest} from "/object-savings-interest.js";
 
 const $=id=>document.getElementById(id);
@@ -29,6 +30,7 @@ export function clearSavings() {
   generation++;
   clearInterest();
   panel.hidden=true;form.onsubmit=null;period.onsubmit=null;
+  showMovementLinks($("savings-cash-actions"),null);
   form.reset();period.reset();editor.open=false;rates.replaceChildren();
   form.elements.account_id.replaceChildren();
   for(const id of ["savings-metrics","savings-forecast-metrics","savings-past-rows","savings-future-rows"])$(id).replaceChildren();
@@ -48,6 +50,7 @@ export async function showSavings(object,people,api,report,reload) {
   const names=new Map(people.map(person=>[person.id,person.label]));
   const select=form.elements.account_id;
   const account=data.account;
+  showMovementLinks($("savings-cash-actions"),object.archived?null:account?.id);
   select.replaceChildren(...(account?[]:[new Option("Создать новый счёт","new")]),...(account?[account]:data.available).map(a=>
     new Option([a.label,a.currency,names.get(a.person_id)].filter(Boolean).join(" · "),a.id)));
   select.value=account?.id??"new";

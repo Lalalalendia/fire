@@ -340,6 +340,7 @@ for(const width of [375,1440]){
                 await status("Счёт подключён");
                 assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"242\u00a0206,99 ₽");
                 assert.equal(await b.evaluate("document.querySelector('#cash-account-history').rows.length"),5);
+                assert.equal(await b.evaluate("new URL(document.querySelector('#cash-account-actions [data-cash-movement=out]').href).searchParams.get('account_id')"),cash);
                 await audit("19-cash-linked");
             }
             if(id===income){
@@ -670,6 +671,27 @@ for(const width of [375,1440]){
         assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label==="Плановое снятие с накоплений")));
         assert.ok(calendarProjection.forecast.days.some(day=>day.events.some(event=>event.label.startsWith("Капитализация (прогноз)"))));
         await audit("37-savings-calendar-projection");
+        const totalsBefore=await api("/summary?date="+today);
+        const operationsBefore=(await api("/export")).operations.length;
+        const movementLink=async direction=>{
+            await b.navigate(origin+"/cabinet/objects/"+daily,workspace+" && "+visible("savings-cash-actions"));
+            const link=await run(direction=>document.querySelector('#savings-cash-actions [data-cash-movement="'+direction+'"]').href,direction);
+            await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name=label]')");
+        };
+        await movementLink("in");
+        assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),["",savingsCash]);
+        assert.equal((await api("/export")).operations.length,operationsBefore);
+        await submit("#operation-form",{label:"Перевод на накопительный счёт",credit:cash,amount:"20.01"});
+        await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция записана.')","Savings funded through the shared ledger");
+        assert.equal((await api(dailyPath)).balance.amount,"36530.00");
+        await audit("38-savings-funding");
+        await movementLink("out");
+        assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),[savingsCash,""]);
+        await submit("#operation-form",{label:"Снятие с накопительного счёта",debit:cash,amount:"0.01"});
+        await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция записана.')","Savings withdrawal through the shared ledger");
+        assert.equal((await api(dailyPath)).balance.amount,"36529.99");
+        assert.equal((await api("/export")).operations.length,operationsBefore+2);
+        assert.deepEqual((await api("/summary?date="+today)).totals,totalsBefore.totals);
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

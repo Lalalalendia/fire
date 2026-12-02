@@ -202,6 +202,9 @@
         <section id="daily-savings" class="panel parameters stack" hidden>
           <h2>Накопительный счёт</h2>
           <div id="savings-metrics" class="stack"></div>
+          <div id="savings-cash-actions" class="object-form-actions" hidden>
+            <a data-cash-movement="in">Пополнить</a><a data-cash-movement="out">Снять</a>
+          </div>
           <p id="savings-note" class="muted-copy"></p>
           <p id="savings-no-account" class="muted-copy" hidden>Создайте новый денежный счёт или подключите существующий.</p>
           <details id="savings-editor" class="stack">
@@ -279,6 +282,9 @@
           <div id="cash-account-linked" class="stack" hidden>
             <p id="cash-account-name" class="muted-copy"></p>
             <strong id="cash-account-balance" class="capital-value"></strong>
+            <div id="cash-account-actions" class="object-form-actions" hidden>
+              <a data-cash-movement="in">Пополнить</a><a data-cash-movement="out">Снять</a>
+            </div>
             <h3>Последние операции</h3>
             <p id="cash-account-history-empty">Операций пока нет.</p>
             <div id="cash-account-table" class="scroll"><table>

@@ -85,10 +85,15 @@ async function seed(){
             payment:"monthly_capitalization"},
     }})).data.account_id;
     const eq=(await call("/accounts",200,{cookie,body:{kind:"equity",label:"Исходные накопления",currency:"RUB"}})).data.id;
-    for(const [happened_on,amount] of [["2024-01-30","36500.00"],["2024-01-31","9.99"]]){
-        await call("/operations",200,{cookie,body:{id:randomUUID(),happened_on,label:"Движение накоплений",
-            entries:[{account_id:linked,amount},{account_id:eq,amount:"-"+amount}]}});
-    }
+    const income=(await call("/accounts",200,{cookie,body:{kind:"income",label:"Проценты для восстановления",currency:"RUB"}})).data.id;
+    const interestReceipt=randomUUID();
+    await call("/operations",200,{cookie,body:{id:randomUUID(),happened_on:"2024-01-30",label:"Исходные накопления",
+        entries:[{account_id:linked,amount:"36500.00"},{account_id:eq,amount:"-36500.00"}]}});
+    await call("/operations",200,{cookie,body:{id:interestReceipt,happened_on:"2024-01-31",label:"Проценты по выписке",
+        entries:[{account_id:linked,amount:"9.99"},{account_id:income,amount:"-9.99"}]}});
+    await call("/objects/"+dailySavings+"/daily-savings/interest",200,{cookie,body:{
+        operation_id:interestReceipt,account_id:linked,period_end:"2024-01-31"}});
+
 }
 
 async function seedValuations(cookie,account){
@@ -200,6 +205,10 @@ async function verify(){
     const daily=(await call(dailyPath,200,{cookie})).data;
     assert.equal(daily.balance.amount,"36509.99");
     assert.equal(daily.past_expected[0].interest.amount,"10.00");
+    assert.equal(daily.reconciliation[0].paid.amount,"9.99");
+    assert.equal(daily.reconciliation[0].difference.amount,"-0.01");
+    assert.equal(daily.reconciliation[0].status,"under");
+    assert.ok(saved.savings_interest_links.some(row=>row.object_id===dailySavings&&row.period_end==="2024-01-31"));
     assert.equal(Number(daily.pending_interest.amount),0);
     assert.equal(daily.forecast.balance.amount,"36509.99");
     assert.ok(saved.cash_objects.some(row=>row.object_id===dailySavings&&row.account_id===daily.account.id));

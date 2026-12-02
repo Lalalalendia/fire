@@ -172,9 +172,30 @@ for(const width of [375,1440]){
         await api("/objects/"+archived,{revision:1,label:archivedLabel,archived:true,settings:null});
         const family=(await api("/people",{label:"Член семьи"})).id;
         const self=(await api("/people")).find(person=>person.is_self).id;
-        await api("/objects/"+property+"/ownership",{revision:(await api("/objects/"+property)).revision,
-            effective_on:today,contract_person_id:self,flow_person_id:self,
-            shares:[{person_id:self,share_bps:5000},{person_id:family,share_bps:5000}]});
+        await detail(property,"Квартира",visible("ownership-panel"));
+        assert.ok(await b.evaluate("document.querySelector('#ownership-current').textContent.includes('Я 100%')"));
+        await click("#ownership-editor > summary");
+        const ownerFields={effective_on:today,contract_person_id:self,flow_person_id:family,
+            ["share_"+self]:"49,99",["share_"+family]:"50"};
+        await submit("#ownership-form",ownerFields);
+        await b.wait("document.querySelector('#ownership-status[data-error]')?.textContent.includes('100%')","Ownership total rejected");
+        assert.equal((await api("/objects/"+property)).ownership.length,1);
+        await submit("#ownership-form",{["share_"+self]:"50"});
+        const ownershipSaved="document.querySelector('#ownership-status').textContent==='Распределение сохранено.'";
+        await b.wait(ownershipSaved,"Ownership split saved");
+        assert.deepEqual(await run(()=>[...document.querySelectorAll("#ownership-current strong")].map(node=>node.textContent).slice(1)),["Я","Член семьи"]);
+        await click("#ownership-editor > summary");
+        const nextOwnership=date(2);
+        await submit("#ownership-form",{effective_on:nextOwnership,["share_"+self]:"70",["share_"+family]:"30",flow_person_id:self});
+        await b.wait(ownershipSaved,"Future ownership saved");
+        assert.ok(await b.evaluate("document.querySelector('#ownership-current').textContent.includes('Я 50%')"));
+        assert.ok(await run(on=>document.querySelector('#ownership-current').textContent.includes("Следующее распределение с "+on),
+            nextOwnership.split("-").reverse().join(".")));
+        await click("#ownership-history-panel > summary");
+        assert.ok(await b.evaluate("document.querySelector('#ownership-history').textContent.includes('Я 70%')"));
+        assert.equal((await api("/accounts")).find(item=>item.id===cash).person_id,self);
+        await audit("07-ownership-current-and-scheduled");
+        await b.capture(join(folder,width+"-07-ownership.png"),"#ownership-panel");
         await b.navigate(origin+"/cabinet",workspace);
         const overview=await run((draft,archived,property,credit)=>{
             const card=id=>document.querySelector('#object-list a[href="/cabinet/objects/'+id+'"]');

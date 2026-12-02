@@ -373,10 +373,24 @@ textarea {
 .loan-editor > #object-form { border: 0; background: transparent; padding-top: 0; }
 @media (max-width: 620px) { .loan-metrics { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { #object-fields .event-editor { grid-template-columns: 1fr; } }
-.loan-curve { display: block; width: 100%; height: auto; max-height: 210px; }
+.loan-chart { min-width: 0; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.loan-chart-grid { display: grid; grid-template-columns: auto minmax(0,1fr); gap: var(--space-1) var(--space-2); align-items: stretch; }
+.loan-chart-axis { display: flex; flex-direction: column; justify-content: space-between; color: var(--muted); font-size: var(--font-caption); text-align: right; font-variant-numeric: tabular-nums; }
+.loan-chart-currency { color: var(--muted); font-size: var(--font-caption); text-align: right; }
+.loan-curve { display: block; width: 100%; height: clamp(160px,24vw,210px); }
+.loan-chart-gridline { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.loan-chart-cursor { stroke: var(--ink); stroke-width: 1; opacity: .6; vector-effect: non-scaling-stroke; }
 .loan-curve-baseline { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .loan-curve-forecast { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.loan-curve-range { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-caption); }
+.loan-curve-range { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.loan-chart-legend, .loan-chart-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.loan-chart-series { display: flex; align-items: start; gap: var(--space-2); min-width: 0; }
+.loan-chart-key { flex: 0 0 22px; border-top: 2px solid var(--accent); margin-top: 8px; }
+.loan-chart-key.baseline { border-top: 2px dashed var(--muted); }
+.loan-chart-series > div, .loan-chart-values > div { display: grid; gap: var(--space-1); min-width: 0; }
+.loan-chart-legend small, .loan-chart-values small { color: var(--muted); font-size: var(--font-label); }
+.loan-chart-legend strong, .loan-chart-values strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.loan-chart > label { max-width: 280px; }
 
 /* Build identity remains in the lower-right corner, outside content and dialogs. */
 body { min-height: 100vh; display: flex; flex-direction: column; }

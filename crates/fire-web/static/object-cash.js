@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id);
 const panel=$("cash-account");
 const connect=$("cash-account-connect");
 const create=$("cash-account-create");
+const feedback=$("cash-account-status");
 
 export function showMovementLinks(container,accountId) {
   container.hidden=!accountId;
@@ -19,6 +20,8 @@ export function showMovementLinks(container,accountId) {
 
 export function clearCash() {
   panel.hidden=true;
+  feedback.textContent="";
+  feedback.removeAttribute("data-error");
   showMovementLinks($("cash-account-actions"),null);
   for(const id of ["cash-account-balance","cash-account-name","cash-account-history"])$(id).replaceChildren();
   for(const form of [connect,create]){
@@ -65,21 +68,35 @@ export async function showCash(object,people,api,report,reload) {
   connect.elements.account_id.replaceChildren(...model.available.map(account=>new Option(accountLabel(account),account.id)));
   const active=people.filter(person=>!person.archived);
   create.elements.person_id.replaceChildren(...active.map(person=>new Option(person.label,person.id)));
+  const today=new Date().toISOString().slice(0,10);
+  create.elements.opening_date.value=today;
+  create.elements.opening_date.max=today;
   $("cash-account-person").hidden=active.length<=1;
   function bind(form,request) {
     form.onsubmit=async event=>{
       event.preventDefault();
       const buttons=[connect,create].map(form=>form.querySelector('button[type="submit"]'));
       buttons.forEach(button=>button.disabled=true);
+      report();
+      feedback.textContent="";
+      feedback.removeAttribute("data-error");
       try{
         await api(path,{revision:object.revision,...request(form.elements)});
         await reload();
         report("Счёт подключён");
-      }catch(error){report(error.message,true);}
+      }catch(error){
+        feedback.textContent=error.message;
+        feedback.setAttribute("data-error","");
+      }
       finally{buttons.forEach(button=>button.disabled=false);}
     };
   }
   bind(connect,fields=>({action:"connect",account_id:fields.account_id.value}));
-  bind(create,fields=>({action:"create",currency:fields.currency.value,person_id:fields.person_id.value||null}));
+  bind(create,fields=>{
+    const amount=fields.opening_amount.value.trim().replace(/\s/g,"").replace(",",".");
+    if(!/^\d+(\.\d+)?$/.test(amount))throw Error("Введите сумму денег на счёте, например 25000,50.");
+    return {action:"create",currency:fields.currency.value,person_id:fields.person_id.value||null,
+      opening_balance:{date:fields.opening_date.value,amount}};
+  });
   return false;
 }

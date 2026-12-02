@@ -421,7 +421,11 @@ fn existing_savings_reacts_to_each_decision_without_double_counting_cash() {
         maximum_eligible: None,
     };
     let mut scope = SavedAccountScope {
-        savings: vec![SavedSavingsInput { account: 0, payout_account: 0, history: history.clone() }],
+        savings: vec![SavedSavingsInput {
+            account: 0,
+            payout_account: 0,
+            history: history.clone(),
+        }],
         ..SavedAccountScope::default()
     };
     let without = compare_saved(&input).unwrap();
@@ -433,45 +437,80 @@ fn existing_savings_reacts_to_each_decision_without_double_counting_cash() {
     assert_eq!(baseline.savings[0].credits[0].interest, money(2_000));
     assert_eq!(baseline.savings[0].credits[1].interest, money(29_016));
     assert_eq!(baseline.savings[0].added_interest, money(31_016));
-    assert_eq!(baseline.cash.amount - without.variants[0].cash.amount, money(31_016).amount);
+    assert_eq!(
+        baseline.cash.amount - without.variants[0].cash.amount,
+        money(31_016).amount
+    );
     // Opening a new deposit removes 3,650 before February. The existing
     // account earns 32,870 * 10% * 29 / 365 = 261.16, 29 rubles less.
     let deposit = &result.variants[3];
     assert_eq!(deposit.savings[0].added_interest, money(28_116));
-    assert_eq!(deposit.net.amount - without.variants[3].net.amount, money(28_116).amount);
+    assert_eq!(
+        deposit.net.amount - without.variants[3].net.amount,
+        money(28_116).amount
+    );
     assert_eq!(deposit.savings[0].pending_interest, Some(money(0)));
 
-    scope.extra_accounts.push(SavedAccountInput { opening: money(0), other_plans: vec![] });
+    scope.extra_accounts.push(SavedAccountInput {
+        opening: money(0),
+        other_plans: vec![],
+    });
     scope.loan_accounts = vec![0];
     scope.savings[0].payout_account = 1;
     scope.savings[0].history.payment = SavingsPayment::MonthlyPayout;
     let payout = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
     assert_eq!(payout.variants[0].savings[0].added_interest, money(31_000));
-    assert_eq!(payout.variants[0].account_forecasts[1].closing[&Currency::Rub], money(31_000));
-    assert_eq!(payout.variants[0].account_forecasts[0].closing[&Currency::Rub], without.variants[0].cash);
+    assert_eq!(
+        payout.variants[0].account_forecasts[1].closing[&Currency::Rub],
+        money(31_000)
+    );
+    assert_eq!(
+        payout.variants[0].account_forecasts[0].closing[&Currency::Rub],
+        without.variants[0].cash
+    );
     scope.extra_accounts[0].other_plans.push(CashEvent {
-        date: date("2024-01-31"), direction: Flow::In, amount: money(2_001), label: "Ручной план процентов".into(),
+        date: date("2024-01-31"),
+        direction: Flow::In,
+        amount: money(2_001),
+        label: "Ручной план процентов".into(),
     });
     let planned = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
     assert!(planned.variants[0].savings[0].credits[0].manual_plan);
     assert_eq!(planned.variants[0].savings[0].added_interest, money(29_000));
-    assert_eq!(planned.variants[0].account_forecasts[1].closing[&Currency::Rub], money(31_001));
+    assert_eq!(
+        planned.variants[0].account_forecasts[1].closing[&Currency::Rub],
+        money(31_001)
+    );
     scope.extra_accounts[0].other_plans.clear();
 
     // A transfer is not a manual interest plan, even when its incoming leg
     // lands on the scheduled interest date.
-    scope.transfers.push(SavedTransfer { date: date("2024-01-31"), from: 0, to: 1, amount: money(365_000) });
+    scope.transfers.push(SavedTransfer {
+        date: date("2024-01-31"),
+        from: 0,
+        to: 1,
+        amount: money(365_000),
+    });
     let transferred = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
-    assert_eq!(transferred.variants[0].savings[0].added_interest, money(28_100));
+    assert_eq!(
+        transferred.variants[0].savings[0].added_interest,
+        money(28_100)
+    );
     assert!(!transferred.variants[0].savings[0].credits[0].manual_plan);
-    assert_eq!(transferred.variants[0].account_forecasts[1].closing[&Currency::Rub], money(393_100));
+    assert_eq!(
+        transferred.variants[0].account_forecasts[1].closing[&Currency::Rub],
+        money(393_100)
+    );
     // An impossible closing balance does not silently assume zero interest
     // or a successful transfer: the scenario remains explicitly incomplete.
     scope.transfers[0].amount = money(3_650_001);
     let deficit = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
     assert!(deficit.variants[0].savings[0].error.is_some());
     assert_eq!(deficit.variants[0].savings[0].pending_interest, None);
-    assert_eq!(deficit.variants[0].account_forecasts[0].first_shortfall[&Currency::Rub], date("2024-01-31"));
+    assert_eq!(
+        deficit.variants[0].account_forecasts[0].first_shortfall[&Currency::Rub],
+        date("2024-01-31")
+    );
     scope.savings[0].history.opening = money(1);
     assert!(compare_saved_accounts(&input, &[], &[], &scope).is_err());
 }

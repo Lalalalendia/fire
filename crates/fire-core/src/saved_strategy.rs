@@ -3,9 +3,9 @@ mod savings;
 
 use accounts::AccountProjection;
 pub use accounts::{SavedAccountInput, SavedAccountScope, SavedTransfer};
-pub use savings::{SavedSavingsCredit, SavedSavingsInput, SavedSavingsProjection};
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
+pub use savings::{SavedSavingsCredit, SavedSavingsInput, SavedSavingsProjection};
 use serde::Serialize;
 
 use crate::money::check_horizon;

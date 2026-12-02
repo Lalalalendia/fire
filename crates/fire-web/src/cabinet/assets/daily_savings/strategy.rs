@@ -55,14 +55,32 @@ pub(in crate::cabinet::assets) async fn strategy_sources(
         let terms = settings_terms(row.settings)?;
         let source = account(conn, owner, row.account_id).await?;
         if !source.eligible {
-            return Err(ApiError::Bad(format!("{}: накопительный счёт недоступен.", row.label)));
+            return Err(ApiError::Bad(format!(
+                "{}: накопительный счёт недоступен.",
+                row.label
+            )));
         }
-        let payout = payment_account(conn, owner, &source, &terms).await?
-            .ok_or_else(|| ApiError::Bad(format!("{}: укажите счёт выплаты процентов в условиях накоплений.", row.label)))?;
-        let source_index = accounts.iter().position(|&id| id == row.account_id)
+        let payout = payment_account(conn, owner, &source, &terms)
+            .await?
+            .ok_or_else(|| {
+                ApiError::Bad(format!(
+                    "{}: укажите счёт выплаты процентов в условиях накоплений.",
+                    row.label
+                ))
+            })?;
+        let source_index = accounts
+            .iter()
+            .position(|&id| id == row.account_id)
             .ok_or(ApiError::Internal)?;
-        let payout_index = accounts.iter().position(|&id| id == payout)
-            .ok_or_else(|| ApiError::Bad(format!("{}: добавьте в сравнение счёт выплаты процентов.", row.label)))?;
+        let payout_index = accounts
+            .iter()
+            .position(|&id| id == payout)
+            .ok_or_else(|| {
+                ApiError::Bad(format!(
+                    "{}: добавьте в сравнение счёт выплаты процентов.",
+                    row.label
+                ))
+            })?;
         let payout_label = if payout == source.id {
             source.label.clone()
         } else {

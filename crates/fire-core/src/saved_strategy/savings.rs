@@ -42,14 +42,19 @@ pub(super) fn validate(
     as_of: NaiveDate,
     horizon: NaiveDate,
 ) -> Result<(), CalculationError> {
-    let ids = sources.iter().map(|source| source.account).collect::<BTreeSet<_>>();
+    let ids = sources
+        .iter()
+        .map(|source| source.account)
+        .collect::<BTreeSet<_>>();
     if ids.len() != sources.len() || sources.len() > openings.len() {
         return Err(CalculationError::InvalidTerms("набор накопительных счетов"));
     }
     for source in sources {
-        let opening = openings.get(source.account)
+        let opening = openings
+            .get(source.account)
             .ok_or(CalculationError::InvalidTerms("накопительный счёт"))?;
-        let payout = openings.get(source.payout_account)
+        let payout = openings
+            .get(source.payout_account)
             .ok_or(CalculationError::InvalidTerms("счёт выплаты процентов"))?;
         let history = &source.history;
         if history.opening.currency != opening.currency || opening.currency != payout.currency {
@@ -68,7 +73,9 @@ pub(super) fn validate(
         actual.through = as_of;
         let actual = calculate_savings_from_ledger(&actual, as_of)?;
         if actual.balance != *opening {
-            return Err(CalculationError::InvalidTerms("остаток накопительного счёта"));
+            return Err(CalculationError::InvalidTerms(
+                "остаток накопительного счёта",
+            ));
         }
     }
     Ok(())
@@ -88,12 +95,18 @@ pub(super) fn apply(
         let money = |amount| Money::new(amount, currency);
         // Keep the manual-plan rule of the calendar. Do not mistake a new
         // deposit redemption or an explicit transfer for an interest plan.
-        let manual_dates = plans[source.payout_account].iter()
-            .filter(|event| event.date > as_of && event.direction == Flow::In && !event.amount.amount.is_zero())
+        let manual_dates = plans[source.payout_account]
+            .iter()
+            .filter(|event| {
+                event.date > as_of && event.direction == Flow::In && !event.amount.amount.is_zero()
+            })
             .map(|event| event.date)
             .collect::<BTreeSet<_>>();
         let mut daily = BTreeMap::<NaiveDate, Decimal>::new();
-        for event in events[source.account].iter().filter(|event| event.date > as_of) {
+        for event in events[source.account]
+            .iter()
+            .filter(|event| event.date > as_of)
+        {
             let signed = match event.direction {
                 Flow::In => event.amount.amount,
                 Flow::Out => -event.amount.amount,
@@ -102,11 +115,20 @@ pub(super) fn apply(
         }
         // Savings use daily closing balances. The account forecast separately
         // checks conservative intraday shortfalls, even when the close is >= 0.
-        input.movements.extend(daily.into_iter().filter(|(_, amount)| !amount.is_zero()).map(|(date, amount)| SavingsMovement {
-            date,
-            amount: money(amount.abs()),
-            direction: if amount.is_sign_negative() { Flow::Out } else { Flow::In },
-        }));
+        input.movements.extend(
+            daily
+                .into_iter()
+                .filter(|(_, amount)| !amount.is_zero())
+                .map(|(date, amount)| SavingsMovement {
+                    date,
+                    amount: money(amount.abs()),
+                    direction: if amount.is_sign_negative() {
+                        Flow::Out
+                    } else {
+                        Flow::In
+                    },
+                }),
+        );
         let mut result = SavedSavingsProjection {
             account: source.account,
             payout_account: source.payout_account,

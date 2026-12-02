@@ -315,7 +315,8 @@ textarea {
 #objects-status:empty { display: none; }
 #ownership-panel { overflow-wrap: anywhere; }
 #ownership-status:empty { display: none; }
-#ownership-status[data-error] { color: var(--error); }
+#ownership-status[data-error], #cash-account-status[data-error] { color: var(--error); }
+#cash-account-status:empty { display: none; }
 @media (max-width: 800px) {
   #object-list { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

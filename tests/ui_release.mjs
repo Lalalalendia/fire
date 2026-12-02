@@ -860,6 +860,25 @@ for(const width of [375,1440]){
         assert.equal((await api(dailyPath)).balance.amount,"36529.99");
         assert.equal((await api("/export")).operations.length,operationsBefore+2);
         assert.deepEqual((await api("/summary?date="+today)).totals,totalsBefore.totals);
+
+        const openingObject=await create("cash","Новый банковский счёт");
+        const openingPath="/objects/"+openingObject+"/cash";
+        await detail(openingObject,"Новый банковский счёт",visible("cash-account-unlinked"));
+        const beforeOpening=await api("/export");
+        await audit("40-opening-balance-form");
+        await submit("#cash-account-create",{currency:"EUR",opening_amount:"1,001"});
+        await b.wait("Boolean(document.querySelector('#cash-account-status[data-error]')?.textContent)","Opening balance precision rejected next to form");
+        assert.deepEqual(await api("/export"),beforeOpening);
+        assert.equal(await b.evaluate("document.querySelector('#cash-account-create [name=opening_amount]').value"),"1,001");
+        await submit("#cash-account-create",{opening_amount:"25 000,01"});
+        await status("Счёт подключён");
+        const createdOpening=await api(openingPath);
+        assert.equal(createdOpening.account.balance,"25000.01");
+        assert.equal(createdOpening.history.length,1);
+        assert.equal(createdOpening.history[0].label,"Начальный остаток");
+        assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),"25\u00a0000,01 €");
+        assert.equal((await api("/export")).operations.length,beforeOpening.operations.length+1);
+        await audit("41-opening-balance-created");
     }catch(error){
         await b.capture(join(folder,width+"-failure-"+stage+".png")).catch(()=>{});
         throw error;

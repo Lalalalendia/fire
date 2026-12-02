@@ -53,7 +53,7 @@
             <h3 id="starter-title">Начните с одного объекта</h3>
             <p class="muted-copy">Объект — это то, что вы хотите учитывать: счёт, кредит, вклад, квартира или регулярный доход. Не обязательно добавлять всё сразу.</p>
             <ol class="starter-steps">
-              <li><strong>Деньги и счета</strong><p>Создайте или подключите денежный счёт. В карточке будет подсказка, как записать начальный остаток.</p></li>
+              <li><strong>Деньги и счета</strong><p>Создайте счёт и укажите начальный остаток или подключите уже существующий счёт.</p></li>
               <li><strong>Кредиты и накопления</strong><p>Добавьте действующие договоры, укажите условия и подключите графики платежей.</p></li>
               <li><strong>Посмотрите результат</strong><p>Откройте сводку и календарь, чтобы увидеть капитал и предстоящие платежи.</p></li>
             </ol>
@@ -295,18 +295,22 @@
         <section id="cash-account" class="panel parameters stack" hidden>
           <h2>Денежный счёт</h2>
           <div id="cash-account-unlinked" class="stack">
-            <p>Подключите счёт из журнала или создайте новый для этой карточки.</p>
+            <p>Если этот счёт уже есть в FIRE, подключите его. Иначе создайте новый и укажите, сколько денег на нём сейчас.</p>
             <p id="cash-account-archived" hidden>Восстановите карточку, чтобы подключить счёт.</p>
             <form method="post" id="cash-account-connect" class="compact-filters">
               <label>Существующий счёт<select name="account_id" required></select></label>
               <button type="submit" class="secondary">Подключить</button>
             </form>
-            <form method="post" id="cash-account-create" class="compact-filters">
-              <label>Валюта нового счёта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
+            <form method="post" id="cash-account-create" class="grid">
+              <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
               <label id="cash-account-person">Владелец<select name="person_id"></select></label>
-              <button type="submit" class="secondary">Создать счёт</button>
+              <label>Сколько денег на счёте<input name="opening_amount" inputmode="decimal" placeholder="Например, 25000" aria-describedby="cash-opening-help" required></label>
+              <label>На какую дату<input name="opening_date" type="date" required></label>
+              <p id="cash-opening-help" class="muted-copy span">Укажите остаток по выписке или сумму наличных. Если денег нет, введите 0. Это не доход и не банковская операция.</p>
+              <button type="submit" class="primary span">Создать счёт</button>
             </form>
           </div>
+          <p id="cash-account-status" role="status" aria-live="polite"></p>
           <div id="cash-account-linked" class="stack" hidden>
             <p id="cash-account-name" class="muted-copy"></p>
             <strong id="cash-account-balance" class="capital-value"></strong>
@@ -315,10 +319,10 @@
             </div>
             <h3>Последние операции</h3>
             <div id="cash-account-history-empty" class="stack">
-              <p>Операций пока нет. Если на счёте уже есть деньги, запишите начальный остаток.</p>
+              <p>Операций пока нет. Если начальный остаток равен нулю, дополнительных действий не требуется.</p>
               <details class="explanation">
-                <summary>Как указать текущий остаток</summary>
-                <p>В журнале добавьте счёт типа «Начальные остатки» в той же валюте. Затем запишите операцию: списать с начальных остатков, зачислить на этот денежный счёт. Укажите дату и сумму. Это не доход.</p>
+                <summary>Как внести начальный остаток для старого счёта</summary>
+                <p>Только если этот счёт был создан раньше, а деньги ещё не учтены: в журнале добавьте счёт типа «Начальные остатки» в той же валюте. Затем запишите операцию: списать с начальных остатков, зачислить на этот денежный счёт. Укажите дату и сумму. Это не доход.</p>
                 <p><a href="/cabinet/ledger#account-form">Открыть журнал операций</a></p>
               </details>
             </div>

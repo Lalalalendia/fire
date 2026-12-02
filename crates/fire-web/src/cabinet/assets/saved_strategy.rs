@@ -7,7 +7,8 @@ use axum::http::{HeaderMap, header};
 use axum::routing::get;
 use chrono::{Days, NaiveDate, Utc};
 use fire_core::{
-    DepositTerms, Money, SavedAccountScope, SavedStrategyInput, SavedTransfer, compare_saved_accounts,
+    DepositTerms, Money, SavedAccountScope, SavedStrategyInput, SavedTransfer,
+    compare_saved_accounts,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -223,16 +224,25 @@ async fn compare(
     let currency = cash[0].opening.currency;
     let money = |amount| Money::new(amount, currency);
     let account_index = |id| {
-        account_ids.iter().position(|&selected| selected == id).ok_or_else(|| {
-            ApiError::Bad("Перевод возможен только между выбранными счетами.".into())
-        })
+        account_ids
+            .iter()
+            .position(|&selected| selected == id)
+            .ok_or_else(|| {
+                ApiError::Bad("Перевод возможен только между выбранными счетами.".into())
+            })
     };
-    let transfers = request.transfers.iter().map(|transfer| Ok(SavedTransfer {
-        date: transfer.date,
-        from: account_index(transfer.from_account)?,
-        to: account_index(transfer.to_account)?,
-        amount: money(transfer.amount),
-    })).collect::<Result<Vec<_>, ApiError>>()?;
+    let transfers = request
+        .transfers
+        .iter()
+        .map(|transfer| {
+            Ok(SavedTransfer {
+                date: transfer.date,
+                from: account_index(transfer.from_account)?,
+                to: account_index(transfer.to_account)?,
+                amount: money(transfer.amount),
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
     let account_info = if multi_account {
         Some(json!(cash.iter().map(|account| json!({"id":account.id,"label":account.label,"opening":account.opening})).collect::<Vec<_>>()))
     } else {

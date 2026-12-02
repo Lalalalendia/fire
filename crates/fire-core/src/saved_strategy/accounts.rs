@@ -70,7 +70,11 @@ impl<'a> AccountProjection<'a> {
             if !(decision_on..=input.horizon).contains(&transfer.date) {
                 return Err(CalculationError::InvalidDate("дата перевода"));
             }
-            if transfer.amount.checked(currency, "сумма перевода")?.is_zero() {
+            if transfer
+                .amount
+                .checked(currency, "сумма перевода")?
+                .is_zero()
+            {
                 return Err(CalculationError::InvalidAmount("сумма перевода"));
             }
         }

@@ -1,3 +1,4 @@
+mod account_risks;
 mod activity;
 mod forecast_plans;
 mod months;
@@ -238,13 +239,7 @@ pub(super) async fn calendar(
             return Err(ApiError::NotFound);
         }
     }
-    let opening: Vec<(String, Decimal)> = sqlx::query_as(
-        "SELECT a.currency, coalesce(sum(e.amount) FILTER (WHERE o.happened_on <= $2), 0)
-         FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.profile_id=a.profile_id AND e.account_id=a.id
-         LEFT JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
-         WHERE a.profile_id=$1 AND a.kind='cash'
-           AND ($3::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$3) GROUP BY a.currency",
-    ).bind(owner).bind(range.as_of).bind(range.person_id).fetch_all(&mut *tx).await?;
+    let accounts = account_risks::opening(&mut tx, owner, range.as_of, range.person_id).await?;
     let plans = forecast_plans(
         &mut tx,
         owner,
@@ -269,13 +264,10 @@ pub(super) async fn calendar(
             (Vec::new(), Vec::new())
         };
     tx.commit().await?;
-    let parse_currency = |value: String| {
-        serde_json::from_value::<Currency>(json!(value)).map_err(|_| ApiError::Internal)
-    };
-    let balances: BTreeMap<_, _> = opening
-        .into_iter()
-        .map(|(currency, amount)| Ok((parse_currency(currency)?, amount)))
-        .collect::<Result<_, ApiError>>()?;
+    let mut balances = BTreeMap::<Currency, Decimal>::new();
+    for account in &accounts {
+        *balances.entry(parse_currency(&account.currency)?).or_default() += account.amount;
+    }
     let opening: Vec<_> = balances
         .iter()
         .map(|(currency, amount)| Money::new(*amount, *currency))
@@ -289,6 +281,7 @@ pub(super) async fn calendar(
             label: "Остаток на дату факта".into(),
         });
     }
+    let mut account_events = Vec::new();
     for plan in plans
         .into_iter()
         .filter(|plan| plan.remaining > Decimal::ZERO)
@@ -299,31 +292,40 @@ pub(super) async fn calendar(
             currency,
             amount: original,
             remaining,
-            ..
+            account_id,
         } = plan;
-        events.push(CashEvent {
-            date: date.max(range.as_of),
-            direction: if original.is_sign_negative() {
-                Flow::Out
-            } else {
-                Flow::In
+        account_events.push((
+            account_id,
+            CashEvent {
+                date: date.max(range.as_of),
+                direction: if original.is_sign_negative() {
+                    Flow::Out
+                } else {
+                    Flow::In
+                },
+                amount: Money::new(remaining, parse_currency(&currency)?),
+                label: if date < range.as_of {
+                    format!("{label} • срок {date}")
+                } else {
+                    label
+                },
             },
-            amount: Money::new(remaining, parse_currency(currency)?),
-            label: if date < range.as_of {
-                format!("{label} • срок {date}")
-            } else {
-                label
-            },
-        });
+        ));
     }
-    events.extend(interest_events);
+    account_events.extend(interest_events);
+    events.extend(account_events.iter().map(|(_, event)| event.clone()));
     let forecast =
         forecast(&opening, &[], &events).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let account_forecasts = account_risks::project(&accounts, range.as_of, &account_events)?;
     let months = months::summarize(&forecast, range.as_of, range.through);
     Ok(Json(
         json!({"as_of": range.as_of, "through": range.through, "forecast": forecast,
-            "months": months, "interest_notes": interest_notes}),
+            "months": months, "interest_notes": interest_notes, "account_forecasts": account_forecasts}),
     ))
+}
+
+fn parse_currency(value: &str) -> Result<Currency, ApiError> {
+    serde_json::from_value(json!(value)).map_err(|_| ApiError::Internal)
 }
 
 #[derive(Deserialize)]

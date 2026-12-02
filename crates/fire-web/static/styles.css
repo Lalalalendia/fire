@@ -298,6 +298,13 @@ textarea {
 .calendar-currency { min-width: 0; border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .calendar-currency h4 { margin: 0; font-size: var(--font-small); }
 .calendar-risk { color: var(--error); font-size: var(--font-label); font-weight: 650; }
+.calendar-account-risks { min-width: 0; }
+.calendar-account-risks h4 { font-size: var(--font-small); }
+.calendar-account-risk { background: var(--notice-bg); padding: var(--space-3); border-radius: var(--radius-tile); min-width: 0; overflow-wrap: anywhere; }
+.calendar-account-risk-amount { color: var(--error); font-weight: 650; font-variant-numeric: tabular-nums; }
+.calendar-account-event { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-2); font-size: var(--font-small); overflow-wrap: anywhere; }
+.calendar-account-event strong { font-variant-numeric: tabular-nums; }
+.calendar-account-risk details > summary { padding-inline: 0; }
 #object-calendar-rows .scroll { max-width: 100%; }
 .capital-card { display: grid; gap: 10px; padding: 18px; }
 .capital-value { display: block; font-size: var(--font-total); font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

@@ -192,7 +192,7 @@ pub(in crate::cabinet) async fn calendar_interest(
     today: NaiveDate,
     through: NaiveDate,
     plans: &[ForecastPlan],
-) -> Result<(Vec<CashEvent>, Vec<String>), ApiError> {
+) -> Result<(Vec<(Uuid, CashEvent)>, Vec<String>), ApiError> {
     let rows: Vec<CalendarSavings> = sqlx::query_as(
         "SELECT o.label,c.account_id,o.settings
          FROM financial_objects o
@@ -242,6 +242,7 @@ pub(in crate::cabinet) async fn calendar_interest(
         if projection.excludes_overdue_plans {
             notes.push(format!("{}: планы со сроком сегодня или раньше не влияют на расчёт процентов до фактического исполнения.", row.label));
         }
+        let payout = projection.payout_account_id.ok_or(ApiError::Internal)?;
         for projected in projection.credits {
             let credit = projected.credit;
             if credit.interest.amount.is_zero() {
@@ -255,12 +256,15 @@ pub(in crate::cabinet) async fn calendar_interest(
                 Some(target) => format!("Выплата процентов (прогноз) · {target} ← {}", row.label),
                 None => format!("Капитализация (прогноз) · {}", row.label),
             };
-            events.push(CashEvent {
-                date: credit.date,
-                direction: Flow::In,
-                amount: credit.interest,
-                label: label.chars().take(160).collect(),
-            });
+            events.push((
+                payout,
+                CashEvent {
+                    date: credit.date,
+                    direction: Flow::In,
+                    amount: credit.interest,
+                    label: label.chars().take(160).collect(),
+                },
+            ));
         }
     }
     Ok((events, notes))

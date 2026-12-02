@@ -91,7 +91,34 @@ assert.equal(one.months.length,2);
 assert.equal(one.months.find(m=>m.currency==="RUB").event_count,1);
 assert.equal(minor(one.months.find(m=>m.currency==="RUB").closing),84999n);
 
-// Real served template and scripts; read-only fixture from the PostgreSQL test.
+// Extra money in the same currency cannot cover a specific account automatically.
+const spare=await account("Запас на другом счёте","cash","RUB",self);
+await operation("Запас","2024-01-01",[{account_id:spare,amount:"500"},{account_id:equity,amount:"-500"}]);
+const beforeRead=(await call("/export",200,{cookie})).data;
+const masked=(await call(query,200,{cookie})).data;
+assert.equal(masked.forecast.first_shortfall.RUB,undefined);
+const accountForecast=masked.account_forecasts.find(row=>row.account_id===rub);
+assert.equal(accountForecast.shortfall.date,"2024-01-31");
+assert.equal(minor(accountForecast.shortfall.amount),10001n);
+assert.equal(minor(accountForecast.shortfall.opening),84999n);
+assert.equal(minor(accountForecast.shortfall.closing),9999n);
+assert.deepEqual(accountForecast.shortfall.events.map(e=>[e.direction,minor(e.amount)]),[["out",95000n],["in",20000n]]);
+assert.equal(masked.account_forecasts.find(row=>row.account_id===spare).shortfall,null);
+assert.equal(minor(masked.account_forecasts.find(row=>row.account_id===spare).closing),50000n);
+for(const [currency,closing] of Object.entries(masked.forecast.closing)){
+    assert.equal(masked.account_forecasts.filter(row=>row.currency===currency).reduce((sum,row)=>sum+minor(row.closing),0n),minor(closing));
+}
+assert.deepEqual((await call(query+"&person_id="+family,200,{cookie})).data.account_forecasts.map(row=>row.account_id),[usd]);
+assert.deepEqual((await call(query,200,{cookie:other})).data.account_forecasts,[]);
+assert.deepEqual((await call("/export",200,{cookie})).data,beforeRead);
+const negative=await account("Отрицательный остаток","cash","RUB",self);
+await operation("Отрицательный остаток","2024-01-28",[{account_id:negative,amount:"-0.01"},{account_id:equity,amount:"0.01"}]);
+const negativeForecast=(await call(query,200,{cookie})).data.account_forecasts.find(row=>row.account_id===negative);
+assert.equal(negativeForecast.shortfall.date,"2024-01-29");
+assert.equal(minor(negativeForecast.shortfall.amount),1n);
+assert.deepEqual(negativeForecast.shortfall.events,[]);
+
+// Real served template and scripts; read-only fixtures from the PostgreSQL test.
 const pages=new Map();
 for(const path of ["/cabinet","/object-calendar.js","/object-cards.js","/styles.css"]){
     const res=await fetch(origin+path);assert.equal(res.status,200,path);
@@ -99,7 +126,7 @@ for(const path of ["/cabinet","/object-calendar.js","/object-cards.js","/styles.
 }
 const script=`<script type="module">
 import { renderCalendar, showCalendar, clearCalendar } from "/object-calendar.js";
-const fixture=__FIXTURE__, check=(condition,message)=>{if(!condition)throw Error(message);};
+const {fixture,masked}=__FIXTURE__, check=(condition,message)=>{if(!condition)throw Error(message);};
 try {
     const $=id=>document.getElementById(id);
     $("object-workspace").hidden=false;
@@ -133,13 +160,24 @@ try {
     check(form.elements.through.value.slice(0,7)===form.elements.as_of.value.slice(0,7),"End-of-month shortcut");
     check(errors.length===0,"No UI errors");
     check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,"No page overflow");
+    renderCalendar(masked);
+    const pooled=document.querySelector('.calendar-forecast[data-currency="RUB"]');
+    check(pooled.textContent.includes("По общему остатку дефицита нет"),"Pooled balance remains distinct");
+    const accountRisk=pooled.querySelector(".calendar-account-risk");
+    check(accountRisk.textContent.includes("Деньги")&&accountRisk.textContent.includes("Нехватка 100,01 ₽ · 31.01.2024"),"Account and exact shortage visible");
+    check(accountRisk.textContent.includes("В начале дня: 849,99 ₽")&&accountRisk.textContent.includes("в конце: 99,99 ₽"),"Intraday rather than closing balance");
+    check(!accountRisk.querySelector("details").open,"Event details initially collapsed");
+    accountRisk.querySelector("summary").click();
+    check(accountRisk.querySelector("details").open&&accountRisk.textContent.includes("Обязательный платёж")&&accountRisk.textContent.includes("Зарплата"),"Same-day movements disclosed");
+    check(!pooled.querySelector('.calendar-account-risk[data-account="'+masked.account_forecasts.find(row=>row.label==="Запас на другом счёте").account_id+'"]'),"No false risk for spare account");
+    check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,"Account warnings fit viewport");
     renderCalendar({...fixture,months:[],forecast:{days:[],closing:{},minimum:{},first_shortfall:{}}});
     check($("object-calendar-table").hidden,"Empty forecast hides month list");
     clearCalendar();
     check(!$("object-calendar-totals").children.length&&!rows.children.length,"Clear private calendar state");
     document.body.dataset.result="passed";
 }catch(error){document.body.dataset.result="failed";document.body.append(String(error.stack??error));}
-</script>`.replace("__FIXTURE__",JSON.stringify(data).replace(/</g,"\\u003c"));
+</script>`.replace("__FIXTURE__",JSON.stringify({fixture:data,masked}).replace(/</g,"\\u003c"));
 pages.set("/cabinet",pages.get("/cabinet").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").replace("</body>",script+"</body>"));
 const server=createServer((req,res)=>{
     const path=new URL(req.url,"http://127.0.0.1").pathname;

@@ -17,6 +17,11 @@ const applyImport = document.querySelector("#apply-import");
 let previewed;
 let pendingOperation;
 let openedPlan;
+let openedMovement;
+
+const ledgerLink = new URLSearchParams(location.search);
+const movement = ledgerLink.get("movement");
+const movementAccount = ledgerLink.get("account_id");
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
 const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
@@ -68,6 +73,19 @@ function choices(select, accounts) {
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
+function openMovement(cashAccounts) {
+  if (openedMovement || !movementAccount || !["in", "out"].includes(movement)) return;
+  openedMovement = true;
+  if (!cashAccounts.some(account => account.id === movementAccount)) {
+    report("Счёт из ссылки недоступен.", true);
+    return;
+  }
+  const selected = movement === "in" ? debit : credit;
+  selected.value = movementAccount;
+  operation.elements.label.focus({preventScroll:true});
+  operation.scrollIntoView({block:"start"});
+}
+
 async function refresh() {
   try {
     const [accounts, operations, comparisons, plans, goals, portfolios, reminders] = await Promise.all([
@@ -114,12 +132,14 @@ async function refresh() {
       target.scrollIntoView({block:"start"});
       openedPlan = anchor;
     }
+    openMovement(cashAccounts);
   } catch (error) {
     if (!error.unauthorized) throw error;
     workspace.hidden = true;
     access.hidden = false;
     pendingOperation = undefined;
     pendingExchange = undefined;
+    openedMovement = false;
     clearImport();
     hideCode();
   }

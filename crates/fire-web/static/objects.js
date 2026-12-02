@@ -94,7 +94,9 @@ function hidePrivate() {
   $("people-list").replaceChildren();
   $("object-fields").replaceChildren();
   $("object-result").replaceChildren();
+  $("ownership-current").replaceChildren();
   $("ownership-history").replaceChildren();
+  $("ownership-status").textContent="";
   $("object-movement-rows").replaceChildren();
   $("object-movement-totals").replaceChildren();
   $("object-movement-form").reset();
@@ -119,9 +121,9 @@ function handle(form,action,errorTarget=null) {
     event.preventDefault();
     const button=form.querySelector('button[type="submit"]');
     button.disabled=true;report();
-    if(errorTarget)errorTarget.textContent="";
+    if(errorTarget){errorTarget.textContent="";errorTarget.removeAttribute("data-error");}
     try{await action(Object.fromEntries(new FormData(form)));}
-    catch(error){if(errorTarget)errorTarget.textContent=error.message;else report(error.message,true);}
+    catch(error){if(errorTarget){errorTarget.textContent=error.message;errorTarget.setAttribute("data-error","");}else report(error.message,true);}
     finally{button.disabled=false;}
   });
 }
@@ -204,28 +206,45 @@ async function loadList(after=null) {
 function showOwnership(object) {
   const history=object.ownership??[], latest=history[0];
   const panel=$("ownership-panel");
-  panel.hidden=people.length<=1||Boolean(object.margin_link);
-  if(panel.hidden||!latest)return;
-  $("ownership-note").textContent=object.kind==="cash"||object.settings?.type==="daily_savings"
-    ?"Сумма долей — 100%. Доли распределяют капитал, а доступные деньги и операции в календаре относятся к владельцу счёта в журнале."
-    :"Сумма положительных долей — ровно 100%. Доли не определяют фактические платежи.";
+  panel.hidden=people.length<=1||Boolean(object.margin_link)||!latest;
+  if(panel.hidden)return;
+  const on=today(), currentAssignment=history.find(item=>item.effective_on<=on);
   const active=people.filter(p=>!p.archived);
-  const names=new Map(people.map(p=>[p.id,p.label]));
+  const names=new Map(people.map(p=>[p.id,p.label+(p.archived?" · Архив":"")]));
+  const name=id=>names.get(id)??"—";
+  const distribution=item=>item.shares.map(s=>name(s.person_id)+" "+String(s.share_bps/100).replace(".",",")+"%").join(", ");
+  const formatDay=iso=>iso.split("-").reverse().join(".");
+  const dateLabel=item=>item.effective_on==="1900-01-01"?"Исходное распределение":formatDay(item.effective_on);
+  const upcoming=history.findLast(item=>item.effective_on>on);
+  const overview=$("ownership-current");
+  overview.replaceChildren(el("p",currentAssignment.effective_on==="1900-01-01"?dateLabel(currentAssignment):"Действует с "+dateLabel(currentAssignment)));
+  const metrics=el("div");metrics.className="capital-metrics";
+  for(const [label,value] of [["Доли в капитале",distribution(currentAssignment)],
+    ["На кого оформлен",name(currentAssignment.contract_person_id)],["Участник по денежному потоку",name(currentAssignment.flow_person_id)]]){
+    const entry=el("div");entry.append(el("span",label),el("strong",value));metrics.append(entry);
+  }
+  overview.append(metrics);
+  if(upcoming)overview.append(el("p","Следующее распределение с "+formatDay(upcoming.effective_on)));
   const shares=new Map(latest.shares.map(s=>[s.person_id,s.share_bps]));
   for(const name of ["contract_person_id","flow_person_id"]) {
     const select=ownershipForm.elements[name];
-    select.replaceChildren(...active.map(p=>new Option(p.label,p.id)));
-    select.value=latest[name];
+    select.replaceChildren(new Option("Выбрать участника",""),...active.map(p=>new Option(p.label,p.id)));
+    select.value=active.some(p=>p.id===latest[name])?latest[name]:"";
   }
-  ownershipForm.elements.effective_on.value=latest.effective_on>today()?latest.effective_on:today();
+  ownershipForm.elements.effective_on.min=latest.effective_on;
+  ownershipForm.elements.effective_on.value=latest.effective_on>on?latest.effective_on:on;
   $("share-fields").replaceChildren(...active.map(p=>{
     const label=el("label",p.label+" · доля, %"), input=el("input");
     input.name="share_"+p.id;input.inputMode="decimal";input.value=String((shares.get(p.id)??0)/100);
     label.append(input);return label;
   }));
-  $("ownership-history").replaceChildren(el("h3","История принадлежности"),...history.map(h=>
-    el("p",h.effective_on+" · "+h.shares.map(s=>(names.get(s.person_id)??"Архив")+" "+s.share_bps/100+"%").join(", ")
-      +" · оформлен: "+(names.get(h.contract_person_id)??"—")+" · денежный поток: "+(names.get(h.flow_person_id)??"—"))));
+  const otherAssignments=history.filter(item=>item!==currentAssignment);
+  $("ownership-history-panel").hidden=!otherAssignments.length;
+  $("ownership-history-panel").querySelector("summary").textContent=upcoming?"История и будущие изменения":"История распределения";
+  $("ownership-history").replaceChildren(...otherAssignments.map(item=>el("p",
+    dateLabel(item)+" · "+distribution(item)+" · Оформлен на "+name(item.contract_person_id)
+    +" · Участник по денежному потоку — "+name(item.flow_person_id))));
+  $("ownership-editor").hidden=object.archived;
   ownershipForm.querySelector('button[type="submit"]').disabled=object.archived;
 }
 async function loadDetail() {
@@ -373,6 +392,9 @@ handle(ownershipForm,async fields=>{
   if(shares.reduce((sum,s)=>sum+s.share_bps,0)!==10000)throw new Error("Сумма долей должна быть 100%.");
   await api("/objects/"+current.id+"/ownership",{revision:current.revision,effective_on:fields.effective_on,
     contract_person_id:fields.contract_person_id,flow_person_id:fields.flow_person_id,shares});
-  await loadDetail();report("Принадлежность сохранена.");
-});
+  await loadDetail();
+  const editor=$("ownership-editor");editor.open=false;
+  editor.querySelector("summary").focus({preventScroll:true});
+  $("ownership-status").textContent="Распределение сохранено.";
+},$("ownership-status"));
 refresh().catch(e=>report(e.message,true));

@@ -306,6 +306,9 @@ textarea {
 #object-detail > .panel > p { font-size: var(--font-small); color: var(--muted); }
 #object-detail .scroll { max-width: 100%; }
 #objects-status:empty { display: none; }
+#ownership-panel { overflow-wrap: anywhere; }
+#ownership-status:empty { display: none; }
+#ownership-status[data-error] { color: var(--error); }
 @media (max-width: 800px) {
   #object-list { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth, objects::calculations::scenario_loan};
+use super::daily_savings::strategy_sources;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
@@ -63,6 +64,8 @@ struct Selection {
     extra_accounts: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     transfers: Vec<Transfer>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    include_savings_interest: bool,
     allocation: Decimal,
     reserve: Decimal,
     horizon: NaiveDate,
@@ -220,6 +223,11 @@ async fn compare(
         request.horizon,
     )
     .await?;
+    let (savings, savings_sources) = if request.include_savings_interest {
+        strategy_sources(&mut tx, owner, &account_ids, today, request.horizon).await?
+    } else {
+        (vec![], vec![])
+    };
     tx.commit().await?;
     let currency = cash[0].opening.currency;
     let money = |amount| Money::new(amount, currency);
@@ -256,6 +264,7 @@ async fn compare(
             .collect(),
         loan_accounts,
         transfers,
+        savings,
     };
     let source = SavedStrategyInput {
         as_of: today,
@@ -270,6 +279,9 @@ async fn compare(
     let calculated = compare_saved_accounts(&source, &loan_terms, &deposit_terms, &scope)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut result = json!(calculated);
+    if request.include_savings_interest {
+        result["savings_sources"] = json!(savings_sources);
+    }
     if !request.transfers.is_empty() {
         result["transfers"] = json!(request.transfers);
     }
@@ -299,9 +311,14 @@ async fn compare(
     }
     if let Some(save) = save {
         let mut snapshot = json!(source);
-        if multi_account {
+        if multi_account || !scope.savings.is_empty() {
             snapshot["account_scope"] = json!(scope);
+        }
+        if multi_account {
             snapshot["accounts"] = result["accounts"].clone();
+        }
+        if request.include_savings_interest {
+            snapshot["savings_sources"] = result["savings_sources"].clone();
         }
         snapshot["object_revisions"] = json!({"loan": loans[0].4, "deposit": deposits[0].3});
         if grouped {

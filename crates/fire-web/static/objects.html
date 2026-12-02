@@ -12,7 +12,10 @@
 <body class="cabinet-layout">
   <!-- fire-navigation -->
   <main class="page cabinet-page">
-    <div class="title"><h1 id="page-title">Мои финансы</h1></div>
+    <div class="title objects-heading">
+      <h1 id="page-title">Мои финансы</h1>
+      <button id="object-logout" type="button" class="secondary" hidden>Выйти</button>
+    </div>
     <p id="objects-status" role="status" aria-live="polite"></p>
     <form method="post" id="object-access" class="panel parameters compact auth-card" hidden>
       <h2>Личный кабинет</h2>
@@ -34,7 +37,6 @@
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
         <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
-        <button id="object-logout" type="button" class="secondary">Выйти</button>
       </div>
       <div id="object-recovery-result" class="panel parameters stack" hidden>
         <strong>Сохраните одноразовый код восстановления</strong>
@@ -76,21 +78,24 @@
         <section id="cabinet-view-calendar" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
           <div class="panel parameters stack">
-            <div class="calendar-presets" aria-label="Быстрый выбор периода">
-              <button type="button" class="secondary" data-calendar-months="1">До конца месяца</button>
-              <button type="button" class="secondary" data-calendar-months="3">3 месяца</button>
-              <button type="button" class="secondary" data-calendar-months="12">12 месяцев</button>
+            <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза">
+              <button type="button" class="secondary" data-calendar-months="1" aria-pressed="false">До конца месяца</button>
+              <button type="button" class="secondary" data-calendar-months="3" aria-pressed="false">3 месяца</button>
+              <button type="button" class="secondary" data-calendar-months="12" aria-pressed="false">12 месяцев</button>
             </div>
-            <form method="post" id="object-calendar-form" class="compact-filters">
-              <label id="calendar-person-label">Человек<select name="person_id"></select></label>
-              <label>Остатки на дату<input name="as_of" type="date" required></label>
-              <label>Прогноз до<input name="through" type="date" required></label>
-              <button type="submit" class="secondary">Показать период</button>
-            </form>
+            <details class="calendar-filters">
+              <summary>Настроить прогноз</summary>
+              <form method="post" id="object-calendar-form" class="compact-filters">
+                <label id="calendar-person-label">Человек<select name="person_id"></select></label>
+                <label>Остатки на дату<input name="as_of" type="date" required></label>
+                <label>Прогноз до<input name="through" type="date" required></label>
+                <button type="submit" class="secondary">Применить</button>
+              </form>
+            </details>
           </div>
-          <details id="calendar-actual" class="panel parameters stack">
+          <details id="calendar-actual" class="panel">
             <summary>Фактические операции</summary>
-            <div class="stack">
+            <div class="parameters stack">
               <div class="panel-heading">
                 <form method="post" id="calendar-actual-period" class="compact-filters">
                   <label>С<input name="from" type="date" required></label>

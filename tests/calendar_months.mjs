@@ -118,6 +118,10 @@ try {
     check(rows.children[1].textContent.includes("Нет неисполненных движений"),"Empty month preserves balances");
     check(rows.children[2].textContent.includes("2024-03-03"),"Currency-specific deficit");
     check(!rows.textContent.includes("Остаток на дату факта"),"Synthetic opening excluded from events");
+    const rubForecast=document.querySelector('.calendar-forecast[data-currency="RUB"]');
+    const next=rubForecast.querySelector(".calendar-next-payment").textContent;
+    check(next.includes("29.01.2024")&&next.includes("срок 2024-01-28")&&next.includes("−100,01 ₽"),"Overdue payment keeps original deadline and unmatched amount");
+    check(rubForecast.querySelector(".calendar-risk").textContent.includes("31.01.2024"),"Overview shows the first deficit date");
     const form=$("object-calendar-form");
     form.elements.person_id.value="family";
     await form.onsubmit(new Event("submit",{cancelable:true}));

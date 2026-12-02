@@ -7,6 +7,8 @@ const money=formatMoney;
 const nonzero=event=>!(/^-?0+(?:\.0+)?$/).test(String(event.amount.amount));
 const monthName=value=>new Intl.DateTimeFormat("ru",{month:"long",year:"numeric",timeZone:"UTC"})
   .format(new Date(value.slice(0,7)+"-01T00:00:00Z"));
+const dayFormat=new Intl.DateTimeFormat("ru",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"});
+const dayName=value=>dayFormat.format(new Date(value+"T00:00:00Z"));
 let calendarSequence=0;
 function metrics(container,entries) {
   const grid=el("div");grid.className="capital-metrics";
@@ -16,8 +18,26 @@ function metrics(container,entries) {
   container.append(grid);
 }
 function risk(container,on) {
-  const line=el("p",on?"Дефицит возможен с "+on:"Дефицита по этому прогнозу нет");
+  const line=el("p",on?"Дефицит возможен с "+dayName(on):"Дефицита по этому прогнозу нет");
   line.className=on?"calendar-risk":"muted-copy";container.append(line);
+}
+function nextPayment(container,day) {
+  if(!day)return;
+  const payments=day.events.filter(event=>event.direction==="out"&&nonzero(event));
+  const block=el("div");block.className="calendar-next-payment";
+  const label=el("p",(payments.length===1?"Ближайший платёж":"Ближайшие платежи")+" · "+dayName(day.date));
+  label.className="muted-copy";block.append(label);
+  const line=event=>{
+    const row=el("p");row.className="calendar-payment-line";
+    row.append(el("span",event.label),el("strong","−"+money(event.amount)));return row;
+  };
+  block.append(...payments.slice(0,2).map(line));
+  if(payments.length>2){
+    const rest=el("details");
+    rest.append(el("summary","Другие платежи в этот день ("+(payments.length-2)+")"),...payments.slice(2).map(line));
+    block.append(rest);
+  }
+  container.append(block);
 }
 function dayTable(days) {
   const scroll=el("div");scroll.className="scroll";
@@ -40,14 +60,15 @@ function dayTable(days) {
   }
   table.append(body);scroll.append(table);return scroll;
 }
-export function renderCalendar(data) {
+export function renderCalendar(data,person="Все участники") {
   const {forecast,months,as_of,through}=data;
   const totals=$("object-calendar-totals"),rows=$("object-calendar-rows");
-  totals.replaceChildren();rows.replaceChildren();
-  for(const note of data.interest_notes??[]){
-    const line=el("p",note);line.className="muted-copy";totals.append(line);
-  }
-  const grouped=new Map(), first=new Map(), days=new Map();
+  const period=el("p",dayName(as_of)+" — "+dayName(through)+" · "+person);
+  period.className="muted-copy";
+  const heading=el("div");heading.className="calendar-heading";
+  heading.append(el("h3","Прогноз"),period);
+  totals.replaceChildren(heading);rows.replaceChildren();
+  const grouped=new Map(), first=new Map(), days=new Map(), payments=new Map();
   for(const month of months){
     const key=month.from.slice(0,7);
     if(!grouped.has(key))grouped.set(key,[]);
@@ -56,16 +77,24 @@ export function renderCalendar(data) {
   }
   for(const day of forecast.days){
     if(!day.events.some(nonzero))continue;
+    // Forecast days arrive in date order. Exclude receipts and the zero opening event.
+    if(!payments.has(day.currency)&&day.events.some(event=>event.direction==="out"&&nonzero(event)))payments.set(day.currency,day);
     const key=day.date.slice(0,7)+"/"+day.currency;
     if(!days.has(key))days.set(key,[]);
     days.get(key).push(day);
   }
   for(const [currency,closing] of Object.entries(forecast.closing)){
-    const card=el("section");card.className="panel parameters stack";
-    card.append(el("h3","Прогноз · "+currency));
-    metrics(card,[["Фактические деньги на "+as_of,money(first.get(currency).opening)],
-      ["Ожидаемый остаток на "+through,money(closing)],["Минимум за период",money(forecast.minimum[currency])]]);
-    risk(card,forecast.first_shortfall[currency]);totals.append(card);
+    const card=el("section");card.className="panel parameters stack calendar-forecast";
+    card.dataset.currency=currency;
+    card.append(el("h4",currency));
+    risk(card,forecast.first_shortfall[currency]);
+    nextPayment(card,payments.get(currency));
+    metrics(card,[["Фактический остаток",money(first.get(currency).opening)],
+      ["Остаток к концу периода",money(closing)],["Минимум за период",money(forecast.minimum[currency])]]);
+    totals.append(card);
+  }
+  for(const note of data.interest_notes??[]){
+    const line=el("p",note);line.className="muted-copy";totals.append(line);
   }
   if(!months.length){
     const empty=el("div");empty.className="panel empty-state";
@@ -109,6 +138,7 @@ function bind(form,action,report,disabled=false) {
 export function clearCalendar() {
   calendarSequence++;
   $("object-calendar-table").hidden=true;
+  $("object-calendar-form").closest("details").open=false;
   for(const id of ["object-calendar-rows","object-calendar-totals"])$(id).replaceChildren();
   $("schedule-form").reset();
   $("schedule-form").elements.account_id.replaceChildren();
@@ -125,7 +155,8 @@ export async function showCalendar(people,api,report) {
   const horizon=months=>date(new Date(today.getFullYear(),today.getMonth()+months,0));
   if(!form.elements.as_of.value||form.elements.as_of.value>date(today))form.elements.as_of.value=date(today);
   if(!form.elements.through.value)form.elements.through.value=horizon(3);
-  for(const button of document.querySelectorAll("[data-calendar-months]")){
+  const presets=document.querySelectorAll("[data-calendar-months]");
+  for(const button of presets){
     button.onclick=()=>{
       form.elements.as_of.value=date(today);
       form.elements.through.value=horizon(Number(button.dataset.calendarMonths));
@@ -134,12 +165,19 @@ export async function showCalendar(people,api,report) {
   }
   async function load(fields) {
     const seq=++calendarSequence;
+    const person=select.value?select.selectedOptions[0].textContent:"Все участники";
     if(!fields.person_id)delete fields.person_id;
     try{
       const data=await api("/calendar?"+new URLSearchParams(fields));
-      if(seq===calendarSequence)renderCalendar(data);
+      if(seq!==calendarSequence)return;
+      renderCalendar(data,person);
+      for(const button of presets){
+        const active=data.as_of===date(today)&&data.through===horizon(Number(button.dataset.calendarMonths));
+        button.setAttribute("aria-pressed",String(active));
+      }
     }catch(error){
       if(seq!==calendarSequence)return;
+      for(const button of presets)button.setAttribute("aria-pressed","false");
       $("object-calendar-totals").replaceChildren(el("p","Не удалось загрузить прогноз."));
       $("object-calendar-rows").replaceChildren();
       $("object-calendar-table").hidden=true;

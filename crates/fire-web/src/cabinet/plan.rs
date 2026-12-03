@@ -266,7 +266,9 @@ pub(super) async fn calendar(
     tx.commit().await?;
     let mut balances = BTreeMap::<Currency, Decimal>::new();
     for account in &accounts {
-        *balances.entry(parse_currency(&account.currency)?).or_default() += account.amount;
+        *balances
+            .entry(parse_currency(&account.currency)?)
+            .or_default() += account.amount;
     }
     let opening: Vec<_> = balances
         .iter()

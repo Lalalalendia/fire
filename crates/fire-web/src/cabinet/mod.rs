@@ -120,6 +120,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         .route("/api/v1/cabinet/login", post(auth::login))
         .route("/api/v1/cabinet/recover", post(auth::recover))
         .route("/api/v1/cabinet/logout", post(auth::logout))
+        .merge(auth::session_routes())
         .route(
             "/api/v1/cabinet/accounts",
             get(ledger::accounts).post(ledger::create_account),

@@ -1,3 +1,5 @@
+mod sessions;
+
 use std::sync::OnceLock;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
@@ -13,6 +15,10 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet};
+
+pub(super) fn session_routes() -> axum::Router<Cabinet> {
+    sessions::routes()
+}
 
 const COOKIE: &str = "fire_session";
 const SESSION_SECONDS: u32 = 30 * 24 * 60 * 60;

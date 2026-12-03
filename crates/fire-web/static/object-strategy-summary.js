@@ -53,7 +53,12 @@ export function summarizeStrategies(data) {
   if(complete)for(const row of eligible)if(best===null||row.net>best)best=row.net;
   return rows.map(row=>({...row,leading:best!==null&&row.risk==="clear"&&row.net===best}));
 }
-const riskDate=risk=>risk.date+(risk.label?" · "+risk.label:"");
+// Keep ISO dates in the model and format only read-only presentation values.
+export function formatStrategyDate(value) {
+  return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)
+    ?value.split("-").reverse().join("."):value??"—";
+}
+const riskDate=risk=>formatStrategyDate(risk.date)+(risk.label?" · "+risk.label:"");
 function metric(label,money) {
   const item=el("div",undefined,"strategy-result-metric");
   item.append(el("small",label),el("strong",formatMoney(money)));
@@ -67,37 +72,43 @@ export function renderStrategyOverview(container,data,variantName) {
   const count=risk=>rows.filter(row=>row.risk===risk).length;
   const summary=el("div",undefined,"stack");
   const leaders=rows.filter(row=>row.leading);
-  const heading=el("h4","Главное");
-  summary.append(heading);
   const warning=count("shortfall"),reserve=count("reserve"),clear=count("clear");
-  if(warning||reserve)summary.append(el("p",
-    "Нехватка денег: "+warning+" из "+rows.length+" · ниже резерва без нехватки: "+reserve+".",
-    "strategy-risk-summary"));
+  const allLeading=rows.length>1&&leaders.length===rows.length;
+  const riskNotes=[];
+  if(warning)riskNotes.push("Нехватка денег: "+warning+" из "+rows.length);
+  if(reserve)riskNotes.push("Ниже резерва без нехватки: "+reserve+" из "+rows.length);
+  if(riskNotes.length)summary.append(el("p",riskNotes.join(" · ")+".","strategy-risk-summary"));
   if(incomplete||!rows.length)summary.append(el("p","Не все суммы или риски определены. Лидер не выделен.","strategy-risk-summary"));
-  else if(!clear)summary.append(el("p","Ни один вариант не сохраняет заданный резерв без нехватки денег. Проверьте сумму решения и план платежей.","strategy-risk-summary"));
-  else if(leaders.length)summary.append(el("p",
-    (leaders.length>1?"Одинаковый наибольший расчётный капитал: ":"Наибольший расчётный капитал: ")+
-    leaders.map(row=>variantName(row.variant)).join("; ")+". Среди вариантов без расчётной нехватки и снижения ниже резерва."));
-  summary.append(el("p","Прогноз относится только к выбранным счетам, договорам и периоду. Это не гарантия фактической доступности денег.","muted-copy"));
+  else if(!clear)summary.append(el("p","Ни один вариант не проходит проверку резерва и дефицита.","strategy-risk-summary"));
+  else if(leaders.length){
+    const lead=allLeading?"Чистый капитал одинаков во всех вариантах ("+rows.length+")"
+      :leaders.length>1?"Одинаковый максимальный капитал у "+leaders.length+" вариантов"
+      :"Максимальный чистый капитал";
+    summary.append(el("p",lead+": "+formatMoney(leaders[0].variant.net)+
+      ". Без расчётного дефицита и нарушения резерва.","strategy-result-verdict"));
+  }
+  summary.append(el("p","Чистый капитал — деньги на счетах плюс новый вклад минус долг. Остатки на счетах — общий прогноз, а не гарантия денег для платежа на конкретном счёте. Только выбранные объекты и период.","muted-copy"));
   container.append(summary);
   const grid=el("div",undefined,"strategy-result-grid");
+  grid.toggleAttribute("data-all-leading",allLeading);
   for(const row of rows){
     const card=el("article",undefined,"strategy-result-card stack");
     card.dataset.risk=row.risk;
-    const title=el("h4",variantName(row.variant));
+    const title=el("div",undefined,"strategy-result-title");
+    title.append(el("h4",variantName(row.variant)));
+    if(row.leading){
+      card.dataset.leading="";
+      if(!allLeading)title.append(el("span","Макс. капитал","strategy-result-leading"));
+    }
     card.append(title);
     let status;
     if(row.shortfall)status="Нехватка денег с "+riskDate(row.shortfall);
     else if(row.reserve)status="Ниже резерва с "+riskDate(row.reserve);
-    else status=row.complete?"По расчёту резерва хватает":"Риск не определён";
+    else status=row.complete?"Резерв сохранён по расчёту":"Риск не определён";
     card.append(el("p",status,"strategy-result-risk"));
     if(!row.complete&&(row.shortfall||row.reserve))card.append(el("p","Часть данных не определена.","muted-copy"));
-    if(row.leading){
-      card.dataset.leading="";
-      card.append(el("p","Наибольший капитал среди вариантов без выявленных нарушений","strategy-result-leading"));
-    }
     const metrics=el("div",undefined,"strategy-result-metrics");
-    metrics.append(metric("Капитал сценария",row.variant.net),metric("Деньги на конец периода",row.variant.cash));
+    metrics.append(metric("Чистый капитал",row.variant.net),metric("Деньги на счетах",row.variant.cash));
     card.append(metrics);grid.append(card);
   }
   container.append(grid);

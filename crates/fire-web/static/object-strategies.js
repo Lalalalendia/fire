@@ -8,6 +8,7 @@ const history=$("object-strategy-history"), historyList=$("object-strategy-histo
 const accountDetails=$("object-strategy-account-details"), accountRows=$("object-strategy-account-rows");
 const transferRows=$("object-strategy-transfer-rows"), addTransfer=$("object-strategy-add-transfer");
 const transferDetails=$("object-strategy-transfers"), transferSummary=$("object-strategy-transfer-summary");
+const savingsDetails=$("object-strategy-savings"), savingsRows=$("object-strategy-savings-rows");
 const labels={baseline:"По графику",reduce_term:"Сократить срок",reduce_payment:"Снизить платёж",deposit:"Открыть вклад"};
 let load=null, generation=0;
 let transferAccounts=[];
@@ -66,6 +67,7 @@ export function clearSavedStrategies() {
   $("object-strategy-account-note").textContent="";
   transferRows.replaceChildren();transferAccounts=[];transferDetails.open=false;addTransfer.onclick=null;updateTransferChoices();
   transferSummary.hidden=true;transferSummary.replaceChildren();
+  savingsDetails.hidden=true;savingsDetails.open=false;savingsRows.replaceChildren();$("object-strategy-savings-note").textContent="";
   accountDetails.hidden=true;
   accountDetails.open=false;
   accountRows.replaceChildren();
@@ -125,13 +127,28 @@ function render(data,savedLabel="") {
       formatMoney(forecast.closing[currency]),formatMoney(forecast.minimum[currency]),
       forecast.first_shortfall[currency]??"—",forecast.first_below_reserve[currency]??"—"]);
   })):[]));
+  const sources=data.savings_sources;
+  savingsDetails.hidden=sources===undefined;
+  savingsDetails.open=Boolean(sources?.length);
+  $("object-strategy-savings-note").textContent=sources?.length
+    ?"Выплачиваемые проценты включены в деньги каждого варианта. При совпадении с ручным планом поступления расчётная выплата не добавлена повторно. Невыплаченные проценты показаны отдельно.":"Среди выбранных счетов нет действующих накопительных договоров.";
+  savingsRows.replaceChildren(...(data.variants.flatMap(variant=>(variant.savings??[]).map(item=>{
+    const source=sources?.find(row=>row.account===item.account);
+    const manual=item.credits.filter(credit=>credit.manual_plan).map(credit=>credit.date);
+    const note=item.error?"Расчёт недоступен: "+item.error:manual.length?"Ручной план: "+manual.join(", "):"—";
+    return tableRow([variantName(variant),source?.label??"—",source?.payout_label??"—",
+      item.error?"—":formatMoney(item.added_interest),
+      item.pending_interest?formatMoney(item.pending_interest):"—",note]);
+  }))));
   renderStrategyOverview($("object-strategy-summary"),data,variantName);
   $("object-strategy-full-details").open=false;
   result.hidden=false;
   $("object-strategy-results-heading").focus();
   const warning=data.variants.some(variant=>(variant.account_forecasts??[variant.forecast])
     .some(forecast=>Object.keys(forecast.first_shortfall).length));
-  displayMessage([data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":""
+  const incomplete=data.variants.some(variant=>variant.savings?.some(item=>item.error));
+  displayMessage([data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":"",
+    incomplete?"В некоторых вариантах проценты не рассчитаны. Проверьте раздельные остатки.":""
   ].filter(Boolean).join(" "));
 }
 export function setupSavedStrategies(people,api) {
@@ -179,6 +196,7 @@ export function setupSavedStrategies(people,api) {
       $("object-strategy-alternatives").open=groups.some(name=>selection[name]?.length);
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
+      fields.include_savings_interest.checked=Boolean(selection.include_savings_interest);
       if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
       for(const transfer of selection.transfers??[])appendTransfer(transfer);
       transferDetails.open=Boolean(selection.transfers?.length);
@@ -311,6 +329,7 @@ export function setupSavedStrategies(people,api) {
     for(const name of ["allocation","reserve"])fields[name]=fields[name].trim().replace(/\s/g,"").replace(",",".");
     const transfers=readTransfers();
     if(transfers.length)fields.transfers=transfers;
+    if(fields.include_savings_interest)fields.include_savings_interest=true;
     fields.save_label=fields.save_label.trim();
     if(fields.save_label){
       const key=JSON.stringify(fields);

@@ -1,0 +1,45 @@
+name: FIRE 0.1.5 deployed smoke
+on:
+  push:
+    branches: [fire/smoke-0.1.5]
+permissions:
+  contents: read
+jobs:
+  public-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FIRE_ORIGIN: https://fire-preview.onrender.com
+      EXPECTED_VERSION: '0.1.5'
+      EXPECTED_SHA: b1528212142634123ef8be2f370463dcaa244823
+    steps:
+      - name: Verify live public endpoints and build identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in /health /ready; do
+            curl --fail --silent --show-error --retry 4 --retry-all-errors --retry-delay 4 --connect-timeout 10 --max-time 60 "$FIRE_ORIGIN$path" -o /dev/null
+            printf '%s HTTP 200\n' "$path"
+          done
+          curl --fail --silent --show-error --max-time 30 "$FIRE_ORIGIN/api/v1/version" > version.json
+          python3 - <<'PY'
+          import json, os
+          with open("version.json") as f:
+              build=json.load(f)
+          assert build["version"] == os.environ["EXPECTED_VERSION"], build
+          assert build["commit"] == os.environ["EXPECTED_SHA"], build
+          assert build["label"] == "FIRE v" + build["version"] + " · " + build["commit"][:8], build
+          print("VERSION VERIFIED:", build["label"], build["commit"])
+          PY
+          for path in / /tools /cabinet; do
+            curl --fail --silent --show-error --max-time 30 "$FIRE_ORIGIN$path" > page.html
+            grep -F 'FIRE v0.1.5 · b1528212' page.html >/dev/null
+            printf '%s: release footer present\n' "$path"
+          done
+          code=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$FIRE_ORIGIN/api/v1/cabinet/accounts")
+          test "$code" = 401
+          printf 'Unauthenticated cabinet API: HTTP %s\n' "$code"
+          curl --fail --silent --show-error --max-time 30 "$FIRE_ORIGIN/object-strategy-summary.js" > strategy.js
+          grep -F 'Чистый капитал' strategy.js >/dev/null
+          grep -F 'Деньги на счетах' strategy.js >/dev/null
+          printf 'Deployed strategy assets verified\n'

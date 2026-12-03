@@ -54,7 +54,7 @@ for(const width of [375,1440]){
         assert.equal(protectedActions.length,2);
         assert.ok(protectedActions.every(([text,n])=>text.includes("Связанная запись")&&n===0));
         await rowAction("Неверная сумма","Исправить");
-        assert.match(await b.evaluate("document.querySelector('#object-movement-form [data-correction-original]').textContent"),/Неверная сумма · 100,01 ₽ · Текущий/);
+        assert.equal(await b.evaluate("document.querySelector('#object-movement-form [data-correction-original]').textContent"),day.split("-").reverse().join(".")+" · Неверная сумма · 100,01 ₽ · Текущий");
         assert.deepEqual(await api("/export"),before);
         await click("#object-movement-cancel");
         assert.equal(await b.evaluate("document.querySelector('#object-movement-form [data-correction-context]').hidden"),true);
@@ -64,7 +64,20 @@ for(const width of [375,1440]){
         await localError(selector);
         assert.equal(await b.evaluate("document.querySelector('#object-movement-form [name=amount]').value"),"0");
         assert.deepEqual(await api("/export"),before);
-        await run(()=>document.querySelector('#object-movement-form [name=amount]').value="123,45");
+        await run(()=>{
+            const field=document.querySelector('#object-movement-form [name=amount]');
+            field.value="123,45";field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await b.evaluate("document.querySelector('#object-movement-form [data-movement-feedback]').textContent"),"");
+        assert.deepEqual(await api("/export"),before);
+        await submit(selector,{amount:"0"});
+        await localError(selector);
+        assert.deepEqual(await api("/export"),before);
+        await run(()=>{
+            const field=document.querySelector('#object-movement-form [name=amount]');
+            field.value="123,45";field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await b.evaluate("document.querySelector('#object-movement-form [data-movement-feedback]').textContent"),"");
         await b.capture(join(folder,width+"-movement-correction.png"),selector);
         await submit(selector,{label:"Исправленная сумма"});
         await b.wait("document.querySelector('#objects-status').textContent.includes('Исправление сохранено.')","Saved correction");
@@ -84,6 +97,13 @@ for(const width of [375,1440]){
         await submit(calendar,{amount:"-1"});
         await localError(calendar);
         const saved=await api("/export");
+        await run(()=>{
+            const field=document.querySelector('#calendar-actual-editor [name=amount]');
+            field.value="125,01";field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await b.evaluate("document.querySelector('#calendar-actual-editor [data-movement-feedback]').textContent"),"");
+        assert.deepEqual(await api("/export"),saved);
+        await b.capture(join(folder,width+"-calendar-correction.png"),calendar);
         await click("#calendar-actual-cancel");
         assert.deepEqual(await api("/export"),saved);
         await rowAction("Исправленная сумма","Исправить","#calendar-actual-rows");

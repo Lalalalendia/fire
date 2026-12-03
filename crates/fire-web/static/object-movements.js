@@ -1,10 +1,11 @@
 import {formatMoney, metricGrid} from "/object-cards.js";
-import {correctionContext, movementFeedback, sameMagnitude} from "/movement-correction.js";
+import {clearErrorOnEdit, correctionContext, movementFeedback, sameMagnitude} from "/movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const localDate=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
 const movementForm=$("object-movement-form"), cashForm=$("object-cash-form"), periodForm=$("object-period-form");
+clearErrorOnEdit(movementForm);
 
 export async function showMovements(object,people,api,report) {
   const panel=$("object-movements");

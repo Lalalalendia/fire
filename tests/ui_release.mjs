@@ -45,10 +45,10 @@ for(const width of [375,1440]){
     const login="visual-"+randomUUID().slice(0,12);
     const workspace=visible("object-workspace");
     let header=null,stage="start";
-    async function audit(name){
+    async function audit(name,selector=null){
         stage=name;
         const path=join(folder,width+"-"+name+".png");
-        await b.capture(path);
+        await b.capture(path,selector);
         const info=await run(()=>{
             // Mortgage links intentionally scroll. Compare the header in document coordinates.
             const rect=element=>{
@@ -751,6 +751,7 @@ for(const width of [375,1440]){
         await click("#object-strategy-account-details > summary");
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-account-rows').rows.length"),12);
         await audit("29-account-scoped-strategy");
+        await audit("29a-account-scoped-result","#object-strategy-summary");
         assert.deepEqual(await api("/export"),scopeBefore);
         await submit("#object-strategy-form",{save_label:"Раздельные счета"});
         await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Save account scope");
@@ -804,6 +805,7 @@ for(const width of [375,1440]){
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-transfer-summary').textContent.includes('Источник решения → Счёт платежей')","Explicit transfer result");
         await click("#object-strategy-account-details > summary");
         await audit("30a-strategy-transfers");
+        await audit("30aa-strategy-transfer-result","#object-strategy-summary");
         const transferRisks=await run(()=>[...document.querySelectorAll(".strategy-result-card")].map(e=>e.dataset.risk));
         assert.equal(transferRisks[0],"clear");
         assert.deepEqual(await api("/export"),transferBefore);

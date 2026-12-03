@@ -27,6 +27,12 @@ export function createMovementContext({form,workspace,access,status,choices,repo
     help.textContent=explanation+(active.eligible.length?"":" Нет подходящего счёта. Создайте его в полном журнале.");
   }
   other.addEventListener("change",describe);
+  function clearEditedError(){
+    if(active&&status.parentElement===feedback&&status.hasAttribute("data-error")&&
+      !form.querySelector('button[type="submit"]').disabled)report();
+  }
+  form.addEventListener("input",clearEditedError);
+  form.addEventListener("change",clearEditedError);
   function reset(){
     active=null;
     workspace.classList.remove("movement-context");

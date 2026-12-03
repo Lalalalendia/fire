@@ -1,4 +1,5 @@
 import {formatMoney} from "/object-cards.js";
+import {correctionContext,movementFeedback} from "/movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("calendar-actual"), period=$("calendar-actual-period");
@@ -26,6 +27,7 @@ export function clearCalendarActivity() {
   panel.open=false;
   editor.hidden=true;
   editor.reset();
+  correctionContext(editor,null);movementFeedback(editor);
   editor.elements.object_id.replaceChildren();
   editor.elements.account_id.replaceChildren();
   period.reset();
@@ -50,6 +52,7 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
     editor.hidden=true;
     editing=null;
     pending=null;
+    correctionContext(editor,null);movementFeedback(editor);
   }
   cancel.onclick=closeEditor;
 
@@ -75,6 +78,10 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
         edit.type="button";
         edit.onclick=()=>openEditor(operation);
         action.append(edit);
+      }else if(operation.object_id){
+        action.append(element("small","Связанная или архивная запись"));
+      }else{
+        action.append(element("small","Управляется в журнале или исходном объекте"));
       }
       const account=[operation.account_label,names.get(operation.person_id)].filter(Boolean).join(" · ");
       row.append(element("td",operation.date),label,element("td",account),
@@ -104,6 +111,8 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
       if(!objects.length)throw Error("Создайте объект доходов, расходов или недвижимости в разделе «Объекты».");
       if(!available.length)throw Error("Для записи добавьте денежный счёт выбранного человека.");
       editor.reset();
+      report();movementFeedback(editor);
+      correctionContext(editor,operation,operation?.account_label??"");
       editing=operation;
       pending=null;
       const fields=editor.elements;
@@ -128,10 +137,12 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
   add.onclick=()=>openEditor();
   editor.onsubmit=async event=>{
     event.preventDefault();
+    if(submit.disabled)return;
+    report();movementFeedback(editor);
     const fields=Object.fromEntries(new FormData(editor));
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount)||!/[1-9]/.test(amount)){
-      report("Укажите положительную сумму до двух знаков.",true);
+      movementFeedback(editor,"Укажите положительную сумму до двух знаков.",true);
       return;
     }
     const target=editing;
@@ -154,9 +165,10 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
         period.elements.from.value=fields.date;
         period.elements.through.value=fields.date;
       }
-      await Promise.all([load(),refreshBalances()]);
-      if(current())report(target?"Исправление сохранено.":"Операция записана.");
-    }catch(error){if(current())report(error.message,true);}
+      const success=target?"Исправление сохранено.":"Операция записана.";
+      try{await Promise.all([load(),refreshBalances()]);if(current())report(success);}
+      catch{if(current())report(success+" Обновите страницу, чтобы увидеть актуальный результат.");}
+    }catch(error){if(current())movementFeedback(editor,error.message,true);}
     finally{submit.disabled=false;cancel.disabled=false;}
   };
   if(panel.open)loadAndReport();

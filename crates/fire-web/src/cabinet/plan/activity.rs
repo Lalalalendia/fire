@@ -69,7 +69,8 @@ async fn actual(
                   AND xa.kind='cash' AND (x.amount<0) <> (e.amount<0)),
             'editable',o.id IS NOT NULL AND NOT o.archived
                 AND NOT EXISTS(SELECT 1 FROM plan_matches p WHERE p.profile_id=op.profile_id AND p.operation_id=op.id)
-                AND NOT EXISTS(SELECT 1 FROM portfolio_ledger_links p WHERE p.profile_id=op.profile_id AND p.operation_id=op.id))
+                AND NOT EXISTS(SELECT 1 FROM portfolio_ledger_links p WHERE p.profile_id=op.profile_id AND p.operation_id=op.id)
+                AND NOT EXISTS(SELECT 1 FROM savings_interest_links s WHERE s.profile_id=op.profile_id AND s.operation_id=op.id))
          FROM ledger_operations op
          JOIN ledger_entries e ON e.profile_id=op.profile_id AND e.operation_id=op.id
          JOIN ledger_accounts a ON a.profile_id=e.profile_id AND a.id=e.account_id

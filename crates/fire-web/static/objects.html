@@ -119,6 +119,11 @@
                 <button type="button" id="calendar-actual-add" class="secondary">Добавить доход или расход</button>
               </div>
               <form method="post" id="calendar-actual-editor" class="grid" hidden>
+                <div class="span correction-context stack" data-correction-context hidden>
+                  <strong>Исправление ранее записанной операции</strong>
+                  <p data-correction-original></p>
+                  <p class="muted-copy">Измените только неверные поля. После сохранения остатки будут пересчитаны, прежняя версия останется в истории. Банковская операция не изменится.</p>
+                </div>
                 <label>Объект<select name="object_id" required></select></label>
                 <label>Денежный счёт<select name="account_id" required></select></label>
                 <label>Дата<input name="date" type="date" required></label>
@@ -127,6 +132,7 @@
                 <label>Название<input name="label" maxlength="120" required></label>
                 <button type="submit" class="primary">Записать операцию</button>
                 <button type="button" id="calendar-actual-cancel" class="secondary">Отмена</button>
+                <p class="span" data-movement-feedback role="status" aria-live="polite"></p>
               </form>
               <p id="calendar-actual-status" role="status"></p>
               <div id="calendar-actual-table" class="scroll" hidden>
@@ -476,6 +482,11 @@
           <h2>Доходы и расходы</h2>
           <div id="object-movement-totals" class="stack"></div>
           <form method="post" id="object-movement-form" class="grid">
+            <div class="span correction-context stack" data-correction-context hidden>
+              <strong>Исправление ранее записанной операции</strong>
+              <p data-correction-original></p>
+              <p class="muted-copy">Измените только неверные поля. После сохранения остатки будут пересчитаны, прежняя версия останется в истории. Банковская операция не изменится.</p>
+            </div>
             <label>Дата<input name="date" type="date" required></label>
             <label>Статус<select name="kind"><option value="actual">Факт</option><option value="planned">План</option></select></label>
             <label>Движение<select name="direction"><option value="in">Доход</option><option value="out">Расход</option></select></label>
@@ -487,6 +498,7 @@
               <button type="submit" class="primary">Добавить движение</button>
               <button type="button" class="secondary" id="object-movement-cancel" hidden>Отменить исправление</button>
             </div>
+            <p class="span" data-movement-feedback role="status" aria-live="polite"></p>
           </form>
           <details>
             <summary>Добавить денежный счёт</summary>

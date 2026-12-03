@@ -1,0 +1,90 @@
+// Real private portfolio and tool page, using the existing calculation/save API.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const api=(path,body)=>run(async(path,body)=>{
+        const res=await fetch("/api/v1/cabinet"+path,body===null?undefined:{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+        });
+        if(!res.ok)throw Error(path+" HTTP "+res.status+" "+await res.text());
+        return res.json();
+    },path,body??null);
+    const input=values=>run(values=>{
+        for(const [id,value] of Object.entries(values)){
+            const field=document.getElementById("portfolio-"+id);
+            field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+            field.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+    },values);
+    const click=id=>run(id=>document.getElementById(id).click(),id);
+    const money=(amount,currency="RUB")=>({amount,currency});
+    const day="2026-12-01",id=randomUUID(),object=randomUUID();
+    try{
+        await b.navigate(origin+"/cabinet");
+        await api("/register",{login:"editor-"+randomUUID().slice(0,12),password:"portfolio editor fixture password"});
+        const initial={as_of:day,trades:[{date:day,account:"Брокер",instrument:"ABC",kind:"buy",quantity:"2",
+            price:money("80.00"),fee:money("10.00")}],marks:[{date:day,instrument:"ABC",price:money("100.00")}]};
+        await api("/portfolios",{id,label:"Тестовый портфель",input:initial});
+        await api("/objects",{id:object,kind:"portfolio",label:"Инвестиции"});
+        await api("/objects/"+object+"/portfolio",{portfolio_id:id});
+        await b.navigate(origin+"/tools?portfolio="+id);
+        await b.wait("document.querySelector('#portfolio-draft-count')?.textContent.includes('Операций: 1 · Котировок: 1')","Existing portfolio loaded");
+        await b.wait("!document.querySelector('#portfolio-save-form').hidden","Authorized save available");
+        const before=await api("/export"),saved=await api("/portfolios/"+id);
+        assert.equal(await b.evaluate("document.getElementById('portfolio-account').value"),"Брокер");
+        await input({instrument:"ABC",quantity:"1,5",price:"90,01",fee:"0,02"});
+        await b.capture(join(folder,width+"-portfolio-trade-form.png"),"#portfolio-trade-editor");
+        await click("portfolio-add-trade");
+        assert.match(await b.evaluate("document.getElementById('portfolio-editor-status').textContent"),/добавлена в черновик/);
+        assert.equal(await b.evaluate("document.querySelector('#tool-form [name=trades]').value.split('\\n').at(-1)"),day+";Брокер;ABC;buy;1.5;90.01;0.02;RUB");
+        await input({kind:"income",price:"13,37",fee:"0"});
+        assert.equal(await b.evaluate("document.getElementById('portfolio-quantity').parentElement.hidden"),true);
+        assert.match(await b.evaluate("document.getElementById('portfolio-price').parentElement.textContent"),/Общая сумма/);
+        await click("portfolio-add-trade");
+        assert.equal(await b.evaluate("document.querySelector('#tool-form [name=trades]').value.split('\\n').at(-1)"),day+";Брокер;ABC;income;0;13.37;0;RUB");
+        await input({kind:"sell",quantity:"0",price:"95"});
+        await click("portfolio-add-trade");
+        assert.equal(await b.evaluate("document.getElementById('portfolio-editor-status').hasAttribute('data-error')"),true);
+        assert.match(await b.evaluate("document.getElementById('portfolio-draft-count').textContent"),/Операций: 3/);
+        await input({quantity:"1",price:"95",fee:"0"});
+        await click("portfolio-add-trade");
+        await run(()=>document.getElementById("portfolio-quote-editor").open=true);
+        await input({"mark-instrument":"ABC","mark-price":"101,23"});
+        await click("portfolio-add-mark");
+        assert.match(await b.evaluate("document.getElementById('portfolio-draft-count').textContent"),/Операций: 4 · Котировок: 2/);
+        assert.deepEqual(await api("/export"),before);
+        assert.deepEqual(await api("/portfolios/"+id),saved);
+        await run(()=>document.getElementById("tool-form").requestSubmit());
+        await b.wait("!document.querySelector('#portfolio-save-form').hidden && document.querySelector('#tool-output').textContent.includes('Позиции по счетам')","Draft recalculated");
+        await b.capture(join(folder,width+"-portfolio-draft.png"),"#portfolio-draft-count");
+        assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
+        await run(()=>document.querySelector("#portfolio-save-form").requestSubmit());
+        await b.wait("document.querySelector('#tool-status').textContent.includes('Портфель сохранён')","Saved explicitly");
+        const result=await api("/portfolios/"+id),after=await api("/export");
+        assert.equal(result.revision,saved.revision+1);
+        assert.equal(result.input.trades.length,4);
+        assert.equal(result.input.trades[1].quantity,"1.5");
+        assert.equal(result.input.trades[1].price.amount,"90.01");
+        assert.equal(result.input.trades[2].kind,"income");
+        assert.equal(result.input.trades[2].quantity,"0");
+        assert.equal(result.input.trades[2].price.amount,"13.37");
+        assert.equal(result.input.marks.at(-1).price.amount,"101.23");
+        assert.deepEqual(after.operations,before.operations);
+        assert.deepEqual(after.entries,before.entries);
+        await b.navigate(origin+"/tools?portfolio="+id);
+        await b.wait("document.querySelector('#portfolio-draft-count')?.textContent.includes('Операций: 4 · Котировок: 2')","Saved draft reopened");
+        assert.deepEqual(b.errors,[]);
+    }finally{await b.close();}
+}
+console.log("Portfolio editor: structured trades/quotes, exact decimals, validation, explicit save, no ledger mutation, mobile and desktop passed.");

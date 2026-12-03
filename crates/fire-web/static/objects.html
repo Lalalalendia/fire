@@ -194,11 +194,15 @@
           <section id="object-strategy-result" class="panel parameters stack" hidden>
             <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
             <p id="object-strategy-period"></p>
+            <div id="object-strategy-summary" class="stack"></div>
             <div id="object-strategy-transfer-summary" class="stack" hidden></div>
-            <div class="scroll"><table>
-              <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
-              <tbody id="object-strategy-rows"></tbody>
-            </table></div>
+            <details id="object-strategy-full-details">
+              <summary>Подробное сравнение сумм и рисков</summary>
+              <div class="scroll"><table>
+                <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+                <tbody id="object-strategy-rows"></tbody>
+              </table></div>
+            </details>
             <details id="object-strategy-account-details" hidden>
               <summary>Остатки и дефицит по каждому счёту</summary>
               <div class="scroll"><table>

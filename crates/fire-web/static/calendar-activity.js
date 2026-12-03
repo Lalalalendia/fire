@@ -1,5 +1,5 @@
 import {formatMoney} from "/object-cards.js";
-import {correctionContext,movementFeedback} from "/movement-correction.js";
+import {clearErrorOnEdit,correctionContext,movementFeedback} from "/movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("calendar-actual"), period=$("calendar-actual-period");
@@ -8,6 +8,7 @@ const cancel=$("calendar-actual-cancel"), rows=$("calendar-actual-rows");
 const table=$("calendar-actual-table"), message=$("calendar-actual-status");
 const person=$("object-calendar-form").elements.person_id;
 const submit=editor.querySelector('button[type="submit"]');
+clearErrorOnEdit(editor);
 let session=0, request=0;
 
 function element(tag,value) {

@@ -69,7 +69,19 @@ for(const width of [375,1440]){
             form.elements.credit.value=source;
             form.elements.credit.dispatchEvent(new Event("change",{bubbles:true}));
             form.elements.amount.value="20,01";
+            form.elements.amount.dispatchEvent(new Event("input",{bubbles:true}));
         },source);
+        assert.equal(await b.evaluate("document.querySelector('#cabinet-status').textContent"),"");
+        assert.deepEqual(await api("/export"),before);
+        // Hiding an old validation error must not bypass validation.
+        await update({credit:source,amount:"0"});
+        await status("Укажите положительную сумму");
+        assert.deepEqual(await api("/export"),before);
+        await run(()=>{
+            const field=document.querySelector('#operation-form [name=amount]');
+            field.value="20,01";field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await b.evaluate("document.querySelector('#cabinet-status').textContent"),"");
         assert.match(await b.evaluate("document.querySelector('#movement-explanation').textContent"),/не доход и не расход/);
         await b.capture(join(folder,width+"-movement-in.png"),"#operation-form");
         await run(()=>document.querySelector("#operation-form").requestSubmit());
@@ -78,6 +90,11 @@ for(const width of [375,1440]){
         assert.equal((await api("/export")).operations.length,before.operations.length+1);
         assert.equal(await b.evaluate("document.querySelector('#operation-form [name=debit]').value"),cash);
         assert.equal(await b.evaluate("document.querySelector('#operation-form [name=amount]').value"),"");
+        await run(()=>{
+            const field=document.querySelector('#operation-form [name=amount]');
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await b.evaluate("document.querySelector('#cabinet-status').textContent"),"Операция записана.");
         await run(()=>document.querySelector("#movement-return").click());
         await b.wait("location.pathname==="+JSON.stringify(objectPath)+"&&!document.querySelector('#cash-account-actions').hidden","Return to updated account");
         assert.match(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),/20,01/);

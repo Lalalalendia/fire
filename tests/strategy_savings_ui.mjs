@@ -23,6 +23,7 @@ export async function verifyStrategySavings({b,api,create,funding,today,transfer
     await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-savings-rows').rows.length===6","Savings interest comparison");
     assert.ok(await b.evaluate("document.querySelector('#object-strategy-savings-rows').textContent.includes('Накопления стратегии')"));
     await audit("30c-strategy-savings");
+    await audit("30ca-strategy-savings-result","#object-strategy-summary");
     assert.deepEqual(await api("/export"),interestBefore);
     await submit("#object-strategy-form",{save_label:"Стратегии с процентами"});
     await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved interest strategy");

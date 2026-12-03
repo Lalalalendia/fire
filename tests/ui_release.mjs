@@ -733,6 +733,20 @@ for(const width of [375,1440]){
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-rows').rows.length===6","Account-scoped comparison");
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('"+deadline+" · Счёт платежей')"));
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-message').textContent.includes('При дефиците')"));
+        const riskOverview=await run(()=>({
+            count:document.querySelectorAll(".strategy-result-card").length,
+            risks:[...document.querySelectorAll(".strategy-result-card[data-risk=shortfall]")].map(e=>e.textContent),
+            leader:document.querySelector(".strategy-result-card[data-leading]")!==null,
+            collapsed:!document.querySelector("#object-strategy-full-details").open,
+        }));
+        assert.equal(riskOverview.count,scoped.variants.length);
+        assert.equal(riskOverview.risks.length,scoped.variants.length);
+        assert.ok(riskOverview.risks.every(text=>text.includes(deadline+" · Счёт платежей")));
+        assert.equal(riskOverview.leader,false);
+        assert.equal(riskOverview.collapsed,true);
+        await click("#object-strategy-full-details > summary");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-full-details').open"));
+        await click("#object-strategy-full-details > summary");
         await click("#object-strategy-account-details > summary");
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-account-rows').rows.length"),12);
         await audit("29-account-scoped-strategy");
@@ -789,6 +803,8 @@ for(const width of [375,1440]){
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-transfer-summary').textContent.includes('Источник решения → Счёт платежей')","Explicit transfer result");
         await click("#object-strategy-account-details > summary");
         await audit("30a-strategy-transfers");
+        const transferRisks=await run(()=>[...document.querySelectorAll(".strategy-result-card")].map(e=>e.dataset.risk));
+        assert.equal(transferRisks[0],"clear");
         assert.deepEqual(await api("/export"),transferBefore);
         await submit("#object-strategy-form",{save_label:"Сценарные переводы"});
         await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved transfer scenario");

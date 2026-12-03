@@ -1,4 +1,5 @@
 import {loanTools} from "./loan-tools.js";
+import {mountPortfolioEditor} from "./portfolio-editor.js";
 
 const form = document.querySelector("#tool-form");
 const fields = document.querySelector("#tool-fields");
@@ -9,6 +10,8 @@ const portfolioSave=document.querySelector("#portfolio-save-form");
 let signedIn=false;
 let portfolioDraft;
 let portfolioReady;
+let refreshPortfolioEditor;
+let inputRevision=0;
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const money = (amount, currency) => ({amount:decimal(amount),currency});
 const decimal = amount => amount.trim().replace(/\s/g,"").replace(",", ".");
@@ -179,6 +182,8 @@ const tools = {
 };
 
 function renderFields() {
+  inputRevision++;
+  refreshPortfolioEditor=undefined;
   const tool=tools[kind.value];
   const inputs=[["currency","Валюта расчёта","select","RUB"], ...tool.fields];
   const renderField=([name, title, type, value, optional, choices]) => {
@@ -195,6 +200,7 @@ function renderFields() {
     return label;
   };
   fields.replaceChildren(...inputs.map(renderField));
+  if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
   if(tool.calendarFields) {
     const calendar=node("details","");
     const settings=node("div","","stack");
@@ -288,13 +294,14 @@ function showSave() {
   portfolioSave.hidden=!(signedIn && kind.value==="portfolio" && portfolioReady);
 }
 form.addEventListener("input",()=>{
+  inputRevision++;
   portfolioReady=undefined;
   showSave();
 });
 form.addEventListener("submit",async event=>{
   event.preventDefault();
   const values=Object.fromEntries(new FormData(form));
-  const name=kind.value;
+  const name=kind.value,revision=inputRevision;
   const tool=tools[name];
   const submit=form.querySelector('button[type="submit"]');
   submit.disabled=true;
@@ -308,7 +315,7 @@ form.addEventListener("submit",async event=>{
       headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const result=await response.json();
     if(!response.ok) throw new Error(result.error??"Не удалось выполнить расчёт.");
-    if(kind.value===name) {
+    if(kind.value===name&&inputRevision===revision) {
       status.textContent="";
       summary.replaceChildren(...tool.render(result,values.currency,payload).filter(Boolean));
       if (name==="portfolio") {
@@ -317,9 +324,15 @@ form.addEventListener("submit",async event=>{
       }
     }
   } catch(error) {
-    status.dataset.error="";
-    status.textContent=error.message;
-  } finally {submit.disabled=false;}
+    if(kind.value===name&&inputRevision===revision){
+      status.dataset.error="";
+      status.textContent=error.message;
+    }
+  } finally {
+    if(kind.value===name&&inputRevision!==revision&&status.textContent==="Выполняем расчёт…")
+      status.textContent="Данные изменились. Рассчитайте заново.";
+    submit.disabled=false;
+  }
 });
 if (new URLSearchParams(location.search).get("tool")==="portfolio") kind.value="portfolio";
 renderFields();
@@ -348,6 +361,7 @@ function fillPortfolio(input) {
   form.elements.as_of.value=input.as_of;
   form.elements.trades.value=input.trades.map(t=>[t.date,t.account,t.instrument,t.kind,t.quantity,t.price.amount,t.fee.amount,t.price.currency].join(";")).join("\n");
   form.elements.marks.value=input.marks.map(m=>[m.instrument,m.date,m.price.amount,m.price.currency].join(";")).join("\n");
+  refreshPortfolioEditor?.();
 }
 
 portfolioSave.addEventListener("submit",async event=>{

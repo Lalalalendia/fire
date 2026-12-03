@@ -557,6 +557,8 @@ for(const width of [375,1440]){
         },usdSelector);
         assert.deepEqual(usd,{risk:"Дефицит возможен с "+displayDate(days(2)),day:"Ближайшие платежи · "+displayDate(days(2)),
             payments:["Комиссия USD−0,01 $","Платёж USD−2,02 $","Расход USD−0,03 $"],additional:false,closing:"-0,05 $"});
+        const usdRisk=await run(selector=>document.querySelector(selector+" .calendar-account-risk").textContent,usdSelector);
+        assert.ok(usdRisk.includes("Нехватка 0,05 $")&&usdRisk.includes(displayDate(days(2))));
         await click(usdSelector+' .calendar-next-payment details > summary');
         assert.equal(await run(selector=>document.querySelector(selector+" .calendar-next-payment details").open,usdSelector),true);
         await click('.calendar-filters > summary');

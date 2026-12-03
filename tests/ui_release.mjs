@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {mkdir,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {browser} from "./browser_driver.mjs";
+import {verifyStrategySavings} from "./strategy_savings_ui.mjs";
 
 const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
 assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname),
@@ -822,6 +823,7 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=to_account]').value"),paymentAccount);
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=amount]').value"),"100.01");
         await audit("30b-strategy-transfer-history");
+        await verifyStrategySavings({b,api,create,funding,today,transferInput,transferred,cents,click,submit,firstPayment,visible,audit,origin,workspace,run});
         // New savings use one journal balance; the legacy fixed-sum card
         // exercised earlier in this test retains its original model.
         const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;

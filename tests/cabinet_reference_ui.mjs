@@ -23,6 +23,8 @@ for(const width of [375,1440]){
     try{
         await b.navigate(origin+"/cabinet");
         await api("/register",{login:"reference-"+randomUUID().slice(0,12),password:"cabinet reference fixture password"});
+        // Force a new document after direct API mutation; a hash-only navigation cannot reload state.
+        await b.navigate(origin+"/");
         await b.navigate(origin+"/cabinet#settings",visible("object-workspace")+" && "+visible("cabinet-view-settings"));
         const before=await api("/export");
         assert.ok(await b.evaluate("!document.getElementById('reference-glossary').open && !document.getElementById('reference-workflow').open"));
@@ -42,6 +44,8 @@ for(const width of [375,1440]){
         assert.deepEqual(await api("/export"),before);
         await api("/objects",{id:randomUUID(),kind:"cash",label:"Тестовый счёт"});
         const populated=await api("/export");
+        // Force a new document after direct API mutation; a hash-only navigation cannot reload state.
+        await b.navigate(origin+"/");
         await b.navigate(origin+"/cabinet#objects",visible("object-workspace")+" && "+visible("cabinet-help"));
         await click("#cabinet-help > summary");
         await click("[data-help-link]");

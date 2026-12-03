@@ -1,6 +1,6 @@
-import {loanTools} from "/loan-tools.js";
-import {formatMoney as loanMoney, metricGrid as loanMetrics} from "/object-cards.js";
-import {renderLoanCurve} from "/object-loan-chart.js";
+import {loanTools} from "./loan-tools.js";
+import {formatMoney as loanMoney, metricGrid as loanMetrics} from "./object-cards.js";
+import {renderLoanCurve} from "./object-loan-chart.js";
 
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const element = (tag, text) => {

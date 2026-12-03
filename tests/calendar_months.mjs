@@ -178,7 +178,10 @@ try {
     document.body.dataset.result="passed";
 }catch(error){document.body.dataset.result="failed";document.body.append(String(error.stack??error));}
 </script>`.replace("__FIXTURE__",JSON.stringify({fixture:data,masked}).replace(/</g,"\\u003c"));
-pages.set("/cabinet",pages.get("/cabinet").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").replace("</body>",script+"</body>"));
+pages.set("/cabinet",pages.get("/cabinet")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"")
+    .replace(/href="\/assets\/[a-f0-9]{64}\/styles\.css"/g,'href="/styles.css"')
+    .replace("</body>",script+"</body>"));
 const server=createServer((req,res)=>{
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     if(!pages.has(path)){res.writeHead(404);res.end();return;}

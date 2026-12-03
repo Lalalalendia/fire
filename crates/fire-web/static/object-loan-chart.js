@@ -1,5 +1,5 @@
 // Presentation only: use server-supplied step balances; never recalculate a loan.
-import {formatMoney} from "/object-cards.js";
+import {formatMoney} from "./object-cards.js";
 
 const el=(tag,text,className)=>{
   const node=document.createElement(tag);

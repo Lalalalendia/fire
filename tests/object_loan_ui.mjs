@@ -106,18 +106,46 @@ try {
   result.history={as_of:"2026-01-01",estimated_principal:money("3100000"),estimated_interest:money("0"),
     recorded_interest_savings:money("1000"),forecast_interest_savings:money("2000"),
     baseline_interest:money("1002000"),forecast_future_interest:money("1000000"),
-    forecast_payoff_on:"2099-01-01",overdue_count:1,event_statuses:[],
+    forecast_payoff_on:"2098-01-01",overdue_count:1,event_statuses:[],
     baseline_balances:[["2026-01-01",money("3100000")],["2099-01-01",money("0")]],
-    forecast_balances:[["2026-01-01",money("3100000")],["2098-01-01",money("0")]]};
+    forecast_balances:[["2026-01-01",money("3100000")],["2026-06-01",money("2999999.99")],
+      ["2026-06-01",money("2999000.01")],["2098-01-01",money("0")]]};
   const overview=document.querySelector("#result");
   renderResult(overview,result,saved);
   check(overview.querySelector(".loan-curve")?.querySelectorAll("path").length===2,"Both balance curves drawn");
+  const chart=overview.querySelector(".loan-chart");
+  check(chart.querySelectorAll(".loan-chart-axis span").length===3,"Amount axis");
+  check(chart.querySelector(".loan-chart-currency").textContent==="RUB","Currency displayed");
+  check(chart.textContent.includes("01.01.2098")&&chart.textContent.includes("01.01.2099"),"Payoff dates compared");
+  check(chart.textContent.includes("365 календ. дн. раньше"),"Calendar difference");
+  const chartDate=chart.querySelector("#loan-chart-date");
+  const chartValues=()=>[...chart.querySelectorAll(".loan-chart-values strong")].map(e=>e.textContent);
+  const beforeChart=JSON.stringify(result);
+  check(chartDate.min==="2026-01-01"&&chartDate.max==="2099-01-01","Date limits");
+  event(chartDate,"2026-06-01");
+  check(chartValues()[0]===formatMoney(money("3100000")),"Baseline exact amount");
+  check(chartValues()[1]===formatMoney(money("2999000.01")),"Last settlement on same day wins");
+  event(chartDate,"2098-07-01");
+  check(chartValues()[1]===formatMoney(money("0")),"After payoff stays zero");
+  event(chartDate,"");
+  check(chartValues().every(v=>v==="Не определено"),"No date does not fabricate a balance");
+  check(JSON.stringify(result)===beforeChart,"Date exploration does not modify model");
   check(overview.textContent.includes("внесённые взносы"),"History estimate labelled");
   check(overview.textContent.includes("Неподтверждённых взносов в прошлом: 1"),"Overdue plan warning");
   check(overview.querySelector(".loan-metrics"),"Loan summary rendered");
   check([...overview.querySelectorAll("details")].every(d=>!d.open),"Schedules collapsed");
   overview.querySelector('a[href="#loan-prepayments"]').click();
   check(editor.open,"Extra payment action opens settings");
+  // A partial curve must never imply a zero balance or a payoff date.
+  renderResult(overview,{...result,history:{...result.history,
+    baseline_balances:[["2026-01-01",money("0.01")],["2026-01-02",money("0.01")]],
+    forecast_balances:[["2026-01-01",money("0.01")],["2026-01-03",money("0")]],
+    forecast_payoff_on:"2026-01-03"}},saved);
+  const partialChart=overview.querySelector(".loan-chart");
+  event(partialChart.querySelector("input"),"2026-01-03");
+  check(partialChart.querySelector(".loan-chart-values strong").textContent==="Не определено","Unfinished series not extended");
+  check(partialChart.querySelector(".loan-chart-legend strong").textContent==="Не определена","No invented payoff date");
+  check(new Set([...partialChart.querySelectorAll(".loan-chart-axis span")].map(e=>e.textContent)).size===3,"Readable cent-scale ticks");
   // Saving the existing valuation form performs a read-only comparison afterwards.
   const valuationPath="/objects/loan-id/valuations", rows=[];
   const calls=[];
@@ -206,7 +234,7 @@ try {
 }
 </script></body></html>`;
 
-const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js"]);
+const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js", "/object-loan-chart.js"]);
 const server = createServer(async (request, response) => {
   try {
     if (request.url === "/") {

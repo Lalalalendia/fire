@@ -1,5 +1,5 @@
 import {formatMoney} from "/object-cards.js";
-import {renderStrategyOverview} from "/object-strategy-summary.js";
+import {formatStrategyDate,renderStrategyOverview} from "/object-strategy-summary.js";
 
 const $=id=>document.getElementById(id);
 const form=$("object-strategy-form"), message=$("object-strategy-message");
@@ -95,22 +95,22 @@ function tableRow(columns) {
 }
 function firstAccountDate(variant,data,key) {
   const currency=variant.cash.currency;
-  if(!variant.account_forecasts)return variant.forecast[key][currency]??"—";
+  if(!variant.account_forecasts)return formatStrategyDate(variant.forecast[key][currency]);
   const dates=variant.account_forecasts.map((forecast,index)=>({date:forecast[key][currency],label:data.accounts[index].label}))
     .filter(row=>row.date).sort((a,b)=>a.date.localeCompare(b.date));
-  return dates.length?dates[0].date+" · "+dates[0].label:"—";
+  return dates.length?formatStrategyDate(dates[0].date)+" · "+dates[0].label:"—";
 }
 function render(data,savedLabel="") {
   const prefix=savedLabel?savedLabel+" · ":"";
   $("object-strategy-period").textContent=prefix+(data.accounts?"Счёт для решения · "+data.accounts[0].label+": ":"Остаток по журналу: ")
-    +formatMoney(data.opening)+" на "+data.as_of+". Решение на "+data.decision_on+". Горизонт до "+data.horizon+"."
+    +formatMoney(data.opening)+" на "+formatStrategyDate(data.as_of)+". Решение на "+formatStrategyDate(data.decision_on)+". Горизонт до "+formatStrategyDate(data.horizon)+"."
     +(data.scope?" Кредиты: "+data.scope.loan_count+"; шаблоны вклада: "+data.scope.deposit_template_count+".":"")
     +(data.accounts?" Счетов: "+data.accounts.length+(data.transfers?.length?". Учтены только указанные переводы.":". Переводы между ними не предполагаются."):"");
   transferSummary.hidden=!data.transfers?.length;
   transferSummary.replaceChildren(...(data.transfers??[]).map(transfer=>{
     const line=document.createElement("p");
     const name=id=>data.accounts.find(account=>account.id===id)?.label??"Недоступный счёт";
-    line.textContent=transfer.date+" · "+name(transfer.from_account)+" → "+name(transfer.to_account)+" · "+
+    line.textContent=formatStrategyDate(transfer.date)+" · "+name(transfer.from_account)+" → "+name(transfer.to_account)+" · "+
       formatMoney({amount:transfer.amount,currency:data.opening.currency});
     return line;
   }));
@@ -125,7 +125,7 @@ function render(data,savedLabel="") {
     const currency=variant.cash.currency;
     return tableRow([variantName(variant),data.accounts[index].label,formatMoney(data.accounts[index].opening),
       formatMoney(forecast.closing[currency]),formatMoney(forecast.minimum[currency]),
-      forecast.first_shortfall[currency]??"—",forecast.first_below_reserve[currency]??"—"]);
+      formatStrategyDate(forecast.first_shortfall[currency]),formatStrategyDate(forecast.first_below_reserve[currency])]);
   })):[]));
   const sources=data.savings_sources;
   savingsDetails.hidden=sources===undefined;
@@ -134,7 +134,7 @@ function render(data,savedLabel="") {
     ?"Выплачиваемые проценты включены в деньги каждого варианта. При совпадении с ручным планом поступления расчётная выплата не добавлена повторно. Невыплаченные проценты показаны отдельно.":"Среди выбранных счетов нет действующих накопительных договоров.";
   savingsRows.replaceChildren(...(data.variants.flatMap(variant=>(variant.savings??[]).map(item=>{
     const source=sources?.find(row=>row.account===item.account);
-    const manual=item.credits.filter(credit=>credit.manual_plan).map(credit=>credit.date);
+    const manual=item.credits.filter(credit=>credit.manual_plan).map(credit=>formatStrategyDate(credit.date));
     const note=item.error?"Расчёт недоступен: "+item.error:manual.length?"Ручной план: "+manual.join(", "):"—";
     return tableRow([variantName(variant),source?.label??"—",source?.payout_label??"—",
       item.error?"—":formatMoney(item.added_interest),
@@ -166,7 +166,7 @@ export function setupSavedStrategies(people,api) {
         const button=document.createElement("button");
         button.type="button";
         button.className="secondary action-button";
-        button.textContent=item.label+" · "+item.as_of+" — "+item.horizon;
+        button.textContent=item.label+" · "+formatStrategyDate(item.as_of)+" — "+formatStrategyDate(item.horizon);
         button.onclick=()=>openSaved(item.id);
         return button;
       }));

@@ -1,3 +1,5 @@
+import {createMovementContext} from "/ledger-movement.js";
+
 const root = "/api/v1/cabinet";
 const access = document.querySelector("#access");
 const workspace = document.querySelector("#workspace");
@@ -17,11 +19,6 @@ const applyImport = document.querySelector("#apply-import");
 let previewed;
 let pendingOperation;
 let openedPlan;
-let openedMovement;
-
-const ledgerLink = new URLSearchParams(location.search);
-const movement = ledgerLink.get("movement");
-const movementAccount = ledgerLink.get("account_id");
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
 const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
@@ -73,18 +70,7 @@ function choices(select, accounts) {
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
-function openMovement(cashAccounts) {
-  if (openedMovement || !movementAccount || !["in", "out"].includes(movement)) return;
-  openedMovement = true;
-  if (!cashAccounts.some(account => account.id === movementAccount)) {
-    report("Счёт из ссылки недоступен.", true);
-    return;
-  }
-  const selected = movement === "in" ? debit : credit;
-  selected.value = movementAccount;
-  operation.elements.label.focus({preventScroll:true});
-  operation.scrollIntoView({block:"start"});
-}
+const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
 
 async function refresh() {
   try {
@@ -132,14 +118,15 @@ async function refresh() {
       target.scrollIntoView({block:"start"});
       openedPlan = anchor;
     }
-    openMovement(cashAccounts);
+    movementContext.apply(accounts);
   } catch (error) {
     if (!error.unauthorized) throw error;
     workspace.hidden = true;
     access.hidden = false;
     pendingOperation = undefined;
     pendingExchange = undefined;
-    openedMovement = false;
+    movementContext.clear();
+    operation.elements.happened_on.value = date.format(new Date());
     clearImport();
     hideCode();
   }
@@ -183,9 +170,10 @@ handleSubmit(document.querySelector("#account-form"), async fields => {
 });
 handleSubmit(operation, async fields => {
   const amount = fields.amount.trim().replace(/\s/g,"").replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(amount) || fields.credit === fields.debit) {
+  if (!/^\d+(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount) || fields.credit === fields.debit) {
     throw new Error("Укажите положительную сумму и два разных счёта.");
   }
+  movementContext.validate(fields);
   const input = {
     label:fields.label, happened_on:fields.happened_on,
     entries:[{account_id:fields.credit, amount:"-" + amount},{account_id:fields.debit, amount}],
@@ -196,8 +184,12 @@ handleSubmit(operation, async fields => {
   pendingOperation = undefined;
   operation.reset();
   operation.elements.happened_on.value = date.format(new Date());
-  await refresh();
-  report("Операция записана.");
+  try {
+    await refresh();
+    report("Операция записана.");
+  } catch {
+    report("Операция записана. Обновите страницу для получения нового остатка; не записывайте её повторно.");
+  }
 });
 
 document.querySelector("#logout").addEventListener("click", async () => {

@@ -1,6 +1,6 @@
-import {formatMoney,metricGrid} from "/object-cards.js";
-import {showMovementLinks} from "/object-cash.js";
-import {clearInterest, renderInterest} from "/object-savings-interest.js";
+import {formatMoney,metricGrid} from "./object-cards.js";
+import {showMovementLinks} from "./object-cash.js";
+import {clearInterest, renderInterest} from "./object-savings-interest.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("daily-savings"),form=$("savings-form"),editor=$("savings-editor"),period=$("savings-period");

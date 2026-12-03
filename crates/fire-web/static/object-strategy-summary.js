@@ -1,5 +1,5 @@
 // Presentation only: rank exact server amounts, never recalculate financial models.
-import {formatMoney} from "/object-cards.js";
+import {formatMoney} from "./object-cards.js";
 
 const el=(tag,text,className)=>{
   const node=document.createElement(tag);

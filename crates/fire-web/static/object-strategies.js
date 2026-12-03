@@ -1,5 +1,5 @@
-import {formatMoney} from "/object-cards.js";
-import {formatStrategyDate,renderStrategyOverview} from "/object-strategy-summary.js";
+import {formatMoney} from "./object-cards.js";
+import {formatStrategyDate,renderStrategyOverview} from "./object-strategy-summary.js";
 
 const $=id=>document.getElementById(id);
 const form=$("object-strategy-form"), message=$("object-strategy-message");

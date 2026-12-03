@@ -1,14 +1,14 @@
-import {renderFields, readSettings, renderResult} from "/object-settings.js";
-import {cardStatus, renderCardPreview} from "/object-cards.js";
-import {showMovements} from "/object-movements.js";
-import {showBills, clearBills} from "/object-bills.js";
-import {showAssetsOverview, showAssetValuation, clearAssets} from "/object-assets.js";
-import {showCalendar, showSchedule, clearCalendar} from "/object-calendar.js";
-import {setupCalendarActivity, clearCalendarActivity} from "/calendar-activity.js";
-import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "/object-strategies.js";
-import {showPortfolio, clearPortfolio} from "/object-portfolio.js";
-import {showCash, clearCash} from "/object-cash.js";
-import {showSavings, clearSavings} from "/object-savings.js";
+import {renderFields, readSettings, renderResult} from "./object-settings.js";
+import {cardStatus, renderCardPreview} from "./object-cards.js";
+import {showMovements} from "./object-movements.js";
+import {showBills, clearBills} from "./object-bills.js";
+import {showAssetsOverview, showAssetValuation, clearAssets} from "./object-assets.js";
+import {showCalendar, showSchedule, clearCalendar} from "./object-calendar.js";
+import {setupCalendarActivity, clearCalendarActivity} from "./calendar-activity.js";
+import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "./object-strategies.js";
+import {showPortfolio, clearPortfolio} from "./object-portfolio.js";
+import {showCash, clearCash} from "./object-cash.js";
+import {showSavings, clearSavings} from "./object-savings.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";

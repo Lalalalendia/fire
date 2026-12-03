@@ -76,6 +76,7 @@ jobs:
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
+          node tests/portfolio_editor_ui.mjs
           node tests/ui_release.mjs
           node tests/cabinet_restore.mjs seed
       - name: Restore the synthetic cabinet from a PostgreSQL backup

@@ -1,7 +1,9 @@
 mod projection;
 mod reconciliation;
+mod strategy;
 
 pub(in crate::cabinet) use projection::calendar_interest;
+pub(super) use strategy::strategy_sources;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};

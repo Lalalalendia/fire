@@ -1,5 +1,6 @@
 import {loanTools} from "/loan-tools.js";
 import {formatMoney as loanMoney, metricGrid as loanMetrics} from "/object-cards.js";
+import {renderLoanCurve} from "/object-loan-chart.js";
 
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const element = (tag, text) => {
@@ -302,34 +303,6 @@ function disclosure(container,title) {
   const details=element("details");details.className="loan-disclosure";
   details.append(element("summary",title));container.append(details);return details;
 }
-function loanCurve(container,history) {
-  const baseline=history.baseline_balances, forecast=history.forecast_balances;
-  if(!baseline?.length||!forecast?.length)return;
-  const dates=[...baseline,...forecast].map(([d])=>Date.parse(d+"T00:00:00Z"));
-  const start=Math.min(...dates),end=Math.max(...dates);
-  const ceiling=Math.max(1,...[...baseline,...forecast].map(([,m])=>Number(m.amount)));
-  const x=d=>40+(Date.parse(d+"T00:00:00Z")-start)/Math.max(1,end-start)*568;
-  const y=m=>10+(1-Number(m.amount)/ceiling)*142;
-  const ns="http://www.w3.org/2000/svg";
-  const svg=document.createElementNS(ns,"svg");
-  svg.setAttribute("viewBox","0 0 640 174");
-  svg.setAttribute("role","img");
-  svg.setAttribute("aria-label","Динамика основного долга без досрочных платежей и с учётом всех взносов");
-  svg.classList.add("loan-curve");
-  function draw(rows,style) {
-    const path=document.createElementNS(ns,"path");
-    let d="M "+x(rows[0][0])+" "+y(rows[0][1]);
-    for(const [date,amount] of rows.slice(1))d+=" H "+x(date)+" V "+y(amount);
-    d+=" H 608";
-    path.setAttribute("d",d);path.setAttribute("fill","none");path.setAttribute("class",style);
-    svg.append(path);
-  }
-  draw(baseline,"loan-curve-baseline");draw(forecast,"loan-curve-forecast");
-  const legend=element("p","Без досрочных платежей — пунктир · С учётом всех взносов — сплошная линия");
-  const range=element("div");range.className="loan-curve-range";
-  range.append(element("span",new Date(start).toISOString().slice(0,10)),element("span",new Date(end).toISOString().slice(0,10)));
-  container.append(element("h3","Динамика основного долга"),svg,range,legend);
-}
 function contractActions(container,object,entries) {
   if(object?.archived)return;
   const actions=element("div");actions.className="loan-actions";
@@ -382,7 +355,7 @@ export function renderResult(container,result,object=null) {
         ["Прогноз экономии",loanMoney(history.forecast_interest_savings),"По всем взносам с начала учёта"],
       ]);
       if(history.overdue_count)container.append(element("p","Неподтверждённых взносов в прошлом: "+history.overdue_count+". Уточните их статус. Они включены только в условный прогноз."));
-      loanCurve(container,history);
+      renderLoanCurve(container,history);
     }
     const breakdown=disclosure(container,"Суммы и проценты по всему графику");
     breakdown.append(element("p","Всего платежей: "+loanMoney(result.total)),

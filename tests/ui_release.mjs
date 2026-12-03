@@ -160,6 +160,24 @@ for(const width of [375,1440]){
         assert.equal(saved.settings.loan_origin,"original");
         assert.equal(saved.settings.terms.months,240);
         assert.equal(saved.settings.terms.prepayments[0].status,"recorded");
+        const chartHistory=saved.result.history;
+        const chosen=chartHistory.forecast_balances.at(-1)[0];
+        const expectedChartAmounts=[chartHistory.baseline_balances,chartHistory.forecast_balances].map(rows=>
+            rows.filter(([on])=>on<=chosen).at(-1)[1].amount);
+        const beforeChart=await api("/export");
+        const chartAmounts=await run(on=>{
+            const input=document.querySelector("#loan-chart-date");
+            input.value=on;input.dispatchEvent(new Event("input",{bubbles:true}));
+            return [...document.querySelectorAll(".loan-chart-values strong")].map(e=>e.textContent);
+        },chosen);
+        const rub=value=>{
+            const [whole,fraction=""]=String(value).split(".");
+            return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0")+","+fraction.padEnd(2,"0")+" ₽";
+        };
+        assert.deepEqual(chartAmounts,expectedChartAmounts.map(rub));
+        assert.deepEqual(await api("/export"),beforeChart);
+        await audit("05a-mortgage-balance-comparison");
+        await b.capture(join(folder,width+"-05a-loan-chart.png"),".loan-chart");
         await click('#object-result a[href="#loan-prepayments"]');
         assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);

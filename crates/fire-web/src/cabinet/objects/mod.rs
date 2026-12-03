@@ -72,6 +72,15 @@ pub(super) fn routes() -> Router<Cabinet> {
         .merge(ownership::routes())
         .merge(movements::routes())
         .route(
+            "/movement-correction.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/movement-correction.js"),
+                )
+            }),
+        )
+        .route(
             "/object-movements.js",
             get(|| async {
                 (

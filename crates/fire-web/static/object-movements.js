@@ -1,4 +1,5 @@
 import {formatMoney, metricGrid} from "/object-cards.js";
+import {correctionContext, movementFeedback, sameMagnitude} from "/movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -27,6 +28,9 @@ export async function showMovements(object,people,api,report) {
     movementForm.elements.kind.disabled=false;
     movementSubmit.textContent="Добавить движение";
     cancel.hidden=true;
+    correctionContext(movementForm,null);
+    movementFeedback(movementForm);
+    $("object-repeat").hidden=movementForm.elements.kind.value!=="planned";
   }
   resetEditor();
   cancel.onclick=()=>{
@@ -45,7 +49,7 @@ export async function showMovements(object,people,api,report) {
   movementForm.hidden=Boolean(object.schedule_binding);
   periodForm.elements.from.value=localDate(first);
   periodForm.elements.through.value=localDate(last);
-  $("object-repeat").hidden=actual;
+  $("object-repeat").hidden=movementForm.elements.kind.value!=="planned";
   const active=people.filter(p=>!p.archived);
   $("object-cash-person").hidden=active.length<=1;
   cashForm.elements.person_id.replaceChildren(...active.map(p=>new Option(p.label,p.id)));
@@ -77,15 +81,28 @@ export async function showMovements(object,people,api,report) {
       const status=item.kind==="actual"?"Факт":"План · остаток "+formatMoney({amount:item.remaining,currency:item.currency});
       for(const value of [item.date+" · "+item.label,formatMoney({amount:item.amount,currency:item.currency}),status,
         (accountNames.get(item.account_id)??"Счёт")+" · "+(names.get(item.person_id)??"Архив")])row.append(el("td",value));
-      const cell=el("td"), button=el("button","Удалить");
-      button.type="button";button.className="secondary";
-      button.addEventListener("click",async()=>{
-        if(!confirm("Удалить ошибочную запись? Связанные с исполнением операции удалить нельзя."))return;
-        button.disabled=true;
-        try{await api(path+"/"+item.kind+"/"+item.id+"/remove",{});await loadRows();report("Запись удалена.");}
-        catch(e){report(e.message,true);}finally{button.disabled=false;}
-      });
-      if(!item.generated)cell.append(button);else cell.textContent="Автоматический план";
+      const cell=el("td");
+      const removable=!object.archived&&!item.generated&&(item.kind==="actual"?item.editable:sameMagnitude(item.amount,item.remaining));
+      if(removable){
+        const button=el("button","Удалить");
+        button.type="button";button.className="secondary";
+        button.addEventListener("click",async()=>{
+          if(movementSubmit.disabled||editing)return report("Сначала завершите или отмените текущее исправление.",true);
+          const original=[item.date,item.label,formatMoney({amount:item.amount,currency:item.currency})].join(" · ");
+          if(!confirm("Удалить ошибочную запись? "+original+
+            (item.kind==="actual"?"\nОперация исчезнет из журнала, остаток будет пересчитан. Это не отмена банковского платежа.":"\nПлатёж исчезнет из плана, фактические деньги не изменятся.")))return;
+          button.disabled=true;
+          let saved=false;
+          try{
+            await api(path+"/"+item.kind+"/"+item.id+"/remove",{});saved=true;
+            await loadRows();report("Запись удалена.");
+          }catch(e){report(saved?"Запись удалена. Обновите страницу для получения актуальных данных.":e.message,!saved);}
+          finally{button.disabled=false;}
+        });
+        cell.append(button);
+      }else{
+        cell.append(el("small",object.archived?"Архивный объект":item.generated?"Автоматический план":"Связанная запись · сначала проверьте связь"));
+      }
       if(item.editable&&!object.archived){
         const edit=el("button","Исправить");
         edit.type="button";edit.className="secondary";
@@ -111,29 +128,41 @@ export async function showMovements(object,people,api,report) {
     $("object-repeat").hidden=true;
     movementSubmit.textContent="Сохранить исправление";
     cancel.hidden=false;
+    report();
+    movementFeedback(movementForm);
+    correctionContext(movementForm,item,accounts.find(a=>a.id===item.account_id)?.label??"");
     fields.amount.focus();
   }
   function correctionHistory(item) {
     const details=el("details"), list=el("div");
     details.append(el("summary","История исправлений"),list);
+    let loading=false,loaded=false;
     details.ontoggle=async()=>{
-      if(!details.open||list.children.length)return;
+      if(!details.open||loading||loaded)return;
+      loading=true;
       try{
         const history=await api(path+"/"+item.id+"/corrections");
         for(const row of history){
           const before=row.previous;
-          list.append(el("p",before.date+" · "+before.label+" · "+formatMoney(before)));
+          list.append(el("p","Версия "+row.revision+" · "+before.date+" · "+before.label+" · "+formatMoney(before)+
+            " · "+(accounts.find(a=>a.id===before.account_id)?.label??"Прежний счёт")));
         }
+        loaded=true;
       }catch(error){report(error.message,true);}
+      finally{loading=false;}
     };
     return details;
   }
   function bind(form,action) {
     form.onsubmit=async event=>{
       event.preventDefault();
-      const button=form.querySelector('button[type="submit"]');button.disabled=true;
-      try{await action(Object.fromEntries(new FormData(form)));}catch(e){report(e.message,true);}
-      finally{button.disabled=object.archived&&form!==periodForm;}
+      const button=form.querySelector('button[type="submit"]');
+      if(button.disabled)return;
+      button.disabled=true;
+      if(form===movementForm){cancel.disabled=true;report();movementFeedback(form);}
+      try{await action(Object.fromEntries(new FormData(form)));}
+      catch(e){if(form===movementForm)movementFeedback(form,e.message,true);else report(e.message,true);}
+      finally{button.disabled=object.archived&&form!==periodForm;if(form===movementForm)cancel.disabled=false;}
     };
   }
   movementForm.elements.kind.onchange=()=>{
@@ -158,7 +187,9 @@ export async function showMovements(object,people,api,report) {
     movementForm.elements.amount.value="";movementForm.elements.label.value="";
     if(fields.date<periodForm.elements.from.value)periodForm.elements.from.value=fields.date;
     if(fields.date>periodForm.elements.through.value)periodForm.elements.through.value=fields.date;
-    await loadRows();report(correcting?"Исправление сохранено.":"Движение записано.");
+    const success=correcting?"Исправление сохранено.":"Движение записано.";
+    try{await loadRows();report(success);movementFeedback(movementForm,success);}
+    catch{const note=success+" Обновите страницу, чтобы увидеть актуальный результат.";report(note);movementFeedback(movementForm,note);}
   });
   bind(cashForm,async fields=>{
     const account=await api("/accounts",{kind:"cash",label:fields.label,currency:fields.currency,person_id:fields.person_id||null});

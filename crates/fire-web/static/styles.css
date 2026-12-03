@@ -215,7 +215,10 @@ textarea {
 #object-create::backdrop { background: rgba(15,35,30,.4); }
 #objects-status { margin-bottom: var(--space-3); }
 #objects-status[data-error], #object-strategy-message[data-error], #create-status, #object-form-status[data-error] { color: var(--error); }
-#object-form-status:empty { display: none; }
+#object-form-status:empty, [data-movement-feedback]:empty { display: none; }
+[data-movement-feedback][data-error] { color: var(--error); }
+.correction-context { padding: var(--space-3); background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-tile); overflow-wrap: anywhere; }
+.correction-context [data-correction-original] { font-variant-numeric: tabular-nums; }
 #object-fields p { grid-column: 1 / -1; color: var(--muted); font-size: var(--font-label); }
 .strategy-result-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
 .strategy-result-card { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); min-width: 0; align-content: start; overflow-wrap: anywhere; }

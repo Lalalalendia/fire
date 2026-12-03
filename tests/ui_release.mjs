@@ -634,6 +634,7 @@ for(const width of [375,1440]){
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('Открыть вклад · Вклад Б')"));
         assert.deepEqual(await api("/export"),groupBefore);
         await audit("26-group-strategies");
+        await audit("26a-group-strategy-result","#object-strategy-summary");
         await submit("#object-strategy-form",{save_label:"Сравнение двух кредитов и вкладов"});
         await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved grouped scenario");
         const groupSaved=(await api("/object-strategies/saved")).find(row=>row.label==="Сравнение двух кредитов и вкладов");
@@ -732,7 +733,8 @@ for(const width of [375,1440]){
         await click('input[name="extra_loans"][value="'+paymentLoan+'"]');
         await submit("#object-strategy-form",{horizon:firstPayment,allocation:"200",reserve:"50"});
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-rows').rows.length===6","Account-scoped comparison");
-        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('"+deadline+" · Счёт платежей')"));
+        const displayDeadline=deadline.split("-").reverse().join(".");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('"+displayDeadline+" · Счёт платежей')"));
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-message').textContent.includes('При дефиците')"));
         const riskOverview=await run(()=>({
             count:document.querySelectorAll(".strategy-result-card").length,
@@ -742,7 +744,7 @@ for(const width of [375,1440]){
         }));
         assert.equal(riskOverview.count,scoped.variants.length);
         assert.equal(riskOverview.risks.length,scoped.variants.length);
-        assert.ok(riskOverview.risks.every(text=>text.includes(deadline+" · Счёт платежей")));
+        assert.ok(riskOverview.risks.every(text=>text.includes(displayDeadline+" · Счёт платежей")));
         assert.equal(riskOverview.leader,false);
         assert.equal(riskOverview.collapsed,true);
         await click("#object-strategy-full-details > summary");

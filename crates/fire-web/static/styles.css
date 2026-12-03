@@ -228,12 +228,15 @@ textarea {
 .strategy-result-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
 .strategy-result-card { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); min-width: 0; align-content: start; overflow-wrap: anywhere; }
 .strategy-result-card h4 { margin: 0; font-size: var(--font-small); }
-.strategy-result-card[data-leading] { border-color: var(--accent); }
+.strategy-result-grid:not([data-all-leading]) .strategy-result-card[data-leading] { border-color: var(--accent); }
+.strategy-result-card.stack { gap: var(--space-2); }
+.strategy-result-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
+.strategy-result-verdict { font-weight: 650; }
 .strategy-result-risk, .strategy-result-leading, .strategy-risk-summary { font-size: var(--font-small); }
 .strategy-result-risk { color: var(--muted); }
 .strategy-result-card[data-risk="shortfall"] .strategy-result-risk, .strategy-risk-summary { color: var(--error); font-weight: 650; }
 .strategy-result-card[data-risk="reserve"] .strategy-result-risk { color: var(--warn); font-weight: 650; }
-.strategy-result-leading { color: var(--accent-dark); font-weight: 650; }
+.strategy-result-leading { color: var(--accent-dark); font-weight: 650; font-size: var(--font-caption); }
 .strategy-result-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); }
 .strategy-result-metric { display: grid; gap: var(--space-1); min-width: 0; }
 .strategy-result-metric small { color: var(--muted); font-size: var(--font-label); }

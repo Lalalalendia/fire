@@ -64,6 +64,7 @@ jobs:
           node tests/object_loan_ui.mjs
           node tests/object_strategy_ui.mjs
           node tests/design_system_ui.mjs
+          node tests/cabinet_reference_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
           node tests/savings_ledger.mjs

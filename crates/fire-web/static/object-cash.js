@@ -6,11 +6,12 @@ const connect=$("cash-account-connect");
 const create=$("cash-account-create");
 const feedback=$("cash-account-status");
 
-export function showMovementLinks(container,accountId) {
+export function showMovementLinks(container,accountId,objectId=null) {
   container.hidden=!accountId;
   for(const link of container.querySelectorAll("[data-cash-movement]")){
     if(accountId){
       const query=new URLSearchParams({account_id:accountId,movement:link.dataset.cashMovement});
+      if(objectId)query.set("object_id",objectId);
       link.href="/cabinet/ledger?"+query+"#operation-form";
     }else{
       link.removeAttribute("href");
@@ -46,7 +47,7 @@ export async function showCash(object,people,api,report,reload) {
     const account=model.account;
     $("cash-account-name").textContent=accountLabel(account);
     $("cash-account-balance").textContent=formatMoney({amount:account.balance,currency:account.currency});
-    showMovementLinks($("cash-account-actions"),object.archived?null:account.id);
+    showMovementLinks($("cash-account-actions"),object.archived?null:account.id,object.id);
     $("cash-account-history-empty").hidden=model.history.length>0;
     $("cash-account-table").hidden=model.history.length===0;
     const rows=model.history.map(entry=>{

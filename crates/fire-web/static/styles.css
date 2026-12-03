@@ -143,6 +143,11 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cabinet-actions { margin-bottom: var(--space-4); }
 #cabinet-status:not(:empty) { margin-bottom: var(--space-3); }
 #cabinet-status[data-error] { color: var(--error); }
+#workspace.movement-context > .workspace { grid-template-columns: minmax(0,480px); justify-content: center; }
+#workspace.movement-context > .workspace > div:first-child > :not(#operation-form),
+#workspace.movement-context > .workspace > div:nth-child(2) { display: none; }
+#operation-context { margin-top: var(--space-3); overflow-wrap: anywhere; }
+#operation-feedback > #cabinet-status:not(:empty) { margin-top: var(--space-3); }
 .table-panel > h2 { padding: 12px 16px; font-size: var(--font-subheading); }
 .workspace > div > .table-panel:first-child { margin-top: 0; }
 #recovery-result { margin-bottom: var(--space-4); max-width: 520px; }

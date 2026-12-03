@@ -93,6 +93,15 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
     Router::new()
         .route("/ready", get(readiness))
         .route(
+            "/ledger-movement.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../static/ledger-movement.js"),
+                )
+            }),
+        )
+        .route(
             "/cabinet.js",
             get(|| async {
                 (

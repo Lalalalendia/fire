@@ -50,7 +50,7 @@ export async function showSavings(object,people,api,report,reload) {
   const names=new Map(people.map(person=>[person.id,person.label]));
   const select=form.elements.account_id;
   const account=data.account;
-  showMovementLinks($("savings-cash-actions"),object.archived?null:account?.id);
+  showMovementLinks($("savings-cash-actions"),object.archived?null:account?.id,object.id);
   select.replaceChildren(...(account?[]:[new Option("Создать новый счёт","new")]),...(account?[account]:data.available).map(a=>
     new Option([a.label,a.currency,names.get(a.person_id)].filter(Boolean).join(" · "),a.id)));
   select.value=account?.id??"new";

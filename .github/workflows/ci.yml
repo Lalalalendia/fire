@@ -72,6 +72,7 @@ jobs:
           FIRE_TEST_CBR_FIXTURE=1 node tests/report_currency.mjs
           node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
+          node tests/ledger_movement_ui.mjs
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs

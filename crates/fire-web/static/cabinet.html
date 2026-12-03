@@ -46,7 +46,14 @@
             </fieldset>
           </form>
           <form method="post" id="operation-form" class="panel parameters">
-            <h2>Записать операцию</h2>
+            <h2 id="operation-heading">Записать операцию</h2>
+            <div id="operation-context" class="stack" hidden>
+              <p><strong id="movement-account"></strong></p>
+              <p id="movement-explanation" class="muted-copy"></p>
+              <p class="muted-copy">Запись в FIRE не переводит деньги в банке.</p>
+              <a href="/cabinet/ledger#operation-form">Полная форма журнала</a>
+              <a id="movement-return">Вернуться к карточке счёта</a>
+            </div>
             <fieldset class="stack">
               <label>Название<input name="label" required maxlength="120"></label>
               <label>Дата<input name="happened_on" type="date" required></label>
@@ -55,6 +62,7 @@
               <label>Сумма<input name="amount" inputmode="decimal" required></label>
               <button type="submit" class="primary">Записать</button>
             </fieldset>
+            <div id="operation-feedback"></div>
           </form>
           <form method="post" id="plan-form" class="panel parameters">
             <h2>Запланировать движение</h2>

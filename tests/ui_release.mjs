@@ -928,7 +928,8 @@ for(const width of [375,1440]){
         const movementLink=async direction=>{
             await b.navigate(origin+"/cabinet/objects/"+daily,workspace+" && "+visible("savings-cash-actions"));
             const link=await run(direction=>document.querySelector('#savings-cash-actions [data-cash-movement="'+direction+'"]').href,direction);
-            await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name=label]')");
+            await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name="+(direction==="in"?"credit":"debit")+"]')");
+            assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),"/cabinet/objects/"+daily);
         };
         await movementLink("in");
         assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),["",savingsCash]);

@@ -1,4 +1,4 @@
-import {formatMoney} from "/object-cards.js";
+import {formatMoney} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("cash-account");

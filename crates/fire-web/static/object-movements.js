@@ -1,5 +1,5 @@
-import {formatMoney, metricGrid} from "/object-cards.js";
-import {clearErrorOnEdit, correctionContext, movementFeedback, sameMagnitude} from "/movement-correction.js";
+import {formatMoney, metricGrid} from "./object-cards.js";
+import {clearErrorOnEdit, correctionContext, movementFeedback, sameMagnitude} from "./movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};

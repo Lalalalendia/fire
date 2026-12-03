@@ -1,4 +1,4 @@
-import {formatMoney} from "/object-cards.js";
+import {formatMoney} from "./object-cards.js";
 
 // Present the exact existing record, without making a second financial model.
 export function correctionContext(form,item,accountLabel=""){

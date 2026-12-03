@@ -1,5 +1,5 @@
-import {formatMoney} from "/object-cards.js";
-import {clearErrorOnEdit,correctionContext,movementFeedback} from "/movement-correction.js";
+import {formatMoney} from "./object-cards.js";
+import {clearErrorOnEdit,correctionContext,movementFeedback} from "./movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const panel=$("calendar-actual"), period=$("calendar-actual-period");

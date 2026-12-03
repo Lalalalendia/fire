@@ -2,6 +2,7 @@
 
 mod cabinet;
 mod navigation;
+mod static_assets;
 mod tools;
 
 use axum::extract::{DefaultBodyLimit, Json, RawQuery, rejection::JsonRejection};
@@ -42,6 +43,7 @@ fn app(cabinet_available: bool) -> Router {
     Router::new()
         .route("/", get(guest_page))
         .route("/health", get(|| async { "ok" }))
+        .route("/assets/{revision}/{name}", get(static_assets::serve))
         .route("/api/v1/version", get(navigation::version))
         .route(
             "/robots.txt",
@@ -106,8 +108,18 @@ async fn comparison(input: Result<Json<ComparisonInput>, JsonRejection>) -> Resp
 }
 
 async fn safety_headers(mut response: Response) -> Response {
+    // Only the content-addressed asset handler can opt out of no-store.
+    let cache = if response
+        .extensions()
+        .get::<static_assets::ImmutableAsset>()
+        .is_some()
+    {
+        "private, max-age=31536000, immutable"
+    } else {
+        "no-store"
+    };
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),

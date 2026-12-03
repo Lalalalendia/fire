@@ -182,7 +182,10 @@ try {
   document.body.dataset.result="passed";
 }catch(error){document.body.dataset.result="failed";document.body.append(String(error.stack??error));}
 </script>`.replace('PROPERTY_ID_PLACEHOLDER',object);
-pages.set("/cabinet",pages.get("/cabinet").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"").replace("</body>",script+"</body>"));
+pages.set("/cabinet",pages.get("/cabinet")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"")
+    .replace(/href="\/assets\/[a-f0-9]{64}\/styles\.css"/g,'href="/styles.css"')
+    .replace("</body>",script+"</body>"));
 const server=createServer(async(req,res)=>{
     const name=new URL(req.url,"http://127.0.0.1").pathname;
     if(name.startsWith("/test-api/")){

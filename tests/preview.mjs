@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {verifyStaticCache} from "./static_cache.mjs";
 
 const origin = process.env.FIRE_TEST_ORIGIN || "http://127.0.0.1:8080";
 const money = amount => ({amount:String(amount), currency:"RUB"});
@@ -30,7 +31,7 @@ for (const path of ["/", "/tools"]) {
     assert.ok(footer, path);
     assert.equal(footer[1], build.label);
     assert.equal((html.match(/class="build-info"/g)||[]).length, 1, path);
-    assert.ok(html.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), path);
+    assert.match(html, /rel="icon" type="image\/svg\+xml" href="\/assets\/[a-f0-9]{64}\/favicon\.svg"/, path);
     const header = html.match(/<header class="topbar">[\s\S]*?<\/header>/)?.[0];
     assert.ok(header, path);
     assert.ok(!header.includes("/cabinet"), "Guest mode must not advertise unavailable routes");
@@ -44,6 +45,7 @@ for (const path of ["/styles.css", "/app.js", "/tools.js", "/loan-tools.js"]) {
 const icon = await request("/favicon.svg", 200);
 assert.equal(icon.headers.get("content-type"), "image/svg+xml");
 assert.match(await icon.text(), /<svg[\s>]/);
+await verifyStaticCache(origin,false);
 
 // Existing deterministic deposit fixture, exercised over the actual release HTTP API.
 const input = {

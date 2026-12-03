@@ -15,7 +15,8 @@ for (const path of [...routes, "/styles.css"]) {
     assert.equal(response.status, 200, path);
     let html = await response.text();
     // Layout probe only; functional tests run separately.
-    if (path !== "/styles.css") html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    if (path !== "/styles.css") html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+        .replace(/href="\/assets\/[a-f0-9]{64}\/styles\.css"/g, 'href="/styles.css"');
     pages.set(path, html);
 }
 pages.set("/fixture", `<!doctype html><html lang="ru"><meta charset="utf-8">

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {verifyStaticCache} from "./static_cache.mjs";
 
 const origin = process.env.FIRE_TEST_ORIGIN || "http://127.0.0.1:8080";
 const root = origin + "/api/v1/cabinet";
@@ -22,6 +23,7 @@ async function call(path, status, {body, cookie, requestOrigin = origin} = {}) {
     return {result, cookie: response.headers.get("set-cookie")?.split(";")[0]};
 }
 
+await verifyStaticCache(origin,true);
 await call("/accounts", 401);
 await call("/register", 403, {body:{login:testLogin, password}, requestOrigin:"https://different.example"});
 const registered = await call("/register", 201, {body:{login:testLogin, password}});

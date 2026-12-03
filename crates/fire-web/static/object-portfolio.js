@@ -1,4 +1,4 @@
-import {formatMoney, metricGrid} from "/object-cards.js";
+import {formatMoney, metricGrid} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};

@@ -68,7 +68,7 @@ pub(crate) fn page(template: &str, active: Section, cabinet: bool) -> Html<Strin
         build_label()
     );
     Html(
-        template
+        crate::static_assets::version_page_assets(template)
             .replace("<!-- fire-navigation -->", &header)
             .replace("</body>", &format!("{footer}</body>")),
     )

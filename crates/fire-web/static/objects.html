@@ -142,7 +142,7 @@
           <details class="explanation">
             <summary>Как работает календарь</summary>
             <p>Прогноз начинается с фактических остатков денежных счетов на выбранную дату. Затем учитывается только неисполненная часть планов. Просроченные планы учитываются в первый день прогноза с исходным сроком в названии. При неизвестном времени операций расходы проверяются раньше поступлений, поэтому дефицит внутри дня возможен даже при положительном остатке к вечеру.</p>
-            <p>Валюты показываются отдельно. Прогноз не является подтверждением исполнения. Включите графики в карточках объектов.</p>
+            <p>Валюты показываются отдельно. Общий остаток и отдельные счета рассчитываются по тем же планам. Нехватка на конкретном счёте возможна даже при положительной общей сумме. Прогноз не подтверждает исполнение. Включите графики в карточках объектов.</p>
             <p><a href="/cabinet/ledger">Операции и сопоставление исполнения</a></p>
           </details>
         </section>
@@ -196,11 +196,15 @@
           <section id="object-strategy-result" class="panel parameters stack" hidden>
             <h3 id="object-strategy-results-heading" tabindex="-1">Результаты</h3>
             <p id="object-strategy-period"></p>
+            <div id="object-strategy-summary" class="stack"></div>
             <div id="object-strategy-transfer-summary" class="stack" hidden></div>
-            <div class="scroll"><table>
-              <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
-              <tbody id="object-strategy-rows"></tbody>
-            </table></div>
+            <details id="object-strategy-full-details">
+              <summary>Подробное сравнение сумм и рисков</summary>
+              <div class="scroll"><table>
+                <thead><tr><th>Вариант</th><th>Деньги на конец</th><th>Долг с процентами</th><th>Сумма нового вклада</th><th>Капитал сценария</th><th>Первый дефицит</th><th>Ниже резерва</th></tr></thead>
+                <tbody id="object-strategy-rows"></tbody>
+              </table></div>
+            </details>
             <details id="object-strategy-account-details" hidden>
               <summary>Остатки и дефицит по каждому счёту</summary>
               <div class="scroll"><table>

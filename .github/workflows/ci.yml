@@ -62,6 +62,7 @@ jobs:
           node tests/object_dated_loans.mjs
           node tests/strategy_boundaries.mjs
           node tests/object_loan_ui.mjs
+          node tests/object_strategy_ui.mjs
           node tests/design_system_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
@@ -72,11 +73,13 @@ jobs:
           FIRE_TEST_CBR_FIXTURE=1 node tests/report_currency.mjs
           node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
+          node tests/ledger_movement_ui.mjs
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
+          node tests/portfolio_editor_ui.mjs
           node tests/ui_release.mjs
           node tests/cabinet_restore.mjs seed
       - name: Restore the synthetic cabinet from a PostgreSQL backup

@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {mkdir,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {browser} from "./browser_driver.mjs";
+import {verifyStrategySavings} from "./strategy_savings_ui.mjs";
 
 const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
 assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname),
@@ -160,6 +161,24 @@ for(const width of [375,1440]){
         assert.equal(saved.settings.loan_origin,"original");
         assert.equal(saved.settings.terms.months,240);
         assert.equal(saved.settings.terms.prepayments[0].status,"recorded");
+        const chartHistory=saved.result.history;
+        const chosen=chartHistory.forecast_balances.at(-1)[0];
+        const expectedChartAmounts=[chartHistory.baseline_balances,chartHistory.forecast_balances].map(rows=>
+            rows.filter(([on])=>on<=chosen).at(-1)[1].amount);
+        const beforeChart=await api("/export");
+        const chartAmounts=await run(on=>{
+            const input=document.querySelector("#loan-chart-date");
+            input.value=on;input.dispatchEvent(new Event("input",{bubbles:true}));
+            return [...document.querySelectorAll(".loan-chart-values strong")].map(e=>e.textContent);
+        },chosen);
+        const rub=value=>{
+            const [whole,fraction=""]=String(value).split(".");
+            return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0")+","+fraction.padEnd(2,"0")+" ₽";
+        };
+        assert.deepEqual(chartAmounts,expectedChartAmounts.map(rub));
+        assert.deepEqual(await api("/export"),beforeChart);
+        await audit("05a-mortgage-balance-comparison");
+        await b.capture(join(folder,width+"-05a-loan-chart.png"),".loan-chart");
         await click('#object-result a[href="#loan-prepayments"]');
         assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);
@@ -539,6 +558,8 @@ for(const width of [375,1440]){
         },usdSelector);
         assert.deepEqual(usd,{risk:"Дефицит возможен с "+displayDate(days(2)),day:"Ближайшие платежи · "+displayDate(days(2)),
             payments:["Комиссия USD−0,01 $","Платёж USD−2,02 $","Расход USD−0,03 $"],additional:false,closing:"-0,05 $"});
+        const usdRisk=await run(selector=>document.querySelector(selector+" .calendar-account-risk").textContent,usdSelector);
+        assert.ok(usdRisk.includes("Нехватка 0,05 $")&&usdRisk.includes(displayDate(days(2))));
         await click(usdSelector+' .calendar-next-payment details > summary');
         assert.equal(await run(selector=>document.querySelector(selector+" .calendar-next-payment details").open,usdSelector),true);
         await click('.calendar-filters > summary');
@@ -713,6 +734,20 @@ for(const width of [375,1440]){
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-rows').rows.length===6","Account-scoped comparison");
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-rows').textContent.includes('"+deadline+" · Счёт платежей')"));
         assert.ok(await b.evaluate("document.querySelector('#object-strategy-message').textContent.includes('При дефиците')"));
+        const riskOverview=await run(()=>({
+            count:document.querySelectorAll(".strategy-result-card").length,
+            risks:[...document.querySelectorAll(".strategy-result-card[data-risk=shortfall]")].map(e=>e.textContent),
+            leader:document.querySelector(".strategy-result-card[data-leading]")!==null,
+            collapsed:!document.querySelector("#object-strategy-full-details").open,
+        }));
+        assert.equal(riskOverview.count,scoped.variants.length);
+        assert.equal(riskOverview.risks.length,scoped.variants.length);
+        assert.ok(riskOverview.risks.every(text=>text.includes(deadline+" · Счёт платежей")));
+        assert.equal(riskOverview.leader,false);
+        assert.equal(riskOverview.collapsed,true);
+        await click("#object-strategy-full-details > summary");
+        assert.ok(await b.evaluate("document.querySelector('#object-strategy-full-details').open"));
+        await click("#object-strategy-full-details > summary");
         await click("#object-strategy-account-details > summary");
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-account-rows').rows.length"),12);
         await audit("29-account-scoped-strategy");
@@ -769,6 +804,8 @@ for(const width of [375,1440]){
         await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-transfer-summary').textContent.includes('Источник решения → Счёт платежей')","Explicit transfer result");
         await click("#object-strategy-account-details > summary");
         await audit("30a-strategy-transfers");
+        const transferRisks=await run(()=>[...document.querySelectorAll(".strategy-result-card")].map(e=>e.dataset.risk));
+        assert.equal(transferRisks[0],"clear");
         assert.deepEqual(await api("/export"),transferBefore);
         await submit("#object-strategy-form",{save_label:"Сценарные переводы"});
         await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved transfer scenario");
@@ -786,44 +823,7 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=to_account]').value"),paymentAccount);
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-transfer-rows [data-field=amount]').value"),"100.01");
         await audit("30b-strategy-transfer-history");
-        const interestObject=await create("savings","Накопления стратегии");
-        await api("/objects/"+interestObject+"/daily-savings",{revision:1,account_id:funding,
-            terms:{balance_on:today,annual_percent:"36.5",day_count:"actual_365_fixed",payment:"monthly_capitalization"}});
-        const interestBefore=await api("/export");
-        const interestComparison=await api("/object-strategies",{...transferInput,include_savings_interest:true});
-        assert.equal(interestComparison.calculation_version,"saved-strategy-v5");
-        assert.equal(interestComparison.savings_sources[0].object_id,interestObject);
-        for(let i=0;i<interestComparison.variants.length;i++){
-            const item=interestComparison.variants[i], original=transferred.variants[i];
-            assert.ok(!item.savings[0].error);
-            assert.equal(cents(item.cash),cents(original.cash)+cents(item.savings[0].added_interest));
-            assert.equal(cents(item.net),cents(original.net)+cents(item.savings[0].added_interest));
-        }
-        const interestTotal=item=>cents(item.savings[0].added_interest)+cents(item.savings[0].pending_interest);
-        assert.ok(interestTotal(interestComparison.variants[0])>interestTotal(interestComparison.variants.at(-1)));
-        assert.deepEqual(await api("/export"),interestBefore);
-        await click('#object-strategy-form [name="include_savings_interest"]');
-        await submit("#object-strategy-form",{horizon:firstPayment,allocation:"200",reserve:"50"});
-        await b.wait(visible("object-strategy-result")+" && document.querySelector('#object-strategy-savings-rows').rows.length===6","Savings interest comparison");
-        assert.ok(await b.evaluate("document.querySelector('#object-strategy-savings-rows').textContent.includes('Накопления стратегии')"));
-        await audit("30c-strategy-savings");
-        assert.deepEqual(await api("/export"),interestBefore);
-        await submit("#object-strategy-form",{save_label:"Стратегии с процентами"});
-        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Расчёт сохранён')","Saved interest strategy");
-        const savedInterest=(await api("/object-strategies/saved")).find(row=>row.label==="Стратегии с процентами");
-        const storedInterest=await api("/object-strategies/saved/"+savedInterest.id);
-        assert.equal(storedInterest.selection.include_savings_interest,true);
-        assert.deepEqual(storedInterest.result.variants,interestComparison.variants);
-        await b.navigate(origin+"/cabinet",workspace);
-        await click('#cabinet-views [data-view="scenarios"]');
-        await b.wait(visible("object-strategy-form"),"Reload interest scenario");
-        await click("#object-strategy-history > summary");
-        await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Стратегии с процентами'))","Interest strategy history");
-        await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Стратегии с процентами")).click());
-        await b.wait("document.querySelector('#object-strategy-period').textContent.startsWith('Стратегии с процентами')","Historical interest opens");
-        assert.equal(await b.evaluate("document.querySelector('#object-strategy-form [name=include_savings_interest]').checked"),true);
-        assert.equal(await b.evaluate("document.querySelector('#object-strategy-savings-rows').rows.length"),6);
-        await audit("30d-strategy-savings-history");
+        await verifyStrategySavings({b,api,create,funding,today,transferInput,transferred,cents,click,submit,firstPayment,visible,audit,origin,workspace,run});
         // New savings use one journal balance; the legacy fixed-sum card
         // exercised earlier in this test retains its original model.
         const savingsCash=(await api("/accounts",{kind:"cash",label:"Деньги на накопительном счёте",currency:"RUB"})).id;
@@ -930,7 +930,8 @@ for(const width of [375,1440]){
         const movementLink=async direction=>{
             await b.navigate(origin+"/cabinet/objects/"+daily,workspace+" && "+visible("savings-cash-actions"));
             const link=await run(direction=>document.querySelector('#savings-cash-actions [data-cash-movement="'+direction+'"]').href,direction);
-            await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name=label]')");
+            await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name="+(direction==="in"?"credit":"debit")+"]')");
+            assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),"/cabinet/objects/"+daily);
         };
         await movementLink("in");
         assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),["",savingsCash]);

@@ -60,6 +60,15 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
+        .route(
+            "/object-loan-chart.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/object-loan-chart.js"),
+                )
+            }),
+        )
         .merge(ownership::routes())
         .merge(movements::routes())
         .route(

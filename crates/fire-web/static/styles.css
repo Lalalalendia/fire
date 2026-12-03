@@ -143,6 +143,11 @@ td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cabinet-actions { margin-bottom: var(--space-4); }
 #cabinet-status:not(:empty) { margin-bottom: var(--space-3); }
 #cabinet-status[data-error] { color: var(--error); }
+#workspace.movement-context > .workspace { grid-template-columns: minmax(0,480px); justify-content: center; }
+#workspace.movement-context > .workspace > div:first-child > :not(#operation-form),
+#workspace.movement-context > .workspace > div:nth-child(2) { display: none; }
+#operation-context { margin-top: var(--space-3); overflow-wrap: anywhere; }
+#operation-feedback > #cabinet-status:not(:empty) { margin-top: var(--space-3); }
 .table-panel > h2 { padding: 12px 16px; font-size: var(--font-subheading); }
 .workspace > div > .table-panel:first-child { margin-top: 0; }
 #recovery-result { margin-bottom: var(--space-4); max-width: 520px; }
@@ -217,6 +222,20 @@ textarea {
 #objects-status[data-error], #object-strategy-message[data-error], #create-status, #object-form-status[data-error] { color: var(--error); }
 #object-form-status:empty { display: none; }
 #object-fields p { grid-column: 1 / -1; color: var(--muted); font-size: var(--font-label); }
+.strategy-result-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.strategy-result-card { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); min-width: 0; align-content: start; overflow-wrap: anywhere; }
+.strategy-result-card h4 { margin: 0; font-size: var(--font-small); }
+.strategy-result-card[data-leading] { border-color: var(--accent); }
+.strategy-result-risk, .strategy-result-leading, .strategy-risk-summary { font-size: var(--font-small); }
+.strategy-result-risk { color: var(--muted); }
+.strategy-result-card[data-risk="shortfall"] .strategy-result-risk, .strategy-risk-summary { color: var(--error); font-weight: 650; }
+.strategy-result-card[data-risk="reserve"] .strategy-result-risk { color: var(--warn); font-weight: 650; }
+.strategy-result-leading { color: var(--accent-dark); font-weight: 650; }
+.strategy-result-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); }
+.strategy-result-metric { display: grid; gap: var(--space-1); min-width: 0; }
+.strategy-result-metric small { color: var(--muted); font-size: var(--font-label); }
+.strategy-result-metric strong { font-size: var(--font-metric); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .strategy-result-grid { grid-template-columns: minmax(0,1fr); } }
 #object-fields > label, #savings-form > label:not(.inline-field) { align-content: start; }
 
 
@@ -298,6 +317,13 @@ textarea {
 .calendar-currency { min-width: 0; border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .calendar-currency h4 { margin: 0; font-size: var(--font-small); }
 .calendar-risk { color: var(--error); font-size: var(--font-label); font-weight: 650; }
+.calendar-account-risks { min-width: 0; }
+.calendar-account-risks h4 { font-size: var(--font-small); }
+.calendar-account-risk { background: var(--notice-bg); padding: var(--space-3); border-radius: var(--radius-tile); min-width: 0; overflow-wrap: anywhere; }
+.calendar-account-risk-amount { color: var(--error); font-weight: 650; font-variant-numeric: tabular-nums; }
+.calendar-account-event { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-2); font-size: var(--font-small); overflow-wrap: anywhere; }
+.calendar-account-event strong { font-variant-numeric: tabular-nums; }
+.calendar-account-risk details > summary { padding-inline: 0; }
 #object-calendar-rows .scroll { max-width: 100%; }
 .capital-card { display: grid; gap: 10px; padding: 18px; }
 .capital-value { display: block; font-size: var(--font-total); font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -380,10 +406,24 @@ textarea {
 .loan-editor > #object-form { border: 0; background: transparent; padding-top: 0; }
 @media (max-width: 620px) { .loan-metrics { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { #object-fields .event-editor { grid-template-columns: 1fr; } }
-.loan-curve { display: block; width: 100%; height: auto; max-height: 210px; }
+.loan-chart { min-width: 0; border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.loan-chart-grid { display: grid; grid-template-columns: auto minmax(0,1fr); gap: var(--space-1) var(--space-2); align-items: stretch; }
+.loan-chart-axis { display: flex; flex-direction: column; justify-content: space-between; color: var(--muted); font-size: var(--font-caption); text-align: right; font-variant-numeric: tabular-nums; }
+.loan-chart-currency { color: var(--muted); font-size: var(--font-caption); text-align: right; }
+.loan-curve { display: block; width: 100%; height: clamp(160px,24vw,210px); }
+.loan-chart-gridline { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.loan-chart-cursor { stroke: var(--ink); stroke-width: 1; opacity: .6; vector-effect: non-scaling-stroke; }
 .loan-curve-baseline { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .loan-curve-forecast { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.loan-curve-range { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-caption); }
+.loan-curve-range { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.loan-chart-legend, .loan-chart-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.loan-chart-series { display: flex; align-items: start; gap: var(--space-2); min-width: 0; }
+.loan-chart-key { flex: 0 0 22px; border-top: 2px solid var(--accent); margin-top: 8px; }
+.loan-chart-key.baseline { border-top: 2px dashed var(--muted); }
+.loan-chart-series > div, .loan-chart-values > div { display: grid; gap: var(--space-1); min-width: 0; }
+.loan-chart-legend small, .loan-chart-values small { color: var(--muted); font-size: var(--font-label); }
+.loan-chart-legend strong, .loan-chart-values strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.loan-chart > label { max-width: 280px; }
 
 /* Build identity remains in the lower-right corner, outside content and dialogs. */
 body { min-height: 100vh; display: flex; flex-direction: column; }

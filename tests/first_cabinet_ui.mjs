@@ -147,3 +147,6 @@ for(const width of [375,1440]){
     }finally{await b.close();}
 }
 console.log("First user journey passed on both viewports without direct API writes.");
+
+// Controlled network gates prove that the cabinet never waits for unused tabs.
+await import("./cabinet_navigation_ui.mjs");

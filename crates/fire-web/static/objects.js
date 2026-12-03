@@ -13,6 +13,8 @@ import {showSavings, clearSavings} from "/object-savings.js";
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
 const access=$("object-access"), workspace=$("object-workspace"), status=$("objects-status");
+const toolbar=$("cabinet-toolbar"), loadPanel=$("cabinet-load");
+const loadMessage=$("cabinet-load-message"), retryLoad=$("cabinet-load-retry");
 const createDialog=$("object-create"), createForm=$("create-object-form");
 const objectForm=$("object-form"), ownershipForm=$("ownership-form");
 const path=location.pathname.match(/^\/cabinet\/objects\/([^/]+)$/);
@@ -38,7 +40,8 @@ const kindHelp={
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 let people=[], current=null, nextCursor=null, pendingId=null;
-let loadSequence=0;
+let loadSequence=0, overviewReady=false;
+const viewStates=new Map();
 let portfolioReport=null;
 const linkedCards=new Map();
 function objectIcon(kind) {
@@ -101,10 +104,17 @@ function showCode(code) {
   $("object-recovery-code").value=code;
   $("object-recovery-result").hidden=false;
 }
+function showLoading(message="",retry=null) {
+  loadMessage.textContent=message;
+  retryLoad.hidden=!retry;
+  retryLoad.onclick=retry;
+  loadPanel.hidden=!message;
+}
 function hidePrivate() {
   loadSequence++;
+  overviewReady=false;viewStates.clear();
   people=[];current=null;nextCursor=null;pendingId=null;portfolioReport=null;linkedCards.clear();
-  workspace.hidden=true;
+  workspace.hidden=true;toolbar.hidden=true;showLoading();
   $("object-logout").hidden=true;
   $("page-title").textContent="Мои финансы";
   $("object-list").replaceChildren();
@@ -164,19 +174,97 @@ function renderPeople() {
   }));
 }
 const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
-function showOverviewView() {
+const viewLabels={objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки"};
+function selectedView() {
   const view=location.hash.slice(1);
-  const selected=viewLinks.some(link=>link.dataset.view===view)?view:"objects";
+  return viewLinks.some(link=>link.dataset.view===view)?view:"objects";
+}
+function presentView() {
+  if(!overviewReady)return;
+  const selected=selectedView(), state=viewStates.get(selected);
   for(const link of viewLinks) {
     const active=link.dataset.view===selected;
-    $("cabinet-view-"+link.dataset.view).hidden=!active;
+    const panel=$("cabinet-view-"+link.dataset.view);
+    panel.hidden=!active||state?.status!=="ready";
+    panel.setAttribute("aria-busy",String(active&&state?.status!=="ready"&&state?.status!=="error"));
     if(active)link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
-  if(selected==="scenarios")showSavedStrategies();
+  if(state?.status==="ready"){
+    workspace.hidden=false;showLoading();
+  }else if(state?.status==="error"){
+    showLoading("Не удалось загрузить "+viewLabels[selected]+". "+state.error,()=>{
+      viewStates.delete(selected);
+      showOverviewView();
+    });
+  }else showLoading("Загружаем "+viewLabels[selected]+"…");
+}
+function staleView() {return Object.assign(new Error("Раздел уже обновлён."),{stale:true});}
+function ensureView(name) {
+  const existing=viewStates.get(name);
+  if(existing)return existing.promise;
+  const state={status:"loading",seq:loadSequence};
+  viewStates.set(name,state);
+  const alive=()=>overviewReady&&state.seq===loadSequence&&viewStates.get(name)===state;
+  const scopedApi=async(...args)=>{
+    if(!alive())throw staleView();
+    try{
+      const data=await api(...args);
+      if(!alive())throw staleView();
+      return data;
+    }catch(error){
+      if(!alive())throw staleView();
+      if(error.unauthorized){hidePrivate();access.hidden=false;report();}
+      throw error;
+    }
+  };
+  state.api=scopedApi;
+  const scopedReport=(...args)=>{if(alive()&&selectedView()===name)report(...args);};
+  state.promise=Promise.resolve().then(async()=>{
+    if(!alive())return;
+    if(name==="objects"){
+      await loadList(null,scopedApi);
+      // Portfolio valuations are relevant only when a linked portfolio is present.
+      // Do not block the object list while that optional enrichment is computed.
+      if(alive()&&linkedCards.size&&!portfolioReport)ensureView("summary");
+    }else if(name==="summary"){
+      const summary=await showAssetsOverview(people,scopedApi,scopedReport);
+      if(alive())showPortfolioCards(summary);
+    }else if(name==="calendar"){
+      await showCalendar(people,scopedApi,scopedReport);
+      if(alive())setupCalendarActivity(people,scopedApi,scopedReport,async()=>{
+        if(!alive())return;
+        // A posting changes balances, forecasts and future strategy inputs.
+        // Leave unvisited sections unloaded; invalidate any previously loaded copies.
+        for(const view of ["objects","summary","scenarios"])viewStates.delete(view);
+        portfolioReport=null;linkedCards.clear();clearSavedStrategies();
+        const active=selectedView();
+        if(active!=="calendar")showOverviewView();
+        await Promise.all([showCalendar(people,scopedApi,scopedReport),
+          active!=="calendar"?ensureView(active):Promise.resolve()]);
+      });
+    }else if(name==="scenarios"){
+      setupSavedStrategies(people,scopedApi,scopedReport);
+      showSavedStrategies();
+    }else if(name==="settings")renderPeople();
+    if(alive())state.status="ready";
+  }).catch(error=>{
+    if(alive()){
+      state.status="error";state.error=error.message;
+    }
+  }).finally(()=>{if(alive())presentView();});
+  return state.promise;
+}
+function showOverviewView() {
+  if(!overviewReady)return Promise.resolve();
+  const selected=selectedView();
+  const pending=ensureView(selected);
+  presentView();
+  if(selected==="scenarios"&&viewStates.get(selected)?.status==="ready")showSavedStrategies();
+  return pending;
 }
 window.addEventListener("hashchange",()=>{
-  if(!path&&!workspace.hidden){
+  if(!path&&overviewReady){
     report();
     showOverviewView();
   }
@@ -221,8 +309,8 @@ function appendObjects(objects) {
   if(button.parentElement!==target)target.append(button);
   button.textContent=empty?"+ Добавить первый объект":"+ Добавить объект";
 }
-async function loadList(after=null) {
-  const page=await api("/objects"+(after?"?after="+encodeURIComponent(after):""));
+async function loadList(after=null,request=api) {
+  const page=await request("/objects"+(after?"?after="+encodeURIComponent(after):""));
   if(!after){$("object-list").replaceChildren();linkedCards.clear();}
   appendObjects(page.objects);nextCursor=page.next_cursor;
   $("more-objects").hidden=!nextCursor;
@@ -324,6 +412,15 @@ async function loadDetail() {
 }
 async function refresh() {
   const seq=++loadSequence;
+  overviewReady=false;viewStates.clear();
+  workspace.hidden=true;toolbar.hidden=true;
+  $("object-logout").hidden=true;
+  access.hidden=true;
+  showLoading("Загружаем кабинет…");
+  if(!path){
+    portfolioReport=null;linkedCards.clear();
+    clearAssets();clearCalendar();clearCalendarActivity();clearSavedStrategies();
+  }
   try {
     const result=await api("/people");
     if(seq!==loadSequence)return;
@@ -332,30 +429,21 @@ async function refresh() {
     $("object-detail").hidden=!path;
     $("cabinet-views").hidden=Boolean(path);
     $("object-back").hidden=!path;
-    if(path)await loadDetail();else{
-      showOverviewView();
-      renderPeople();
-      portfolioReport=null;
-      await loadList();
-      const summary=await showAssetsOverview(people,api,report);
+    toolbar.hidden=false;
+    if(path){
+      await loadDetail();
       if(seq!==loadSequence)return;
-      showPortfolioCards(summary);
-      await showCalendar(people,api,report);
-      if(seq!==loadSequence)return;
-      setupCalendarActivity(people,api,report,async()=>{
-        await loadList();
-        showPortfolioCards(await showAssetsOverview(people,api,report));
-        await showCalendar(people,api,report);
-      });
-      setupSavedStrategies(people,api);
-      if(location.hash==="#scenarios")showSavedStrategies();
+      workspace.hidden=false;showLoading();
+      $("object-logout").hidden=false;
+    }else{
+      overviewReady=true;
+      $("object-logout").hidden=false;
+      await showOverviewView();
     }
-    if(seq!==loadSequence)return;
-    access.hidden=true;workspace.hidden=false;
-    $("object-logout").hidden=false;
   } catch(error) {
-    if(!error.unauthorized)throw error;
-    hidePrivate();access.hidden=false;
+    if(seq!==loadSequence)return;
+    if(error.unauthorized){hidePrivate();access.hidden=false;return;}
+    showLoading("Не удалось загрузить кабинет. "+error.message,()=>refresh());
   }
 }
 access.elements.mode.addEventListener("change",()=>{
@@ -389,7 +477,14 @@ handle(createForm,async fields=>{
 },$("create-status"));
 $("more-objects").addEventListener("click",async()=>{
   const button=$("more-objects");button.disabled=true;
-  try{if(nextCursor)await loadList(nextCursor);}catch(e){report(e.message,true);}finally{button.disabled=false;}
+  const state=viewStates.get("objects");
+  try{
+    if(nextCursor&&state?.status==="ready"){
+      await loadList(nextCursor,state.api);
+      if(viewStates.get("objects")===state&&linkedCards.size&&!portfolioReport)ensureView("summary");
+    }
+  }catch(e){if(!e.stale&&viewStates.get("objects")===state)report(e.message,true);}
+  finally{button.disabled=false;}
 });
 handle($("add-person"),async fields=>{
   await api("/people",fields);$("add-person").reset();await refresh();report("Человек добавлен.");

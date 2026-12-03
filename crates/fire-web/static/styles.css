@@ -277,6 +277,8 @@ textarea {
 .objects-heading > button { flex: none; }
 .cabinet-page:has(> .auth-card:not([hidden])) > .objects-heading { justify-content: center; }
 .cabinet-toolbar { margin-bottom: var(--space-6); padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+#cabinet-load { color: var(--muted); min-height: 76px; align-content: center; }
+#cabinet-load-message { margin: 0; overflow-wrap: anywhere; }
 #cabinet-views { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 #cabinet-views a { display: flex; align-items: center; min-height: var(--control-height); padding-inline: var(--space-3); border-radius: var(--radius-control); color: var(--muted); font-weight: 600; }
 #cabinet-views a[aria-current="page"] { color: var(--accent-dark); background: var(--selected-bg); }

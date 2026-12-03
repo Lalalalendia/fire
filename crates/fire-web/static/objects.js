@@ -359,8 +359,23 @@ function showOwnership(object) {
   $("ownership-editor").hidden=object.archived;
   ownershipForm.querySelector('button[type="submit"]').disabled=object.archived;
 }
-async function loadDetail() {
-  current=await api("/objects/"+encodeURIComponent(path[1]));
+async function loadDetail(initial=null) {
+  const session=loadSequence;
+  const alive=()=>session===loadSequence;
+  let initializing=true, accountsRequest=null;
+  async function detailApi(endpoint,body) {
+    if(!alive())throw staleView();
+    // Independent panels need the same account list only during initialization.
+    // Once editable, every read goes to the server again.
+    const response=initializing&&endpoint==="/accounts"&&body===undefined
+      ?(accountsRequest??=api(endpoint)):api(endpoint,body);
+    const data=await response;
+    if(!alive())throw staleView();
+    return data;
+  }
+  const detailReport=(...args)=>{if(alive())report(...args);};
+  current=initial??await detailApi("/objects/"+encodeURIComponent(path[1]));
+  const object=current;
   $("page-title").textContent=current.label;
   $("object-type").textContent=types[current.kind];
   const parent=$("object-back");
@@ -396,19 +411,39 @@ async function loadDetail() {
     }
     editor.open=false;
   }
-  showOwnership(current);
-  if(current.kind==="cash"&&await showCash(current,people,api,report,loadDetail)&&!current.archived) {
-    $("object-state").textContent="Настроен";
+  showOwnership(object);
+  const reload=()=>{if(alive())return loadDetail();throw staleView();};
+  const participants=people;
+  const movements=()=>showMovements(object,participants,detailApi,detailReport);
+  // Only the portfolio link and fallback valuation depend on each other.
+  // Read-only initialization of the other panels can overlap.
+  const tasks=[
+    async()=>{
+      if(object.kind==="cash"&&await showCash(object,participants,detailApi,detailReport,reload)
+          &&alive()&&!object.archived)$("object-state").textContent="Настроен";
+    },
+    ()=>showSavings(object,participants,detailApi,detailReport,reload),
+    movements,
+    ()=>showBills(object,participants,detailApi,detailReport,movements),
+    async()=>{
+      const linked=await showPortfolio(object,detailApi,detailReport);
+      if(!alive())return;
+      if(linked){
+        $("object-valuation").hidden=true;
+        if(!object.archived)$("object-state").textContent="Настроен";
+      }else await showAssetValuation(object,detailApi,detailReport);
+    },
+    ()=>showSchedule(object,participants,detailApi,detailReport,reload)
+  ];
+  try{
+    // Wait for every initializer, including when one fails, before permitting a retry.
+    const outcomes=await Promise.allSettled(tasks.map(task=>Promise.resolve().then(task)));
+    if(!alive())throw staleView();
+    const failure=outcomes.find(item=>item.status==="rejected");
+    if(failure)throw failure.reason;
+  }finally{
+    initializing=false;accountsRequest=null;
   }
-  await showSavings(current,people,api,report,loadDetail);
-  await showMovements(current,people,api,report);
-  await showBills(current,people,api,report,()=>showMovements(current,people,api,report));
-  const linked=await showPortfolio(current,api,report);
-  if(linked) {
-    $("object-valuation").hidden=true;
-    if(!current.archived)$("object-state").textContent="Настроен";
-  } else await showAssetValuation(current,api,report);
-  await showSchedule(current,people,api,report,loadDetail);
 }
 async function refresh() {
   const seq=++loadSequence;
@@ -422,7 +457,12 @@ async function refresh() {
     clearAssets();clearCalendar();clearCalendarActivity();clearSavedStrategies();
   }
   try {
-    const result=await api("/people");
+    // Both endpoints independently verify the session on the server.
+    // Do not display any object content until the people/auth request succeeds.
+    const peopleRequest=api("/people");
+    const detailRequest=path?api("/objects/"+encodeURIComponent(path[1]))
+      .then(value=>({value}),error=>({error})):null;
+    const result=await peopleRequest;
     if(seq!==loadSequence)return;
     people=result;
     $("object-overview").hidden=Boolean(path);
@@ -431,7 +471,11 @@ async function refresh() {
     $("object-back").hidden=!path;
     toolbar.hidden=false;
     if(path){
-      await loadDetail();
+      showLoading("Загружаем карточку…");
+      const detail=await detailRequest;
+      if(seq!==loadSequence)return;
+      if(detail.error)throw detail.error;
+      await loadDetail(detail.value);
       if(seq!==loadSequence)return;
       workspace.hidden=false;showLoading();
       $("object-logout").hidden=false;

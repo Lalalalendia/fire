@@ -17,9 +17,52 @@ function metrics(container,entries) {
   }
   container.append(grid);
 }
-function risk(container,on) {
-  const line=el("p",on?"Дефицит возможен с "+dayName(on):"Дефицита по этому прогнозу нет");
+function risk(container,on,pooled=false) {
+  const line=el("p",on?"Дефицит возможен с "+dayName(on):pooled?"По общему остатку дефицита нет":"Дефицита по этому прогнозу нет");
   line.className=on?"calendar-risk":"muted-copy";container.append(line);
+}
+function accountRisks(container,accounts,currency) {
+  if(!Array.isArray(accounts))return;
+  const scoped=accounts.filter(account=>account.currency===currency);
+  if(!scoped.length)return;
+  const risks=scoped.filter(account=>account.shortfall)
+    .sort((a,b)=>a.shortfall.date.localeCompare(b.shortfall.date)||a.label.localeCompare(b.label));
+  const section=el("section");section.className="calendar-account-risks stack";
+  section.append(el("h4","По отдельным счетам"));
+  if(!risks.length){
+    const text=el("p","По введённым планам нехватка на отдельных счетах не выявлена.");
+    text.className="muted-copy";section.append(text);
+  }
+  for(const account of risks){
+    const day=account.shortfall,block=el("article");
+    block.className="calendar-account-risk stack";block.dataset.account=account.account_id;
+    block.append(el("strong",account.label));
+    const date=el("p","Нехватка "+money(day.amount)+" · "+dayName(day.date));
+    date.className="calendar-account-risk-amount";block.append(date);
+    const balance=el("p","В начале дня: "+money(day.opening)+" · в конце: "+money(day.closing));
+    balance.className="muted-copy";block.append(balance);
+    if(day.events.length){
+      const details=el("details");
+      details.append(el("summary","Платежи и поступления в этот день"));
+      for(const event of day.events){
+        const row=el("p");row.className="calendar-account-event";
+        row.append(el("span",event.label),el("strong",(event.direction==="out"?"−":"+")+money(event.amount)));
+        details.append(row);
+      }
+      block.append(details);
+    }else{
+      const text=el("p","Остаток уже отрицателен, даже без движений в этот день.");
+      text.className="muted-copy";block.append(text);
+    }
+    section.append(block);
+  }
+  if(risks.length){
+    const note=el("p","Общий остаток не гарантирует деньги на нужном счёте. При неизвестном времени операций расходы проверяются раньше поступлений. Проверьте сумму, дату и счёт платежа; обеспечьте поступление заранее.");
+    note.className="muted-copy";
+    const link=el("a","Проверить планы и операции");link.href="/cabinet/ledger";
+    section.append(note,link);
+  }
+  container.append(section);
 }
 function nextPayment(container,day) {
   if(!day)return;
@@ -87,7 +130,8 @@ export function renderCalendar(data,person="Все участники") {
     const card=el("section");card.className="panel parameters stack calendar-forecast";
     card.dataset.currency=currency;
     card.append(el("h4",currency));
-    risk(card,forecast.first_shortfall[currency]);
+    risk(card,forecast.first_shortfall[currency],true);
+    accountRisks(card,data.account_forecasts,currency);
     nextPayment(card,payments.get(currency));
     metrics(card,[["Фактический остаток",money(first.get(currency).opening)],
       ["Остаток к концу периода",money(closing)],["Минимум за период",money(forecast.minimum[currency])]]);

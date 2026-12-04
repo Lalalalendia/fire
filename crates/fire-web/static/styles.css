@@ -341,6 +341,7 @@ textarea {
 .capital-metrics strong { font-size: var(--font-small); }
 .explanation summary { padding-left: 0; }
 .explanation p { margin-bottom: 6px; }
+#session-panel > .panel-heading { margin-top: var(--space-3); }
 #object-detail { gap: var(--space-4); }
 #object-form > label { max-width: 500px; }
 .object-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

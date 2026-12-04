@@ -1,4 +1,5 @@
 import {createMovementContext} from "./ledger-movement.js";
+import {createSessionActivity} from "./session-controls.js";
 
 const root = "/api/v1/cabinet";
 const access = document.querySelector("#access");
@@ -71,6 +72,7 @@ function choices(select, accounts) {
 }
 
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
+const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
 async function refresh() {
   try {
@@ -79,6 +81,7 @@ async function refresh() {
     ]);
     access.hidden = true;
     workspace.hidden = false;
+    activity.activate();
     document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
       a.label, names[a.kind], a.currency, a.balance,
     ])));
@@ -121,6 +124,7 @@ async function refresh() {
     movementContext.apply(accounts);
   } catch (error) {
     if (!error.unauthorized) throw error;
+    activity.stop();
     workspace.hidden = true;
     access.hidden = false;
     pendingOperation = undefined;
@@ -156,6 +160,7 @@ access.elements.mode.addEventListener("change", () => {
   access.elements.password.autocomplete = mode === "login" ? "current-password" : "new-password";
 });
 handleSubmit(access, async ({mode, ...fields}) => {
+  activity.stop();
   const result = await api("/" + mode, fields);
   access.reset();
   access.elements.mode.dispatchEvent(new Event("change"));
@@ -193,8 +198,9 @@ handleSubmit(operation, async fields => {
 });
 
 document.querySelector("#logout").addEventListener("click", async () => {
+  activity.stop();
   try { await api("/logout", {}); await refresh(); report(); }
-  catch (error) { report(error.message, true); }
+  catch (error) { if(!workspace.hidden)activity.activate();report(error.message, true); }
 });
 document.querySelector("#hide-code").addEventListener("click", hideCode);
 function normalizedAmount(value) {

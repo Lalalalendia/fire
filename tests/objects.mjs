@@ -91,7 +91,7 @@ for(const path of ["/cabinet","/cabinet/objects/"+loan,"/cabinet/ledger","/objec
         assert.ok(body.includes('class="page cabinet-page"'),path);
         assert.ok(body.includes('class="panel parameters compact auth-card"'),path);
         if(path!=="/cabinet/ledger"){
-            for(const view of ["objects","summary","calendar","settings"]){
+            for(const view of ["today","objects","summary","calendar","settings"]){
                 assert.ok(body.includes('data-view="'+view+'"'),view);
                 assert.ok(body.includes('id="cabinet-view-'+view+'"'),view);
             }

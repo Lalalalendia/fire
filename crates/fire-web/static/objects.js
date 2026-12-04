@@ -9,6 +9,7 @@ import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from ".
 import {showPortfolio, clearPortfolio} from "./object-portfolio.js";
 import {showCash, clearCash} from "./object-cash.js";
 import {showSavings, clearSavings} from "./object-savings.js";
+import {createSessionPanel, createSessionActivity} from "./session-controls.js";
 
 const $=id=>document.getElementById(id);
 const root="/api/v1/cabinet";
@@ -92,6 +93,9 @@ async function api(path, body) {
   }
   return data;
 }
+const signedOut=()=>{hidePrivate();access.hidden=false;report();};
+const activity=createSessionActivity(signedOut);
+const sessionPanel=createSessionPanel(api,signedOut);
 function report(message="",error=false) {
   status.textContent=message;
   status.toggleAttribute("data-error",error);
@@ -111,6 +115,7 @@ function showLoading(message="",retry=null) {
   loadPanel.hidden=!message;
 }
 function hidePrivate() {
+  activity.stop();sessionPanel.clear();
   loadSequence++;
   overviewReady=false;viewStates.clear();
   people=[];current=null;nextCursor=null;pendingId=null;portfolioReport=null;linkedCards.clear();
@@ -265,6 +270,7 @@ function showOverviewView() {
 }
 window.addEventListener("hashchange",()=>{
   if(!path&&overviewReady){
+    if(selectedView()!=="settings")sessionPanel.close();
     report();
     showOverviewView();
   }
@@ -446,6 +452,7 @@ async function loadDetail(initial=null) {
   }
 }
 async function refresh() {
+  sessionPanel.clear();
   const seq=++loadSequence;
   overviewReady=false;viewStates.clear();
   workspace.hidden=true;toolbar.hidden=true;
@@ -464,7 +471,7 @@ async function refresh() {
       .then(value=>({value}),error=>({error})):null;
     const result=await peopleRequest;
     if(seq!==loadSequence)return;
-    people=result;
+    people=result;activity.activate();
     $("object-overview").hidden=Boolean(path);
     $("object-detail").hidden=!path;
     $("cabinet-views").hidden=Boolean(path);
@@ -497,6 +504,7 @@ access.elements.mode.addEventListener("change",()=>{
   access.elements.password.autocomplete=mode==="login"?"current-password":"new-password";
 });
 handle(access,async({mode,...fields})=>{
+  activity.stop();
   const result=await api("/"+mode,fields);
   access.reset();access.elements.mode.dispatchEvent(new Event("change"));
   await refresh();
@@ -504,8 +512,9 @@ handle(access,async({mode,...fields})=>{
 });
 $("object-hide-code").addEventListener("click",hideCode);
 $("object-logout").addEventListener("click",async()=>{
-  try{await api("/logout",{});hidePrivate();access.hidden=false;report();}
-  catch(e){report(e.message,true);}
+  activity.stop();
+  try{await api("/logout",{});signedOut();}
+  catch(e){activity.activate();report(e.message,true);}
 });
 $("new-object").addEventListener("click",()=>{
   createForm.reset();pendingId=null;suggestedName="";

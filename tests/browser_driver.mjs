@@ -88,6 +88,11 @@ export async function browser(width,height) {
                 await wait("location.href==="+JSON.stringify(url)+" && document.readyState==='complete' && ("+ready+")",url);
                 await evaluate("document.fonts.ready.then(()=>true)");
             },
+            async trustedClick(selector){
+                const point=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+                await send("Input.dispatchMouseEvent",{type:"mousePressed",...point,button:"left",clickCount:1});
+                await send("Input.dispatchMouseEvent",{type:"mouseReleased",...point,button:"left",clickCount:1});
+            },
             async capture(path,selector=null){
                 await evaluate(selector?"document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:'start'})":"window.scrollTo(0,0)");
                 const {data}=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});

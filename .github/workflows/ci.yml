@@ -52,6 +52,7 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/health
           node tests/cabinet.mjs
           node tests/session_management.mjs
+          node tests/session_management_ui.mjs
           node --check crates/fire-web/static/objects.js
           node --check crates/fire-web/static/object-settings.js
           node tests/objects.mjs

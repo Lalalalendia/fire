@@ -1,7 +1,7 @@
-name: FIRE preview performance baseline
+name: FIRE preview performance 0.1.6
 on:
   push:
-    branches: [fire/preview-perf-baseline]
+    branches: [fire/preview-perf-016-run]
 permissions:
   contents: read
 jobs:
@@ -9,13 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      EXPECTED_VERSION: '0.1.5'
-      EXPECTED_SHA: b1528212142634123ef8be2f370463dcaa244823
+      EXPECTED_VERSION: '0.1.6'
+      EXPECTED_SHA: 93e86418428509028eef1e3cb1affb463fac4a3d
     steps:
       - uses: actions/checkout@v4
       - run: node tests/preview_performance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: preview-performance-015
+          name: preview-performance-016
           path: artifacts/preview-performance/

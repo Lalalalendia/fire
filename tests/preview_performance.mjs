@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {writeFile,mkdir} from "node:fs/promises";
 import {browser} from "./browser_driver.mjs";
+import {verifyStaticCache} from "./static_cache.mjs";
 const origin="https://fire-preview.onrender.com";
 const expectedVersion=process.env.EXPECTED_VERSION;
 const expectedSha=process.env.EXPECTED_SHA;
@@ -46,5 +47,27 @@ for(const width of [375,1440]){
         }finally{await b.close();}
     }
 }
+// Test the deployed HTTP policy and complete module graph after timing samples.
+await verifyStaticCache(origin,true);
+const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
+const baseline={
+    source:"https://github.com/Lalalalendia/fire/actions/runs/47233747044",
+    version:"0.1.5",commit:"b1528212142634123ef8be2f370463dcaa244823",
+    medians:{"375":{cold_ms:1260,warm_ms:817,asset_transfer:79302},
+        "1440":{cold_ms:1140,warm_ms:813,asset_transfer:79302}}
+};
+result.baseline=baseline;
+result.comparison=[375,1440].map(width=>{
+    const rows=result.samples.filter(row=>row.width===width);
+    assert.equal(rows.length,3);
+    const before=baseline.medians[String(width)];
+    const after={cold_ms:median(rows.map(row=>row.cold.ready_ms)),warm_ms:median(rows.map(row=>row.warm.ready_ms)),
+        cold_asset_transfer:median(rows.map(row=>row.cold.asset_transfer)),warm_asset_transfer:median(rows.map(row=>row.warm.asset_transfer))};
+    return {width,before,after,cold_change_percent:Math.round((after.cold_ms/before.cold_ms-1)*100),
+        warm_change_percent:Math.round((after.warm_ms/before.warm_ms-1)*100)};
+});
+for(const row of result.comparison)console.log("PREVIEW COMPARISON "+JSON.stringify(row));
+const finalVersion=await (await request("/api/v1/version",200)).json();
+assert.equal(finalVersion.commit,expectedSha,"Deployment unchanged throughout the measurement");
 await mkdir("artifacts/preview-performance",{recursive:true});
 await writeFile("artifacts/preview-performance/result.json",JSON.stringify(result,null,2));

@@ -13,7 +13,10 @@ jobs:
       EXPECTED_SHA: 93e86418428509028eef1e3cb1affb463fac4a3d
     steps:
       - uses: actions/checkout@v4
+      - name: Reproduce public demo JSON error
+        run: node tests/preview_compare_diagnostic.mjs
       - run: node tests/preview_performance.mjs
+        if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:

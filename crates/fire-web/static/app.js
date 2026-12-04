@@ -12,6 +12,83 @@ let current;
 let pickedBond;
 let selected = "baseline";
 let requestRevision = 0;
+let saveUncertain = false;
+
+// Only explicitly non-mutating calculations may be repeated after an ambiguous failure.
+class ApiFailure extends Error {
+  constructor(message, {retryable=false, uncertain=false}={}) {
+    super(message);
+    this.retryable=retryable;
+    this.uncertain=uncertain;
+  }
+}
+const interrupted=()=>new ApiFailure("Связь с сервером прервалась. Проверьте подключение и повторите расчёт.",
+  {retryable:true,uncertain:true});
+const incomplete=()=>new ApiFailure("Получен неполный или некорректный ответ сервера. Повторите расчёт.",
+  {retryable:true,uncertain:true});
+async function requestJson(path,options,validate,{retry=false,active=()=>true,onRetry=()=>{}}={}) {
+  for(let attempt=0;;attempt++){
+    try{
+      let response;
+      try{response=await fetch(path,{...options,signal:AbortSignal.timeout(20000)});}
+      catch{throw interrupted();}
+      if(!response.ok){
+        if([408,502,503,504].includes(response.status))
+          throw new ApiFailure("Сервер временно недоступен. Повторите расчёт.",{retryable:true,uncertain:true});
+        if(response.status>=500)
+          throw new ApiFailure("Сервер не смог обработать запрос. Попробуйте позже.",{uncertain:true});
+        let data;
+        try{data=await response.json();}catch{}
+        throw new ApiFailure(response.status===401?"Войдите в личный кабинет повторно.":
+          response.status===403?"Нет доступа к этому действию.":
+          response.status===429?"Слишком много запросов. Попробуйте позже.":
+          typeof data?.error==="string"&&data.error.trim()?data.error:"Проверьте параметры запроса.");
+      }
+      if(!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type")??""))
+        throw incomplete();
+      let data;
+      try{data=await response.json();}
+      catch{throw incomplete();}
+      if(!validate(data))throw incomplete();
+      return data;
+    }catch(error){
+      if(attempt===0&&retry&&error instanceof ApiFailure&&error.retryable&&active()){
+        onRetry();
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+const objectValue=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
+const moneyValue=(value,currency)=>objectValue(value)&&value.currency===currency&&
+  (typeof value.amount==="number"||typeof value.amount==="string"&&value.amount.trim()!=="")&&
+  Number.isFinite(Number(value.amount));
+const dateValue=value=>typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+  Number.isFinite(Date.parse(value+"T00:00:00Z"));
+function validComparison(data,currency){
+  if(!Array.isArray(data?.variants))return false;
+  const strategies=data.variants.map(item=>item?.strategy);
+  return new Set(strategies).size===strategies.length&&
+    ["baseline","reduce_term","reduce_payment","deposit"].every(name=>strategies.includes(name))&&
+    data.variants.every(item=>{
+      if(!Object.hasOwn(names,item.strategy)||
+          !["net_worth","outstanding_debt","loan_interest","deposit_interest"].every(key=>moneyValue(item[key],currency))||
+          item.accrued_loan_interest!==undefined&&!moneyValue(item.accrued_loan_interest,currency)||
+          !Array.isArray(item.loan_schedule)||!item.loan_schedule.every(row=>dateValue(row?.date)&&
+            ["payment","principal","interest","remaining"].every(key=>moneyValue(row[key],currency))))return false;
+      const f=item.forecast;
+      return objectValue(f)&&moneyValue(f.closing?.[currency],currency)&&moneyValue(f.minimum?.[currency],currency)&&
+        ["first_shortfall","first_below_reserve"].every(key=>objectValue(f[key])&&
+          (f[key][currency]==null||dateValue(f[key][currency])))&&
+        Array.isArray(f.days)&&f.days.every(day=>dateValue(day?.date)&&
+          ["opening","lowest","closing"].every(key=>moneyValue(day[key],currency))&&
+          Array.isArray(day.events)&&day.events.every(event=>typeof event?.label==="string"&&
+            ["in","out"].includes(event.direction)&&moneyValue(event.amount,currency)));
+    });
+}
+const friendly=(error,fallback)=>error instanceof ApiFailure?error.message:fallback;
+const jsonPost=body=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 
 const date = value => new Date(value + "T00:00:00Z");
 const moneyText = (money, digits = 2) => new Intl.NumberFormat("ru", {
@@ -98,17 +175,18 @@ form.addEventListener("submit", async event => {
   status.removeAttribute("data-error");
   status.textContent = "Считаем варианты…";
   try {
-    const response = await fetch("/api/v1/compare", {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(input),
-    });
-    const data = await response.json();
+    const data=await requestJson("/api/v1/compare",jsonPost(input),
+      data=>validComparison(data,input.opening.currency),{
+        retry:true,active:()=>revision===requestRevision,
+        onRetry:()=>{status.textContent="Ответ прервался. Повторяем расчёт…";}
+      });
     if (revision !== requestRevision) return;
-    if (!response.ok) throw new Error(data.error ?? "Не удалось выполнить расчёт.");
     showComparison(input, data);
   } catch (error) {
     if (revision !== requestRevision) return;
     status.dataset.error = "";
-    status.textContent = error instanceof Error ? error.message : "Не удалось выполнить расчёт.";
+    status.textContent=friendly(error,"Не удалось отобразить расчёт. Повторите попытку.")+
+      (current?" Показан предыдущий расчёт, не новые параметры.":"");
   } finally {
     submit.disabled = false;
   }
@@ -281,16 +359,25 @@ function drawChart() {
 new ResizeObserver(drawChart).observe(chart);
 const saved = new URLSearchParams(location.search).get("saved");
 if (saved) {
-  fetch("/api/v1/cabinet/comparisons/" + encodeURIComponent(saved)).then(async response => {
-    if (!response.ok) throw new Error("Сохранённый расчёт недоступен. Проверьте вход в кабинет.");
-    const {input, result, label} = await response.json();
+  const revision=requestRevision;
+  status.textContent="Загружаем сохранённый расчёт…";
+  requestJson("/api/v1/cabinet/comparisons/"+encodeURIComponent(saved),undefined,data=>
+    typeof data?.label==="string"&&objectValue(data.input?.loan)&&
+    Array.isArray(data.input.cash_events)&&dateValue(data.input.start)&&dateValue(data.input.horizon)&&
+    ["opening","reserve","allocation"].every(key=>moneyValue(data.input[key],data.input.opening?.currency))&&
+    moneyValue(data.input.loan.principal,data.input.opening.currency)&&
+    validComparison(data.result,data.input.opening.currency)
+  ).then(({input,result,label})=>{
+    if(revision!==requestRevision)return;
     applySavedInputs(input);
-    showComparison(input, result);
-    status.textContent = label;
-  }).catch(error => {
+    showComparison(input,result);
+    status.textContent=label;
+  }).catch(error=>{
+    if(revision!==requestRevision)return;
     sample();
-    status.dataset.error = "";
-    status.textContent = error.message;
+    status.dataset.error="";
+    status.textContent=friendly(error,"Сохранённый расчёт недоступен.")+
+      " Сохранённые данные не изменены. Обновите страницу для повторного открытия.";
   });
 } else {
   sample();
@@ -353,22 +440,30 @@ fetch("/api/v1/cabinet/accounts", {method:"HEAD"}).then(response => {
 
 document.querySelector("#save-form").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!current) return;
-  const form = event.target;
-  const button = form.querySelector("button");
-  const saveStatus = document.querySelector("#save-status");
-  button.disabled = true;
-  try {
-    const response = await fetch("/api/v1/cabinet/comparisons", {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({input:current.input, label:form.elements.label.value}),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Не удалось сохранить расчёт.");
-    saveStatus.textContent = "Расчёт сохранён в кабинете.";
-  } catch (error) {
-    saveStatus.textContent = error.message;
-  } finally { button.disabled = false; }
+  if(!current||saveUncertain)return;
+  const form=event.target;
+  const button=form.querySelector("button");
+  if(button.disabled)return;
+  const saveStatus=document.querySelector("#save-status");
+  const snapshot=current;
+  button.disabled=true;
+  saveStatus.removeAttribute("data-error");
+  saveStatus.textContent="Сохраняем расчёт…";
+  try{
+    await requestJson("/api/v1/cabinet/comparisons",jsonPost({input:snapshot.input,label:form.elements.label.value}),
+      data=>typeof data?.id==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.id)&&
+        typeof data.label==="string"&&validComparison(data.result,snapshot.input.opening.currency));
+    saveStatus.textContent="Расчёт сохранён в кабинете.";
+  }catch(error){
+    saveStatus.dataset.error="";
+    if(!(error instanceof ApiFailure)||error.uncertain){
+      saveUncertain=true;
+      saveStatus.textContent="Сохранение не подтверждено. Запись могла сохраниться. Проверьте сохранённые расчёты в журнале перед повторной попыткой.";
+      const link=text("a"," Открыть журнал");
+      link.href="/cabinet/ledger";
+      saveStatus.append(link);
+    }else saveStatus.textContent=error.message;
+  }finally{button.disabled=saveUncertain;}
 });
 
 
@@ -382,19 +477,27 @@ document.querySelector("#allocation-form").addEventListener("submit",async event
   const amounts=form.elements.amounts.value.split(";").map(value=>value.trim().replace(/\s/g,"").replace(",",".")).filter(Boolean);
   const allocations=amounts.map(amount=>({amount,currency:snapshot.input.opening.currency}));
   info.textContent="Считаем варианты по последнему расчёту…";
+  info.removeAttribute("data-error");
   button.disabled=true;
   try {
-    const response=await fetch("/api/v1/tools/allocations",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({comparison:snapshot.input,allocations})});
-    const candidates=await response.json();
-    if (snapshot!==current) return;
-    if (!response.ok) throw new Error(candidates.error??"Не удалось рассчитать суммы.");
+    const currency=snapshot.input.opening.currency;
+    const candidates=await requestJson("/api/v1/tools/allocations",jsonPost({comparison:snapshot.input,allocations}),
+      rows=>Array.isArray(rows)&&rows.length>0&&rows.every(row=>row&&Object.hasOwn(names,row.strategy)&&
+        moneyValue(row.allocation,currency)&&moneyValue(row.net_worth,currency)&&
+        [row.first_shortfall,row.first_below_reserve].every(value=>value==null||dateValue(value))),{
+        retry:true,active:()=>snapshot===current,
+        onRetry:()=>{info.textContent="Ответ прервался. Повторяем подбор…";}
+      });
+    if(snapshot!==current)return;
     document.querySelector("#allocation-rows").replaceChildren(...candidates.map(candidate=>tableRow([
       names[candidate.strategy],moneyText(candidate.allocation),moneyText(candidate.net_worth),
       candidate.first_shortfall??"—",candidate.first_below_reserve??"—",
     ],0)));
     info.textContent="Выше варианты без дефицита, затем варианты с сохранением резерва.";
   } catch(error) {
-    if (snapshot===current) info.textContent=error.message;
+    if(snapshot===current){
+      info.dataset.error="";
+      info.textContent=friendly(error,"Не удалось рассчитать суммы. Повторите попытку.");
+    }
   } finally {button.disabled=false;}
 });

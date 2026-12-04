@@ -53,6 +53,10 @@ for(const width of [375,1440]){
         await b.capture(join(folder,width+"-active-sessions.png"),"#session-panel");
         await click("#session-list [data-current=false]");
         await waitVisible("session-revoke-form");
+        const dimensions=await b.evaluate("(()=>{const button=document.querySelector('#session-revoke-form button[type=submit]');const list=document.querySelector('#session-list');const actions=document.querySelector('#session-panel > .panel-heading');return {height:button.getBoundingClientRect().height,primary:button.classList.contains('primary'),gap:actions.getBoundingClientRect().top-list.getBoundingClientRect().bottom};})()");
+        assert.ok(dimensions.height >= (width===375?44:40),"Confirmation uses a normal touch target");
+        assert.ok(dimensions.primary,"Confirmation has the standard primary style");
+        assert.ok(dimensions.gap>=8,"Session rows and list actions are separated");
         await confirm("wrong password");
         await b.wait("document.querySelector('#session-status').hasAttribute('data-error')","Wrong password stays in settings");
         await count(3);

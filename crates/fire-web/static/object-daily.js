@@ -221,7 +221,7 @@ function renderDailyGraph(container,data){
   draw();container.append(section);
 }
 export function clearDaily(){panel().replaceChildren();}
-export async function showDaily(api,active,reload){
+export async function showDaily(api,active,reload,openQuick){
   const now=new Date(),end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+29);
   const asOf=date(now),through=date(end);
   const [capital,forecast]=await Promise.allSettled([
@@ -233,6 +233,11 @@ export async function showDaily(api,active,reload){
   const refresh=el("button","Обновить","secondary");refresh.id="daily-refresh";refresh.type="button";refresh.onclick=reload;
   heading.append(el("h2","Сегодня"),refresh);
   const actions=el("div",undefined,"loan-actions");
+  for(const [direction,title] of [["in","+ Доход"],["out","+ Расход"]]){
+    const button=el("button",title,"secondary action-button");
+    button.type="button";button.dataset.dailyAdd=direction;
+    button.onclick=()=>openQuick(direction);actions.append(button);
+  }
   actions.append(link("/cabinet/ledger","Операции и планы",true),link("#objects","Мои объекты",true));
   const attention=renderAttention(forecastData(forecast,asOf,through));
   panel().replaceChildren(heading,actions,...(attention?[attention]:[]),renderCapital(capital,asOf),renderForecast(forecast,asOf,through));

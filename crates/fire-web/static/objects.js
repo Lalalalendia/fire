@@ -89,7 +89,7 @@ async function api(path, body) {
   const data=await response.json().catch(()=>({}));
   if(!response.ok) {
     const error=new Error(data.error??"Не удалось выполнить операцию.");
-    error.unauthorized=response.status===401;
+    error.unauthorized=response.status===401;error.status=response.status;
     throw error;
   }
   return data;
@@ -231,7 +231,7 @@ function ensureView(name) {
     if(name==="today"){
       await showDaily(scopedApi,alive,()=>{
         if(alive()){viewStates.delete("today");showOverviewView();}
-      });
+      },openQuickOperation);
     }else if(name==="objects"){
       await loadList(null,scopedApi);
       // Portfolio valuations are relevant only when a linked portfolio is present.
@@ -242,7 +242,7 @@ function ensureView(name) {
       if(alive())showPortfolioCards(summary);
     }else if(name==="calendar"){
       await showCalendar(people,scopedApi,scopedReport);
-      if(alive())setupCalendarActivity(people,scopedApi,scopedReport,async()=>{
+      if(alive())state.quick=setupCalendarActivity(people,scopedApi,scopedReport,async()=>{
         if(!alive())return;
         // A posting changes balances, forecasts and future strategy inputs.
         // Leave unvisited sections unloaded; invalidate any previously loaded copies.
@@ -264,6 +264,12 @@ function ensureView(name) {
     }
   }).finally(()=>{if(alive())presentView();});
   return state.promise;
+}
+async function openQuickOperation(direction){
+  if(!overviewReady||selectedView()!=="today")return;
+  location.hash="calendar";
+  await showOverviewView();
+  if(overviewReady&&selectedView()==="calendar")await viewStates.get("calendar")?.quick?.(direction);
 }
 function showOverviewView() {
   if(!overviewReady)return Promise.resolve();

@@ -454,3 +454,20 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 #bill-editor .inline-field { margin-top: var(--space-2); }
 #bill-calculation-fields { margin-top: var(--space-3); }
 #property-valuation-editor[open] > form { margin-top: var(--space-3); }
+
+/* Compact daily overview: no new financial computation in the UI. */
+.daily-currencies { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: var(--space-3); }
+.daily-currency { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); min-width: 0; }
+.daily-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.daily-metrics > * { display: grid; gap: var(--space-1); align-content: start; min-width: 0; overflow-wrap: anywhere; }
+.daily-metrics span, .daily-metrics small { color: var(--muted); font-size: var(--font-label); }
+.daily-metrics strong { font-variant-numeric: tabular-nums; }
+.daily-chart { gap: var(--space-2); }
+.daily-chart > label { max-width: 280px; }
+.daily-forecast-line { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.daily-minimum { stroke: var(--muted); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.daily-negative { stroke: var(--error); stroke-width: 3; }
+.daily-fact { fill: var(--ink); }
+.daily-zero { stroke: var(--muted); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+[data-daily-section="attention"] { overflow-wrap: anywhere; }
+@media (min-width: 621px) { .daily-chart .daily-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); } }

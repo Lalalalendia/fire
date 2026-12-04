@@ -26,6 +26,8 @@ for(const width of [375,1440]){
   try{
     await b.navigate(origin+"/cabinet",visible("object-access"));
     await api("/register",{login:"quick-"+randomUUID().slice(0,12),password:"synthetic quick operation password"});
+    // Registration through the API changes the cookie, not the existing document.
+    await b.navigate(origin+"/");
     await b.navigate(origin+"/cabinet#today",visible("daily-refresh"));await ready();
     await click('[data-daily-add="in"]');
     await b.wait("document.querySelector('#objects-status').textContent.includes('Создайте объект')","Empty quick entry explains prerequisites");

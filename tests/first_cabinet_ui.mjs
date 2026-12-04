@@ -153,3 +153,6 @@ await import("./cabinet_navigation_ui.mjs");
 
 // Verify actual browser transfers, not merely the HTTP cache headers.
 await import("./static_cache_browser.mjs");
+
+// Read-only daily overview: canonical data, account risks and partial failures.
+await import("./daily_overview_ui.mjs");

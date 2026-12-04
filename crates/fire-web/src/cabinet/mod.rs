@@ -128,6 +128,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                 )
             }),
         )
+        .route(
+            "/object-daily.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/object-daily.js"),
+                )
+            }),
+        )
         .route("/api/v1/cabinet/register", post(auth::register))
         .route("/api/v1/cabinet/login", post(auth::login))
         .route("/api/v1/cabinet/recover", post(auth::recover))

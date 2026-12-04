@@ -29,6 +29,7 @@
     </form>
     <div id="cabinet-toolbar" class="cabinet-toolbar" hidden>
         <nav id="cabinet-views" aria-label="Личный кабинет">
+          <a href="#today" data-view="today">Сегодня</a>
           <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
           <a href="#summary" data-view="summary">Сводка</a>
           <a href="#calendar" data-view="calendar">Календарь</a>
@@ -48,6 +49,7 @@
         <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
       </div>
       <section id="object-overview">
+        <section id="cabinet-view-today" class="cabinet-view stack" hidden></section>
         <section id="cabinet-view-objects" class="cabinet-view stack">
           <div id="object-list-heading" class="panel-heading view-heading">
             <h2>Мои объекты</h2>

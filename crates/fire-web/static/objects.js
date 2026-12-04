@@ -3,6 +3,7 @@ import {cardStatus, renderCardPreview} from "./object-cards.js";
 import {showMovements} from "./object-movements.js";
 import {showBills, clearBills} from "./object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "./object-assets.js";
+import {showDaily, clearDaily} from "./object-daily.js";
 import {showCalendar, showSchedule, clearCalendar} from "./object-calendar.js";
 import {setupCalendarActivity, clearCalendarActivity} from "./calendar-activity.js";
 import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "./object-strategies.js";
@@ -142,7 +143,7 @@ function hidePrivate() {
   objectForm.reset();
   ownershipForm.reset();
   if(createDialog.open)createDialog.close();
-  clearAssets();
+  clearAssets();clearDaily();
   clearPortfolio();
   clearBills();
   clearCalendar();
@@ -179,7 +180,7 @@ function renderPeople() {
   }));
 }
 const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
-const viewLabels={objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки"};
+const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки"};
 function selectedView() {
   const view=location.hash.slice(1);
   return viewLinks.some(link=>link.dataset.view===view)?view:"objects";
@@ -227,7 +228,11 @@ function ensureView(name) {
   const scopedReport=(...args)=>{if(alive()&&selectedView()===name)report(...args);};
   state.promise=Promise.resolve().then(async()=>{
     if(!alive())return;
-    if(name==="objects"){
+    if(name==="today"){
+      await showDaily(scopedApi,alive,()=>{
+        if(alive()){viewStates.delete("today");showOverviewView();}
+      });
+    }else if(name==="objects"){
       await loadList(null,scopedApi);
       // Portfolio valuations are relevant only when a linked portfolio is present.
       // Do not block the object list while that optional enrichment is computed.
@@ -241,7 +246,7 @@ function ensureView(name) {
         if(!alive())return;
         // A posting changes balances, forecasts and future strategy inputs.
         // Leave unvisited sections unloaded; invalidate any previously loaded copies.
-        for(const view of ["objects","summary","scenarios"])viewStates.delete(view);
+        for(const view of ["today","objects","summary","scenarios"])viewStates.delete(view);
         portfolioReport=null;linkedCards.clear();clearSavedStrategies();
         const active=selectedView();
         if(active!=="calendar")showOverviewView();
@@ -461,7 +466,7 @@ async function refresh() {
   showLoading("Загружаем кабинет…");
   if(!path){
     portfolioReport=null;linkedCards.clear();
-    clearAssets();clearCalendar();clearCalendarActivity();clearSavedStrategies();
+    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();
   }
   try {
     // Both endpoints independently verify the session on the server.

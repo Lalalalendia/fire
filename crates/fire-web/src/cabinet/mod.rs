@@ -117,6 +117,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             }),
         )
         .route(
+            "/session-controls.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/session-controls.js"),
+                )
+            }),
+        )
+        .route(
             "/object-daily.js",
             get(|| async {
                 (

@@ -55,7 +55,11 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
     pending=null;
     correctionContext(editor,null);movementFeedback(editor);
   }
-  cancel.onclick=closeEditor;
+  const uncertainText="Запись не подтверждена. Она могла сохраниться. Повторите с теми же данными: идентификатор операции не изменится.";
+  cancel.onclick=()=>{
+    if(pending?.uncertain){movementFeedback(editor,uncertainText,true);return;}
+    closeEditor();
+  };
 
   async function load() {
     const seq=++request;
@@ -97,15 +101,19 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
     load().catch(error=>{if(current())report(error.message,true);});
   }
   period.onsubmit=event=>{event.preventDefault();loadAndReport();};
-  person.onchange=()=>{if(panel.open){closeEditor();loadAndReport();}};
+  person.onchange=()=>{if(panel.open){if(!pending?.uncertain)closeEditor();loadAndReport();}};
   panel.ontoggle=()=>{if(panel.open)loadAndReport();};
 
-  async function openEditor(operation=null) {
+  async function openEditor(operation=null,direction=null) {
     if(submit.disabled||add.disabled)return;
+    if(pending?.uncertain||(direction&&!editor.hidden)){
+      report("Завершите открытую запись или проверьте её подтверждение.",true);
+      editor.elements.amount.focus();return;
+    }
     add.disabled=true;
     try{
       const [objects,accounts]=await Promise.all([api("/calendar/actual/objects"),api("/accounts")]);
-      if(!current())return;
+      if(!current()||(direction&&editor.closest(".cabinet-view").hidden))return;
       const active=new Set(people.filter(person=>!person.archived).map(person=>person.id));
       const available=accounts.filter(account=>account.kind==="cash"&&active.has(account.person_id)
         &&(!person.value||account.person_id===person.value||operation));
@@ -121,7 +129,12 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
       fields.account_id.replaceChildren(...available.map(account=>new Option(
         [account.label,account.currency,names.get(account.person_id)].filter(Boolean).join(" · "),account.id)));
       fields.object_id.disabled=Boolean(operation);
-      fields.date.value=operation?.date??period.elements.through.value;
+      fields.date.value=operation?.date??(direction?today:period.elements.through.value);
+      if(direction){
+        fields.direction.value=direction;
+        const preferred=objects.find(object=>object.kind===(direction==="in"?"income":"expense"));
+        if(preferred)fields.object_id.value=preferred.id;
+      }
       if(operation){
         fields.object_id.value=operation.object_id;
         fields.account_id.value=operation.account_id;
@@ -157,8 +170,13 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
         await api(path+"/"+target.id+"/corrections",{revision:target.revision,...body});
       }else{
         const key=JSON.stringify([path,body]);
+        if(pending?.uncertain&&pending.key!==key){
+          movementFeedback(editor,uncertainText+" Не меняйте поля до подтверждения.",true);return;
+        }
         if(pending?.key!==key)pending={id:crypto.randomUUID(),key};
-        await api(path,{...body,id:pending.id,kind:"actual"});
+        const receipt=await api(path,{...body,id:pending.id,kind:"actual"});
+        if(!Array.isArray(receipt?.ids)||receipt.ids.length!==1||receipt.ids[0]!==pending.id)
+          throw Error("Нет подтверждения записи.");
       }
       if(!current())return;
       closeEditor();
@@ -169,8 +187,19 @@ export function setupCalendarActivity(people,api,report,refreshBalances) {
       const success=target?"Исправление сохранено.":"Операция записана.";
       try{await Promise.all([load(),refreshBalances()]);if(current())report(success);}
       catch{if(current())report(success+" Обновите страницу, чтобы увидеть актуальный результат.");}
-    }catch(error){if(current())movementFeedback(editor,error.message,true);}
+    }catch(error){
+      if(current()){
+        if(!target&&pending&&(pending.uncertain||!error.status||error.status>=500||[408,429].includes(error.status))){
+          pending.uncertain=true;movementFeedback(editor,uncertainText,true);
+        }else movementFeedback(editor,error.message,true);
+      }
+    }
     finally{submit.disabled=false;cancel.disabled=false;}
   };
   if(panel.open)loadAndReport();
+  return async direction=>{
+    if(!current()||!["in","out"].includes(direction))return;
+    panel.open=true;
+    await openEditor(null,direction);
+  };
 }

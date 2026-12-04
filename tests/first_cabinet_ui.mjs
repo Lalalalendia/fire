@@ -99,18 +99,23 @@ for(const width of [375,1440]){
         await overview(2);
         const expense=await create("expense","Мои расходы","#object-movements");
         await overview(3);
-        await view("calendar");
-        await click("#calendar-actual > summary");
-        await b.wait(visible("#calendar-actual-add"),"Actual transactions");
         async function post(object,direction,amount,label){
-            await click("#calendar-actual-add");
-            await b.wait(visible("#calendar-actual-editor"),"New transaction");
-            await submit("#calendar-actual-editor",{object_id:object,account_id:account,date:day,direction,amount,label});
+            await view("today");
+            await click('[data-daily-add="'+direction+'"]');
+            await b.wait(visible("#cabinet-view-calendar")+" && "+visible("#calendar-actual-editor"),"Quick transaction opens shared editor");
+            const defaults=await run(()=>{const f=document.querySelector("#calendar-actual-editor").elements;
+                return {object:f.object_id.value,direction:f.direction.value,date:f.date.value};});
+            assert.deepEqual(defaults,{object,direction,date:day});
+            await snapshot("04-quick-"+direction,"#calendar-actual-editor");
+            await submit("#calendar-actual-editor",{account_id:account,amount,label});
             await status("Операция записана.");
             await b.wait("document.querySelector('#calendar-actual-rows').textContent.includes("+JSON.stringify(label)+") && !document.querySelector('#calendar-actual-editor').getClientRects().length","Recorded "+label);
         }
+        // A fresh user uses both quick actions; the saved balance returns in Today.
         await post(income,"in","30 000,49","Первое поступление");
         assert.equal((await get("/accounts")).find(a=>a.id===account).balance,"55000.50");
+        await view("today");
+        assert.equal(await b.evaluate("document.querySelector('[data-daily-section=capital] [data-daily-metric=cash] strong').textContent"),"55\u00a0000,50 ₽");
         await post(expense,"out","5 000,50","Первая покупка");
         assert.equal((await get("/accounts")).find(a=>a.id===account).balance,"50000.00");
         assert.equal((await get("/export")).operations.length,3);
@@ -118,6 +123,8 @@ for(const width of [375,1440]){
         assert.ok(movements.some(t=>t.includes("Первое поступление")&&t.includes("30\u00a0000,49 ₽")));
         assert.ok(movements.some(t=>t.includes("Первая покупка")&&t.includes("-5\u00a0000,50 ₽")));
         await snapshot("04-calendar","#calendar-actual");
+        await view("today");
+        assert.equal(await b.evaluate("document.querySelector('[data-daily-section=capital] [data-daily-metric=cash] strong').textContent"),final);
         await view("summary");
         const capital=await run(()=>[...document.querySelectorAll("#object-capital-totals .capital-value")].map(e=>e.textContent));
         assert.deepEqual(capital,[final]);
@@ -156,3 +163,6 @@ await import("./static_cache_browser.mjs");
 
 // Read-only daily overview: canonical data, account risks and partial failures.
 await import("./daily_overview_ui.mjs");
+
+// Confirm an ambiguous committed operation by retrying the same identifier.
+await import("./quick_operation_recovery_ui.mjs");

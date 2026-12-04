@@ -105,3 +105,6 @@ for(const width of [375,1440]){
         console.log(width+"px cabinet navigation: early shell, lazy requests, in-flight switch, reuse and logout passed.");
     }finally{await b.close();}
 }
+
+// Object detail requests have their own dependency-graph regression test.
+await import("./cabinet_detail_loading_ui.mjs");

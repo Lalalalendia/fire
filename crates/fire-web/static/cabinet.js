@@ -1,4 +1,4 @@
-import {createMovementContext} from "/ledger-movement.js";
+import {createMovementContext} from "./ledger-movement.js";
 
 const root = "/api/v1/cabinet";
 const access = document.querySelector("#access");

@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, SESSION_SECONDS, argon2, cookie, cookie_token, credential_work, digest};
+use super::{
+    ApiError, Cabinet, SESSION_SECONDS, argon2, cookie, cookie_token, credential_work, digest,
+};
 
 const RENEW_INTERVAL_SECONDS: u32 = 24 * 60 * 60;
 
@@ -22,10 +24,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route("/api/v1/cabinet/sessions/revoke", post(revoke))
 }
 
-async fn list(
-    State(cabinet): State<Cabinet>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+async fn list(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let owner = super::profile(&cabinet, &headers).await?;
     let token = digest(cookie_token(&headers).ok_or(ApiError::Unauthenticated)?);
     let rows = sqlx::query_as::<_, (Uuid, Option<DateTime<Utc>>, DateTime<Utc>, bool)>(
@@ -37,20 +36,18 @@ async fn list(
     .bind(token)
     .fetch_all(&cabinet.pool)
     .await?;
-    Ok(Json(json!(rows
-        .into_iter()
-        .map(|(id, created_at, expires_at, current)| json!({
-            "id": id, "created_at": created_at, "expires_at": expires_at, "current": current
-        }))
-        .collect::<Vec<_>>())))
+    Ok(Json(json!(
+        rows.into_iter()
+            .map(|(id, created_at, expires_at, current)| json!({
+                "id": id, "created_at": created_at, "expires_at": expires_at, "current": current
+            }))
+            .collect::<Vec<_>>()
+    )))
 }
 
 // Explicit same-origin activity only. A second request inside the renewal
 // interval does not write again. Expired and removed sessions cannot revive.
-async fn renew(
-    State(cabinet): State<Cabinet>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
+async fn renew(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Response, ApiError> {
     cabinet.check_origin(&headers)?;
     let raw = cookie_token(&headers).ok_or(ApiError::Unauthenticated)?;
     let token = digest(raw);
@@ -120,11 +117,8 @@ async fn revoke(
     .ok_or(ApiError::Unauthenticated)?;
     let hash = expected.clone();
     let valid = credential_work(&cabinet, move || {
-        PasswordHash::new(&hash).is_ok_and(|hash| {
-            argon2()
-                .verify_password(password.as_bytes(), &hash)
-                .is_ok()
-        })
+        PasswordHash::new(&hash)
+            .is_ok_and(|hash| argon2().verify_password(password.as_bytes(), &hash).is_ok())
     })
     .await?;
     if !valid {
@@ -177,11 +171,7 @@ async fn revoke(
     tx.commit().await?;
     let result = Json(json!({"revoked": count, "current_revoked": self_revoked}));
     if self_revoked {
-        Ok((
-            [(header::SET_COOKIE, cookie(&cabinet, "", 0))],
-            result,
-        )
-            .into_response())
+        Ok(([(header::SET_COOKIE, cookie(&cabinet, "", 0))], result).into_response())
     } else {
         Ok(result.into_response())
     }

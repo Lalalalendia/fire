@@ -27,8 +27,7 @@
         <button class="primary" type="submit">Продолжить</button>
       </fieldset>
     </form>
-    <section id="object-workspace" hidden>
-      <div class="cabinet-toolbar">
+    <div id="cabinet-toolbar" class="cabinet-toolbar" hidden>
         <nav id="cabinet-views" aria-label="Личный кабинет">
           <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
           <a href="#summary" data-view="summary">Сводка</a>
@@ -36,8 +35,13 @@
           <a href="#scenarios" data-view="scenarios">Сценарии</a>
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
-        <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
-      </div>
+      <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
+    </div>
+    <div id="cabinet-load" class="panel parameters stack">
+      <p id="cabinet-load-message" role="status" aria-live="polite">Загружаем кабинет…</p>
+      <button id="cabinet-load-retry" type="button" class="secondary action-button" hidden>Повторить</button>
+    </div>
+    <section id="object-workspace" hidden>
       <div id="object-recovery-result" class="panel parameters stack" hidden>
         <strong>Сохраните одноразовый код восстановления</strong>
         <label>Код<input id="object-recovery-code" readonly></label>

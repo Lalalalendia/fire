@@ -80,6 +80,9 @@ export async function browser(width,height) {
         }
         return {
             evaluate,wait,errors,close,
+            async initScript(source){
+                await send("Page.addScriptToEvaluateOnNewDocument",{source});
+            },
             async navigate(url,ready="true"){
                 await send("Page.navigate",{url});
                 await wait("location.href==="+JSON.stringify(url)+" && document.readyState==='complete' && ("+ready+")",url);

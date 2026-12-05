@@ -140,6 +140,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                 )
             }),
         )
+        .route(
+            "/statement-import.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/statement-import.js"),
+                )
+            }),
+        )
         .route("/api/v1/cabinet/register", post(auth::register))
         .route("/api/v1/cabinet/login", post(auth::login))
         .route("/api/v1/cabinet/recover", post(auth::recover))
@@ -169,6 +181,10 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
+        .route(
+            "/api/v1/cabinet/import/columns",
+            post(planning::import_columns),
+        )
         .merge(portfolio::routes())
         .route("/api/v1/cabinet/export", get(export))
         .merge(objects::routes())

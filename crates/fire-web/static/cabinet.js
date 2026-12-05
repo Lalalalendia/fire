@@ -394,7 +394,9 @@ function clearImport(privateReset=false){
   importRows.replaceChildren();lockImport(false);reportImport();
   if(privateReset){importForm.reset();importFile.value="";}
 }
-function invalidateImport(){
+function invalidateImport(event){
+  // The file's own change handler controls the asynchronous read revision.
+  if(event.target===importFile&&event.type==="change")return;
   if(!importBusy&&!importUncertain)clearImport();
 }
 importForm.addEventListener("input",invalidateImport);

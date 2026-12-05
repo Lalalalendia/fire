@@ -54,7 +54,17 @@ for(const width of [375,1440]){
         await b.navigate(origin+"/cabinet/ledger","!document.querySelector('#workspace').hidden");
         await click("#import-panel > summary");
         const before=await api("/export");
-        await fields({source:"Тестовый банк",currency:"RUB",csv});
+        await fields({source:"Тестовый банк",currency:"RUB"});
+        await run(csv=>{
+            const transfer=new DataTransfer();
+            transfer.items.add(new File([csv],"statement.csv",{type:"text/csv"}));
+            const input=document.querySelector("#import-file");
+            input.files=transfer.files;
+            input.dispatchEvent(new Event("input",{bubbles:true}));
+            input.dispatchEvent(new Event("change",{bubbles:true}));
+        },csv);
+        await status("Файл прочитан.");
+        assert.equal(await b.evaluate("document.querySelector('#import-form').elements.csv.value"),csv);
         await click("#import-form button[type=submit]");
         await b.wait("Boolean(window.__import.held)","Preview response held");
         await fields({source:"Банк — другой источник"});

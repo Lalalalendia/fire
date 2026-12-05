@@ -7,9 +7,10 @@ use fire_core::Currency;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::ledger::{Entry, NewOperation, write_operation};
+use super::ledger::{Entry, NewOperation, write_operation_outcome};
 use super::{ApiError, Cabinet, auth, label};
 
 #[derive(Deserialize)]
@@ -66,6 +67,8 @@ pub(super) struct ImportInput {
     currency: Currency,
     csv: String,
     commit: bool,
+    #[serde(default)]
+    preview_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +89,9 @@ pub(super) async fn import_csv(
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let source = label(&input.source)?;
+    if input.csv.len() > 48 * 1024 {
+        return Err(ApiError::Bad("CSV должен быть не больше 48 КиБ.".into()));
+    }
     let mut tx = cabinet.pool.begin().await?;
     let accounts:Vec<(String,Uuid)>=sqlx::query_as(
         "SELECT label,id FROM ledger_accounts WHERE profile_id=$1 AND currency=$2 AND system_key IS NULL"
@@ -106,6 +112,7 @@ pub(super) async fn import_csv(
         .trim(csv::Trim::All)
         .from_reader(input.csv.trim_start_matches('\u{feff}').as_bytes());
     let mut operations = Vec::new();
+    let mut outcomes = Vec::new();
     let mut seen = BTreeSet::new();
     for (index, row) in reader.deserialize::<CsvRow>().enumerate() {
         let line = index + 2;
@@ -135,13 +142,15 @@ pub(super) async fn import_csv(
         );
         let from = account(&row.from, line)?;
         let to = account(&row.to, line)?;
-        write_operation(
+        let amount = amount.normalize();
+        let row_label = label(&row.label)?;
+        let created = write_operation_outcome(
             &mut tx,
             owner,
             NewOperation {
                 id,
                 happened_on: row.date,
-                label: row.label.clone(),
+                label: row_label.to_owned(),
                 entries: vec![
                     Entry {
                         account_id: from,
@@ -155,17 +164,48 @@ pub(super) async fn import_csv(
             },
         )
         .await?;
-        operations.push(json!({"id":id,"date":row.date,"label":row.label,"from":row.from,"to":row.to,"amount":amount}));
+        operations.push(json!({"id":id,"date":row.date,"label":row_label,"from":row.from,"to":row.to,"from_id":from,"to_id":to,"amount":amount}));
+        outcomes.push(created);
     }
     if operations.is_empty() {
         return Err(ApiError::Bad("В CSV нет операций.".into()));
+    }
+    // The fingerprint covers the resolved account IDs, not just their labels.
+    // Exclude the new/existing flag so a lost commit receipt can be retried safely.
+    // It is a consistency check, not an authorization credential.
+    let bytes = serde_json::to_vec(&(owner, source, &input.currency, &operations))
+        .map_err(|_| ApiError::Internal)?;
+    let preview_token = format!("{:x}", Sha256::digest(bytes));
+    if input.commit
+        && input
+            .preview_token
+            .as_ref()
+            .is_some_and(|expected| expected != &preview_token)
+    {
+        return Err(ApiError::Bad(
+            "Состав импорта изменился. Выполните предпросмотр заново.".into(),
+        ));
+    }
+    // A preview runs the same deferred ledger constraints as a real commit.
+    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut *tx)
+        .await?;
+    let new_count = outcomes.iter().filter(|created| **created).count();
+    let existing_count = operations.len() - new_count;
+    for (operation, created) in operations.iter_mut().zip(outcomes) {
+        operation["status"] = json!(if created { "new" } else { "existing" });
     }
     if input.commit {
         tx.commit().await?;
     } else {
         tx.rollback().await?;
     }
-    Ok(Json(
-        json!({"committed":input.commit,"count":operations.len(),"operations":operations}),
-    ))
+    Ok(Json(json!({
+        "committed": input.commit,
+        "count": operations.len(),
+        "new_count": new_count,
+        "existing_count": existing_count,
+        "preview_token": preview_token,
+        "operations": operations
+    })))
 }

@@ -154,8 +154,18 @@ pub(super) async fn post_operation(
 pub(super) async fn write_operation(
     tx: &mut Transaction<'_, Postgres>,
     owner: Uuid,
-    mut request: NewOperation,
+    request: NewOperation,
 ) -> Result<(), ApiError> {
+    write_operation_outcome(tx, owner, request).await.map(|_| ())
+}
+
+/// True only when this transaction inserts the canonical operation.
+/// An identical operation ID and payload is an idempotent success, not a new posting.
+pub(super) async fn write_operation_outcome(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    mut request: NewOperation,
+) -> Result<bool, ApiError> {
     let label = label(&request.label)?;
     if request.happened_on > Utc::now().date_naive() {
         return Err(ApiError::Bad(
@@ -198,7 +208,7 @@ pub(super) async fn write_operation(
         if saved != canonical {
             return Err(ApiError::Conflict);
         }
-        return Ok(());
+        return Ok(false);
     }
     let ids = ids.into_iter().collect::<Vec<_>>();
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
@@ -225,7 +235,7 @@ pub(super) async fn write_operation(
             "Сумма проводок по каждой валюте должна равняться нулю.".into(),
         ));
     }
-    Ok(())
+    Ok(true)
 }
 
 pub(super) async fn system_account(

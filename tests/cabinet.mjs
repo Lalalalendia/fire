@@ -123,10 +123,37 @@ const bankImport={source:"test account export", currency:"RUB",
     csv:"id;date;label;from;to;amount\nrow1;"+date+";Работа;Доход от работы;Денежный счёт;130,50"};
 const preview=await call("/import",200,{cookie:c,body:{...bankImport,commit:false}});
 assert.equal(preview.result.count,1);
+assert.equal(preview.result.new_count,1);
+assert.equal(preview.result.existing_count,0);
+assert.equal(preview.result.operations[0].status,"new");
+assert.match(preview.result.preview_token,/^[a-f0-9]{64}$/);
 assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),0);
-await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
-await call("/import",200,{cookie:c,body:{...bankImport,commit:true}});
-await call("/import",409,{cookie:c,body:{...bankImport,csv:bankImport.csv.replace("130,50","131,50"),commit:true}});
+const beforeImport=(await call("/export",200,{cookie:c})).result;
+const token=preview.result.preview_token;
+const confirmed={...bankImport,preview_token:token,commit:true};
+await call("/import",422,{cookie:c,body:{...confirmed,csv:bankImport.csv.replace("130,50","131,50")}});
+assert.deepEqual((await call("/export",200,{cookie:c})).result,beforeImport);
+const applied=(await call("/import",200,{cookie:c,body:confirmed})).result;
+assert.equal(applied.new_count,1);
+assert.equal(applied.existing_count,0);
+const repeated=(await call("/import",200,{cookie:c,body:confirmed})).result;
+assert.equal(repeated.new_count,0);
+assert.equal(repeated.existing_count,1);
+assert.equal(repeated.operations[0].status,"existing");
+assert.equal(repeated.preview_token,token);
+const previewAgain=(await call("/import",200,{cookie:c,body:{...bankImport,commit:false}})).result;
+assert.equal(previewAgain.preview_token,token);
+assert.equal(previewAgain.existing_count,1);
+// Mix a new row with a conflicting repeated source ID: all tentative writes must roll back.
+const afterImport=(await call("/export",200,{cookie:c})).result;
+const changed=bankImport.csv.replace("130,50","131,50").split("\n");
+await call("/import",409,{cookie:c,body:{...bankImport,
+    csv:[changed[0],"row2;"+date+";Новая;Доход от работы;Денежный счёт;12,34",changed[1]].join("\n"),commit:true}});
+assert.deepEqual((await call("/export",200,{cookie:c})).result,afterImport);
+// The original API remains compatible; stable source IDs still prevent double posting.
+const legacy=(await call("/import",200,{cookie:c,body:{...bankImport,commit:true}})).result;
+assert.equal(legacy.existing_count,1);
+await call("/import",422,{cookie:c,body:{...bankImport,csv:bankImport.csv+"\n"+"x".repeat(48*1024),commit:false}});
 assert.equal(Number((await call("/goals",200,{cookie:c})).result[0].earned),130.50);
 assert.deepEqual((await call("/goals",200,{cookie:other.cookie})).result,[]);
 const portfolioInput={as_of:date,

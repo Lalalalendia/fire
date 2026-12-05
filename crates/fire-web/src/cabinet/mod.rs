@@ -169,6 +169,10 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
+        .route(
+            "/api/v1/cabinet/import/columns",
+            post(planning::import_columns),
+        )
         .merge(portfolio::routes())
         .route("/api/v1/cabinet/export", get(export))
         .merge(objects::routes())

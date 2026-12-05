@@ -13,6 +13,8 @@ use uuid::Uuid;
 use super::ledger::{Entry, NewOperation, write_operation_outcome};
 use super::{ApiError, Cabinet, auth, label};
 
+mod statement;
+
 #[derive(Deserialize)]
 pub(super) struct NewGoal {
     label: String,
@@ -69,6 +71,8 @@ pub(super) struct ImportInput {
     commit: bool,
     #[serde(default)]
     preview_token: Option<String>,
+    #[serde(default)]
+    mapping: Option<statement::Mapping>,
 }
 
 #[derive(Deserialize)]
@@ -81,39 +85,37 @@ struct CsvRow {
     amount: String,
 }
 
-pub(super) async fn import_csv(
-    State(cabinet): State<Cabinet>,
-    headers: HeaderMap,
-    Json(input): Json<ImportInput>,
-) -> Result<Json<Value>, ApiError> {
-    cabinet.check_origin(&headers)?;
-    let owner = auth::profile(&cabinet, &headers).await?;
-    let source = label(&input.source)?;
-    if input.csv.len() > 48 * 1024 {
-        return Err(ApiError::Bad("CSV должен быть не больше 48 КиБ.".into()));
-    }
-    let mut tx = cabinet.pool.begin().await?;
-    let accounts:Vec<(String,Uuid)>=sqlx::query_as(
-        "SELECT label,id FROM ledger_accounts WHERE profile_id=$1 AND currency=$2 AND system_key IS NULL"
-    ).bind(owner).bind(json!(input.currency).as_str()).fetch_all(&mut *tx).await?;
+struct Account {
+    label: String,
+    kind: String,
+}
+
+struct ResolvedRow {
+    id: String,
+    date: NaiveDate,
+    label: String,
+    from: Uuid,
+    to: Uuid,
+    amount: Decimal,
+}
+
+fn legacy_rows(
+    csv: &str,
+    accounts: &BTreeMap<Uuid, Account>,
+) -> Result<Vec<ResolvedRow>, ApiError> {
     let mut names = BTreeMap::new();
-    for (name, id) in accounts {
+    for (id, account) in accounts {
         names
-            .entry(name)
+            .entry(account.label.as_str())
             .and_modify(|candidate| *candidate = None)
-            .or_insert(Some(id));
+            .or_insert(Some(*id));
     }
     let account = |name: &str, index| {
         names.get(name).and_then(|id|*id).ok_or_else(||
         ApiError::Bad(format!("Строка {index}: счёт должен существовать под уникальным названием в выбранной валюте.")))
     };
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(b';')
-        .trim(csv::Trim::All)
-        .from_reader(input.csv.trim_start_matches('\u{feff}').as_bytes());
-    let mut operations = Vec::new();
-    let mut outcomes = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut reader = statement::reader(csv, statement::Delimiter::Semicolon)?;
+    let mut rows = Vec::new();
     for (index, row) in reader.deserialize::<CsvRow>().enumerate() {
         let line = index + 2;
         if index >= 300 {
@@ -127,6 +129,73 @@ pub(super) async fn import_csv(
             .replace(',', ".")
             .parse()
             .map_err(|_| ApiError::Bad(format!("Строка {line}: проверьте сумму.")))?;
+        rows.push(ResolvedRow {
+            id: row.id,
+            date: row.date,
+            label: row.label,
+            from: account(&row.from, line)?,
+            to: account(&row.to, line)?,
+            amount,
+        });
+    }
+    Ok(rows)
+}
+
+#[derive(Deserialize)]
+pub(super) struct ColumnInput {
+    csv: String,
+    delimiter: statement::Delimiter,
+}
+
+pub(super) async fn import_columns(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(input): Json<ColumnInput>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    auth::profile(&cabinet, &headers).await?;
+    let mut reader = statement::reader(&input.csv, input.delimiter)?;
+    let columns = statement::columns(&mut reader)?;
+    Ok(Json(json!({"columns": columns})))
+}
+
+pub(super) async fn import_csv(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Json(input): Json<ImportInput>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let source = label(&input.source)?;
+    if input.mapping.is_some() && input.commit && input.preview_token.is_none() {
+        return Err(ApiError::Bad(
+            "Сначала выполните предпросмотр банковской выписки.".into(),
+        ));
+    }
+    let mut tx = cabinet.pool.begin().await?;
+    let currency = json!(input.currency);
+    let account_rows:Vec<(Uuid,String,String)>=sqlx::query_as(
+        "SELECT id,label,kind FROM ledger_accounts WHERE profile_id=$1 AND currency=$2 AND system_key IS NULL"
+    ).bind(owner).bind(currency.as_str()).fetch_all(&mut *tx).await?;
+    let accounts: BTreeMap<_, _> = account_rows
+        .into_iter()
+        .map(|(id, label, kind)| (id, Account { label, kind }))
+        .collect();
+    let rows = match &input.mapping {
+        Some(mapping) => statement::rows(
+            &input.csv,
+            mapping,
+            &accounts,
+            currency.as_str().unwrap_or_default(),
+        )?,
+        None => legacy_rows(&input.csv, &accounts)?,
+    };
+    let mut operations = Vec::new();
+    let mut outcomes = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let line = index + 2;
+        let amount = row.amount.normalize();
         if amount <= Decimal::ZERO
             || row.id.is_empty()
             || row.id.len() > 120
@@ -140,9 +209,8 @@ pub(super) async fn import_csv(
             &Uuid::NAMESPACE_OID,
             &serde_json::to_vec(&(owner, source, row.id)).map_err(|_| ApiError::Internal)?,
         );
-        let from = account(&row.from, line)?;
-        let to = account(&row.to, line)?;
-        let amount = amount.normalize();
+        let from = row.from;
+        let to = row.to;
         let row_label = label(&row.label)?;
         let created = write_operation_outcome(
             &mut tx,
@@ -164,7 +232,7 @@ pub(super) async fn import_csv(
             },
         )
         .await?;
-        operations.push(json!({"id":id,"date":row.date,"label":row_label,"from":row.from,"to":row.to,"from_id":from,"to_id":to,"amount":amount}));
+        operations.push(json!({"id":id,"date":row.date,"label":row_label,"from":accounts[&from].label,"to":accounts[&to].label,"from_id":from,"to_id":to,"amount":amount}));
         outcomes.push(created);
     }
     if operations.is_empty() {

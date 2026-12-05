@@ -158,7 +158,9 @@ export function createStatementImport({api,row,refresh}){
       if(revision!==importRevision)return;
       if(!validImport(result,false))throw Error("Предпросмотр не подтверждён. Получен неполный ответ сервера.");
       previewed={...fields,preview_token:result.preview_token};
-      importRows.replaceChildren(...result.operations.map(o=>row([o.date,o.label,o.from,o.to,o.amount,
+      const accountTitle=(label,id)=>mapped()?label+" · "+id.slice(0,8):label;
+      importRows.replaceChildren(...result.operations.map(o=>row([o.date,o.label,
+        accountTitle(o.from,o.from_id),accountTitle(o.to,o.to_id),o.amount,
         o.status==="new"?"Новая":"Уже в журнале"])));
       applyImport.hidden=false;
       reportImport("Новых операций: "+result.new_count+". Уже в журнале: "+result.existing_count+". Остатки ещё не изменены.");
@@ -198,6 +200,6 @@ export function createStatementImport({api,row,refresh}){
       }
     }
   });
-    clearImport(true);
-    return {reset:()=>clearImport(true),applyAccounts};
+  clearImport(true);
+  return {reset:()=>clearImport(true),applyAccounts};
 }

@@ -156,7 +156,9 @@ pub(super) async fn write_operation(
     owner: Uuid,
     request: NewOperation,
 ) -> Result<(), ApiError> {
-    write_operation_outcome(tx, owner, request).await.map(|_| ())
+    write_operation_outcome(tx, owner, request)
+        .await
+        .map(|_| ())
 }
 
 /// True only when this transaction inserts the canonical operation.

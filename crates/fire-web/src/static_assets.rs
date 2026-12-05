@@ -60,6 +60,7 @@ const ASSETS: &[Asset] = &[
     asset!("objects.js", JS, true),
     asset!("session-controls.js", JS, true),
     asset!("object-daily.js", JS, true),
+    asset!("statement-import.js", JS, true),
 ];
 
 fn revision() -> &'static str {

@@ -79,6 +79,7 @@ jobs:
           node --check crates/fire-web/static/object-bills.js
           node tests/ledger_movement_ui.mjs
           node tests/import_confirmation_ui.mjs
+          node tests/mapped_import_ui.mjs
           node tests/property_bills.mjs
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs

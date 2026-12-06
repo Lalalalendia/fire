@@ -147,18 +147,39 @@
             <div class="scroll"><table><thead><tr><th>Название</th><th>Период</th><th>Получено</th><th>Цель</th></tr></thead><tbody id="goal-rows"></tbody></table></div>
           </section>
           <details class="panel table-panel" id="import-panel">
-            <summary>Импорт операций FIRE CSV</summary>
+            <summary>Импорт операций CSV</summary>
             <p class="muted-copy parameters">Сначала проверьте строки, затем подтвердите запись. Для повторной загрузки используйте тот же источник и исходные ID. Совпадающие суммы без общего ID не считаются дублями.</p>
             <form method="post" id="import-form" class="parameters grid">
-              <label>Источник<input name="source" placeholder="Например, выписка марта" maxlength="120" required></label>
+              <label>Формат<select name="mode"><option value="fire">FIRE CSV</option><option value="bank">Банковская выписка CSV</option></select></label>
+              <label>Источник<input name="source" placeholder="Банк — карта 1234" maxlength="120" required></label>
               <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
-              <label class="span">Вставьте CSV с колонками id;date;label;from;to;amount. В from и to укажите названия счетов.<textarea name="csv" required>id;date;label;from;to;amount</textarea></label>
+              <label class="span">Содержимое CSV<span id="import-format-help" class="muted-copy">Колонки id;date;label;from;to;amount. В from и to укажите названия счетов.</span><textarea name="csv" required>id;date;label;from;to;amount</textarea></label>
               <label class="span">Или откройте файл CSV<input type="file" id="import-file" accept=".csv,text/csv"></label>
+              <div id="import-mapping" class="span grid" hidden>
+                <p class="span muted-copy">Один денежный счёт и одна валюта. Используйте постоянный источник и исходный ID операции, а не номер строки. Для выписок без ID этот режим пока не подходит.</p>
+                <label>Разделитель<select name="map_delimiter"><option value="semicolon">Точка с запятой (;)</option><option value="comma">Запятая (,)</option><option value="tab">Табуляция</option></select></label>
+                <label>Формат даты<select name="map_date_format"><option value="iso">ГГГГ-ММ-ДД</option><option value="day_month_year">ДД.ММ.ГГГГ</option></select></label>
+                <button type="button" class="secondary span" id="import-read-columns">Прочитать колонки</button>
+                <label>ID операции<select name="map_id" required></select></label>
+                <label>Дата<select name="map_date" required></select></label>
+                <label>Описание<select name="map_label" required></select></label>
+                <label>Сумма со знаком<select name="map_amount" required></select></label>
+                <label>Валюта (если есть)<select name="map_currency"></select></label>
+                <label>Счёт выписки<select name="map_statement" required></select></label>
+                <label>Откуда поступления<select name="map_income"></select></label>
+                <label>Куда списания<select name="map_expense"></select></label>
+                <p class="span muted-copy">Выберите встречные счета по умолчанию для каждого направления. После первого предпросмотра можно уточнить счёт каждой новой строки. Для перевода выберите другой денежный счёт. Не импортируйте обе стороны одного перевода.</p>
+              </div>
               <button type="submit" class="secondary span">Предпросмотр</button>
             </form>
-            <div class="scroll"><table><thead><tr><th>Дата</th><th>Комментарий</th><th>Со счёта</th><th>На счёт</th><th>Сумма</th><th>Состояние</th></tr></thead><tbody id="import-rows"></tbody></table></div>
             <p id="import-status" class="parameters" role="status" aria-live="polite"></p>
-            <button type="button" class="secondary import-apply" id="apply-import" hidden>Подтвердить импорт</button>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Комментарий</th><th>Со счёта</th><th>На счёт</th><th>Сумма</th><th>Состояние</th></tr></thead><tbody id="import-rows"></tbody></table></div>
+            <details id="import-row-accounts" class="parameters" hidden>
+              <summary>Уточнить счета отдельных операций</summary>
+              <p class="muted-copy">Измените встречный счёт у нужной строки. После этого снова выполните предпросмотр. Уже проведённые операции здесь не редактируются.</p>
+              <div id="import-row-editor" class="stack"></div>
+            </details>
+            <button type="button" class="primary action-button import-apply" id="apply-import" hidden>Подтвердить импорт</button>
           </details>
           <section class="panel table-panel">
             <div class="panel-heading parameters"><h2>Портфели</h2><a href="/tools?tool=portfolio">Добавить портфель</a></div>

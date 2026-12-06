@@ -1,5 +1,6 @@
 import {createMovementContext} from "./ledger-movement.js";
 import {createSessionActivity} from "./session-controls.js";
+import {createStatementImport} from "./statement-import.js";
 
 const root = "/api/v1/cabinet";
 const access = document.querySelector("#access");
@@ -15,15 +16,6 @@ const rateForm = document.querySelector("#rate-form");
 const exchangeForm = document.querySelector("#exchange-form");
 let pendingExchange;
 const goalForm = document.querySelector("#goal-form");
-const importForm = document.querySelector("#import-form");
-const applyImport = document.querySelector("#apply-import");
-let previewed;
-let importRevision=0, importBusy=false, importUncertain=false;
-const importSubmit=importForm.querySelector('button[type="submit"]');
-const importFile=document.querySelector("#import-file");
-const importRows=document.querySelector("#import-rows");
-const importStatus=document.querySelector("#import-status");
-const importFields=[...importForm.querySelectorAll("input,select,textarea")];
 let pendingOperation;
 let openedPlan;
 
@@ -82,6 +74,7 @@ function choices(select, accounts) {
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
+const statementImport=createStatementImport({api,row,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
@@ -133,6 +126,7 @@ async function refresh() {
       openedPlan = anchor;
     }
     movementContext.apply(accounts);
+    statementImport.applyAccounts(accounts);
   } catch (error) {
     if (!error.unauthorized) throw error;
     activity.stop();
@@ -142,7 +136,7 @@ async function refresh() {
     pendingExchange = undefined;
     movementContext.clear();
     operation.elements.happened_on.value = date.format(new Date());
-    clearImport(true);
+    statementImport.reset();
     hideCode();
   }
 }
@@ -379,113 +373,6 @@ handleSubmit(goalForm, async fields=>{
   report("Цель добавлена.");
 });
 
-function reportImport(message="",error=false){
-  importStatus.textContent=message;
-  importStatus.toggleAttribute("data-error",error);
-}
-function lockImport(locked){
-  for(const field of importFields)field.disabled=locked;
-  importSubmit.disabled=locked;
-}
-function clearImport(privateReset=false){
-  importRevision++;
-  previewed=undefined;importBusy=false;importUncertain=false;
-  applyImport.hidden=true;applyImport.disabled=false;
-  importRows.replaceChildren();lockImport(false);reportImport();
-  if(privateReset){importForm.reset();importFile.value="";}
-}
-function invalidateImport(event){
-  // The file's own change handler controls the asynchronous read revision.
-  if(event.target===importFile&&event.type==="change")return;
-  if(!importBusy&&!importUncertain)clearImport();
-}
-importForm.addEventListener("input",invalidateImport);
-importForm.addEventListener("change",invalidateImport);
-importFile.addEventListener("change",async event=>{
-  const file=event.target.files[0];
-  if(!file||importBusy||importUncertain)return;
-  clearImport();
-  const revision=importRevision;
-  if(file.size>48*1024){importFile.value="";reportImport("Файл CSV должен быть не больше 48 КиБ.",true);return;}
-  importSubmit.disabled=true;
-  reportImport("Читаем файл…");
-  try{
-    const csv=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-    if(revision!==importRevision)return;
-    importForm.elements.csv.value=csv;
-    reportImport("Файл прочитан. Проверьте источник и валюту, затем выполните предпросмотр.");
-  }catch{
-    if(revision===importRevision)reportImport("Не удалось прочитать файл как UTF-8. Сохраните CSV в UTF-8.",true);
-  }finally{if(revision===importRevision)importSubmit.disabled=false;}
-});
-function importInput(){
-  const {source,currency,csv}=Object.fromEntries(new FormData(importForm));
-  return {source,currency,csv};
-}
-function validImport(result,committed){
-  if(result?.committed!==committed||!Array.isArray(result.operations)||
-      !Number.isSafeInteger(result.count)||result.count<1||result.count>300||
-      result.count!==result.operations.length||!Number.isSafeInteger(result.new_count)||
-      !Number.isSafeInteger(result.existing_count)||result.new_count<0||result.existing_count<0||
-      result.new_count+result.existing_count!==result.count||
-      !/^[a-f0-9]{64}$/.test(result.preview_token??""))return false;
-  return result.operations.every(item=>item&&["id","date","label","from","to","from_id","to_id"].every(key=>typeof item[key]==="string")&&
-      (typeof item.amount==="string"||typeof item.amount==="number")&&["new","existing"].includes(item.status))&&
-      result.operations.filter(item=>item.status==="new").length===result.new_count&&
-      new Set(result.operations.map(item=>item.id)).size===result.count;
-}
-importForm.addEventListener("submit",async event=>{
-  event.preventDefault();
-  if(importBusy||importUncertain||importSubmit.disabled)return;
-  clearImport();
-  const revision=importRevision,fields=importInput();
-  importSubmit.disabled=true;
-  reportImport("Проверяем операции без записи…");
-  try{
-    const result=await api("/import",{...fields,commit:false});
-    if(revision!==importRevision)return;
-    if(!validImport(result,false))throw Error("Предпросмотр не подтверждён. Получен неполный ответ сервера.");
-    previewed={...fields,preview_token:result.preview_token};
-    importRows.replaceChildren(...result.operations.map(o=>row([o.date,o.label,o.from,o.to,o.amount,
-      o.status==="new"?"Новая":"Уже в журнале"])));
-    applyImport.hidden=false;
-    reportImport("Новых операций: "+result.new_count+". Уже в журнале: "+result.existing_count+". Остатки ещё не изменены.");
-  }catch(error){if(revision===importRevision)reportImport(error.message,true);}
-  finally{if(revision===importRevision)importSubmit.disabled=false;}
-});
-applyImport.addEventListener("click",async()=>{
-  if(!previewed||importBusy||applyImport.disabled)return;
-  const revision=importRevision,snapshot=previewed;
-  importBusy=true;lockImport(true);applyImport.disabled=true;
-  reportImport("Подтверждаем импорт…");
-  try{
-    const result=await api("/import",{...snapshot,commit:true});
-    if(revision!==importRevision)return;
-    if(!validImport(result,true)||result.preview_token!==snapshot.preview_token)
-      throw Error("Нет подтверждения импорта.");
-    const wasUncertain=importUncertain;
-    clearImport();
-    const completedRevision=importRevision;
-    const message="Добавлено: "+result.new_count+". Уже в журнале: "+result.existing_count+"."+
-      (wasUncertain?" Повтор проверил тот же пакет.":"");
-    reportImport(message);
-    try{await refresh();}
-    catch{if(completedRevision===importRevision)reportImport(message+" Обновите страницу для получения актуальных остатков.");}
-  }catch(error){
-    if(revision!==importRevision)return;
-    if(importUncertain||!error.status||error.status>=500||[408,429].includes(error.status)){
-      importUncertain=true;
-      reportImport("Импорт не подтверждён. Запись могла сохраниться. Повторите подтверждение того же пакета; не меняйте источник. Перед перезагрузкой проверьте журнал.",true);
-    }else{
-      clearImport();
-      reportImport(error.message+" Выполните предпросмотр заново.",true);
-    }
-  }finally{
-    if(revision===importRevision){
-      importBusy=false;lockImport(importUncertain);applyImport.disabled=false;
-    }
-  }
-});
 const today = date.format(new Date());
 operation.elements.happened_on.value = today;
 planForm.elements.due_on.value = today;

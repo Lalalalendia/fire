@@ -90,10 +90,11 @@ fn amount(text: &str) -> Option<Decimal> {
         return None;
     }
     let groups: Vec<_> = whole.split([' ', '\u{a0}', '\u{202f}']).collect();
-    if groups.iter().any(|group| {
-        group.is_empty() || !group.bytes().all(|byte| byte.is_ascii_digit())
-    }) || (groups.len() > 1
-        && (groups[0].len() > 3 || groups[1..].iter().any(|group| group.len() != 3)))
+    if groups
+        .iter()
+        .any(|group| group.is_empty() || !group.bytes().all(|byte| byte.is_ascii_digit()))
+        || (groups.len() > 1
+            && (groups[0].len() > 3 || groups[1..].iter().any(|group| group.len() != 3)))
     {
         return None;
     }

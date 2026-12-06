@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::ledger::{Entry, NewOperation, write_operation_outcome};
 use super::{ApiError, Cabinet, auth, label};
 
+pub(super) mod history;
 mod statement;
 
 #[derive(Deserialize)]
@@ -192,6 +193,7 @@ pub(super) async fn import_csv(
     };
     let mut operations = Vec::new();
     let mut outcomes = Vec::new();
+    let mut created_ids = Vec::new();
     let mut seen = BTreeSet::new();
     for (index, row) in rows.into_iter().enumerate() {
         let line = index + 2;
@@ -238,6 +240,9 @@ pub(super) async fn import_csv(
         }
         operations.push(operation);
         outcomes.push(created);
+        if created {
+            created_ids.push(id);
+        }
     }
     if operations.is_empty() {
         return Err(ApiError::Bad("В CSV нет операций.".into()));
@@ -267,13 +272,25 @@ pub(super) async fn import_csv(
     for (operation, created) in operations.iter_mut().zip(outcomes) {
         operation["status"] = json!(if created { "new" } else { "existing" });
     }
-    if input.commit {
+    let batch_id = if input.commit {
+        let batch_id = history::record(
+            &mut tx,
+            owner,
+            source,
+            currency.as_str().unwrap_or_default(),
+            &preview_token,
+            &created_ids,
+        )
+        .await?;
         tx.commit().await?;
+        batch_id
     } else {
         tx.rollback().await?;
-    }
+        None
+    };
     Ok(Json(json!({
         "committed": input.commit,
+        "batch_id": batch_id,
         "count": operations.len(),
         "new_count": new_count,
         "existing_count": existing_count,

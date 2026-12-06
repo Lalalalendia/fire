@@ -152,6 +152,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                 )
             }),
         )
+        .route(
+            "/statement-review.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/statement-review.js"),
+                )
+            }),
+        )
         .route("/api/v1/cabinet/register", post(auth::register))
         .route("/api/v1/cabinet/login", post(auth::login))
         .route("/api/v1/cabinet/recover", post(auth::recover))
@@ -181,6 +193,15 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
+        .route("/api/v1/cabinet/import/batches", get(planning::history::list))
+        .route(
+            "/api/v1/cabinet/import/batches/{id}",
+            get(planning::history::detail),
+        )
+        .route(
+            "/api/v1/cabinet/import/reconcile",
+            post(planning::history::reconcile),
+        )
         .route(
             "/api/v1/cabinet/import/columns",
             post(planning::import_columns),
@@ -325,6 +346,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
     let content = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object(
             'accounts', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'profile_id' ORDER BY a.id), '[]') FROM ledger_accounts a WHERE profile_id = $1),
+            'import_batches', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.id), '[]') FROM import_batches b WHERE profile_id = $1),
+            'import_batch_operations', (SELECT coalesce(jsonb_agg(to_jsonb(i) - 'profile_id' ORDER BY i.batch_id,i.position), '[]') FROM import_batch_operations i WHERE profile_id = $1),
             'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request' ORDER BY o.id), '[]') FROM ledger_operations o WHERE profile_id = $1),
             'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text) ORDER BY e.operation_id,e.account_id), '[]') FROM ledger_entries e WHERE profile_id = $1),
             'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.id), '[]') FROM saved_comparisons s WHERE profile_id = $1),

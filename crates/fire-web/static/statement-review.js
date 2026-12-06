@@ -1,0 +1,123 @@
+// Read-only import history and independent statement-balance reconciliation.
+export function createStatementReview({api,choices}){
+  const $=id=>document.getElementById(id);
+  const el=(tag,text,className)=>{
+    const node=document.createElement(tag);
+    if(text!==undefined)node.textContent=text;
+    if(className)node.className=className;
+    return node;
+  };
+  const history=$("import-history"), historyStatus=$("import-history-status");
+  const list=$("import-history-list"), detail=$("import-history-detail"), reload=$("import-history-refresh");
+  const form=$("statement-reconcile-form"), result=$("statement-reconcile-result");
+  const status=$("statement-reconcile-status"), values=$("statement-reconcile-values");
+  const submit=form.querySelector('button[type="submit"]');
+  let historyRevision=0,detailRevision=0,reconcileRevision=0,authenticated=false;
+  const message=(node,text,error=false)=>{node.textContent=text;node.toggleAttribute("data-error",error);};
+  function clearHistory(){
+    historyRevision++;detailRevision++;
+    list.replaceChildren();detail.replaceChildren();detail.hidden=true;reload.disabled=false;
+    message(historyStatus,"");
+  }
+  async function loadDetail(id){
+    if(!authenticated)return;
+    const generation=historyRevision,revision=++detailRevision;
+    detail.replaceChildren(el("p","Загружаем операции…"));detail.hidden=false;
+    try{
+      const data=await api("/import/batches/"+encodeURIComponent(id));
+      if(generation!==historyRevision||revision!==detailRevision)return;
+      if(data?.id!==id||!Array.isArray(data.operations))throw Error("Не удалось получить состав пакета.");
+      const title=el("h3",data.source+" — "+data.operations.length+" новых операций");
+      const items=data.operations.map(op=>{
+        const item=el("div",undefined,"import-row-choice stack");
+        item.append(el("strong",op.label),el("small",op.date+" · "+op.id.slice(0,8),"muted-copy"));
+        for(const entry of op.entries)item.append(el("p",entry.label+" · "+entry.amount+" "+data.currency));
+        return item;
+      });
+      detail.replaceChildren(title,...items);
+    }catch(error){
+      if(generation===historyRevision&&revision===detailRevision)
+        detail.replaceChildren(el("p",error.message));
+    }
+  }
+  async function loadHistory(){
+    if(!authenticated||!history.open)return;
+    clearHistory();const revision=historyRevision;
+    reload.disabled=true;message(historyStatus,"Загружаем историю…");
+    try{
+      const batches=await api("/import/batches");
+      if(revision!==historyRevision)return;
+      if(!Array.isArray(batches))throw Error("Не удалось получить историю импорта.");
+      message(historyStatus,batches.length?"Последние "+batches.length+" пакетов.":"Пока нет сохранённых пакетов импорта.");
+      list.replaceChildren(...batches.map(batch=>{
+        const item=el("div",undefined,"import-row-choice stack");
+        const button=el("button","Показать операции","secondary action-button");
+        button.type="button";button.dataset.importBatch=batch.id;button.onclick=()=>loadDetail(batch.id);
+        const date=new Intl.DateTimeFormat("ru",{dateStyle:"short",timeStyle:"short"}).format(new Date(batch.created_at));
+        item.append(el("strong",batch.source),el("small",date+" · "+batch.currency+" · новых операций: "+batch.count,"muted-copy"),button);
+        return item;
+      }));
+    }catch(error){if(revision===historyRevision)message(historyStatus,error.message,true);}
+    finally{if(revision===historyRevision)reload.disabled=false;}
+  }
+  history.addEventListener("toggle",()=>{if(history.open)loadHistory();else clearHistory();});
+  reload.onclick=loadHistory;
+  function clearReconcile(notice=false){
+    const hadResult=!result.hidden;
+    reconcileRevision++;submit.disabled=false;values.replaceChildren();
+    result.hidden=!notice||!hadResult;
+    message(status,notice&&hadResult?"Данные изменились. Выполните сверку заново.":"");
+  }
+  function balance(text){
+    const value=text.trim().replace(",",".");
+    if(!/^[+-]?\d{1,16}(?:\.\d{1,2})?$/.test(value))throw Error("Укажите остаток с точностью до двух знаков.");
+    return value;
+  }
+  form.addEventListener("input",()=>clearReconcile(true));
+  form.addEventListener("change",()=>clearReconcile(true));
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(!authenticated||submit.disabled)return;
+    clearReconcile();const revision=reconcileRevision;
+    result.hidden=false;submit.disabled=true;
+    message(status,"Сверяем журнал…");
+    try{
+      const input=Object.fromEntries(new FormData(form));
+      input.bank_opening=balance(input.bank_opening);input.bank_closing=balance(input.bank_closing);
+      const data=await api("/import/reconcile",input);
+      if(revision!==reconcileRevision)return;
+      if(data?.account_id!==input.account_id||data.from!==input.from||data.through!==input.through||
+          typeof data.matches!=="boolean"||typeof data.currency!=="string"||
+          !["opening","movement","closing"].every(key=>["bank","ledger","difference"].every(field=>
+            typeof data[key]?.[field]==="string"&&/^-?\d+(?:\.\d+)?$/.test(data[key][field]))))
+        throw Error("Получен неполный результат сверки.");
+      message(status,data.matches?"Начальный и конечный остатки совпадают. Отдельные операции не сверены.":
+        "Обнаружено расхождение. Журнал не изменён.",!data.matches);
+      const money=value=>value.replace(".",",")+" "+data.currency;
+      for(const [key,title] of [["opening","Остаток до периода"],["movement","Движение за период"],["closing","Остаток на конец периода"]]){
+        const card=el("div",undefined,"import-row-choice stack");card.dataset.reconcilePart=key;
+        card.append(el("strong",title));
+        for(const [field,label] of [["bank","Выписка"],["ledger","Журнал"],["difference","Разница (журнал − выписка)"]]){
+          const line=el("p");line.dataset.reconcileValue=field;line.append(el("small",label+" "),el("strong",money(data[key][field])));
+          card.append(line);
+        }
+        values.append(card);
+      }
+    }catch(error){if(revision===reconcileRevision)message(status,error.message,true);}
+    finally{if(revision===reconcileRevision)submit.disabled=false;}
+  });
+  const today=()=>new Date().toISOString().slice(0,10);
+  function reset(){
+    authenticated=false;
+    history.open=false;clearHistory();
+    form.reset();choices(form.elements.account_id,[]);
+    form.elements.from.value=today();form.elements.through.value=today();
+    $("statement-reconcile").open=false;clearReconcile();
+  }
+  function applyAccounts(accounts){
+    authenticated=true;choices(form.elements.account_id,accounts.filter(account=>account.kind==="cash"));
+    clearReconcile(true);
+    if(history.open)loadHistory();
+  }
+  reset();return {reset,applyAccounts};
+}

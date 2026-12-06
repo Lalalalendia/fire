@@ -151,9 +151,9 @@ pub(super) fn rows(
     accounts: &BTreeMap<Uuid, Account>,
     currency: &str,
 ) -> Result<Vec<ResolvedRow>, ApiError> {
-    if !accounts
+    if accounts
         .get(&mapping.statement_account)
-        .is_some_and(|account| account.kind == "cash")
+        .is_none_or(|account| account.kind != "cash")
     {
         return Err(ApiError::Bad(
             "Выберите доступный денежный счёт в валюте выписки.".into(),
@@ -173,7 +173,7 @@ pub(super) fn rows(
     if mapping.row_accounts.len() > 300 {
         return Err(ApiError::Bad("Сопоставьте до 300 строк за раз.".into()));
     }
-    let mut unused: BTreeSet<_> = mapping.row_accounts.keys().collect();
+    let mut unused: BTreeSet<_> = mapping.row_accounts.keys().map(String::as_str).collect();
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let line = index + 2;
@@ -196,7 +196,7 @@ pub(super) fn rows(
             )
         })?;
         let source_id = record[mapping.id].to_owned();
-        unused.remove(&source_id);
+        unused.remove(source_id.as_str());
         let explicit = mapping.row_accounts.get(&source_id).copied();
         let (from, to) = if amount.is_sign_negative() {
             (

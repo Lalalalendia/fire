@@ -45,6 +45,8 @@ pub(super) struct Mapping {
     statement_account: Uuid,
     income_account: Option<Uuid>,
     expense_account: Option<Uuid>,
+    #[serde(default)]
+    row_accounts: BTreeMap<String, Uuid>,
 }
 
 pub(super) fn reader(csv: &str, delimiter: Delimiter) -> Result<csv::Reader<&[u8]>, ApiError> {
@@ -168,6 +170,10 @@ pub(super) fn rows(
             "Выберите разные существующие колонки выписки.".into(),
         ));
     }
+    if mapping.row_accounts.len() > 300 {
+        return Err(ApiError::Bad("Сопоставьте до 300 строк за раз.".into()));
+    }
+    let mut unused: BTreeSet<_> = mapping.row_accounts.keys().collect();
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let line = index + 2;
@@ -189,13 +195,16 @@ pub(super) fn rows(
                 "нужна ненулевая сумма со знаком и не более двух знаков после разделителя.",
             )
         })?;
+        let source_id = record[mapping.id].to_owned();
+        unused.remove(&source_id);
+        let explicit = mapping.row_accounts.get(&source_id).copied();
         let (from, to) = if amount.is_sign_negative() {
             (
                 mapping.statement_account,
                 counterpart(
                     accounts,
                     mapping.statement_account,
-                    mapping.expense_account,
+                    explicit.or(mapping.expense_account),
                     "expense",
                     line,
                 )?,
@@ -205,7 +214,7 @@ pub(super) fn rows(
                 counterpart(
                     accounts,
                     mapping.statement_account,
-                    mapping.income_account,
+                    explicit.or(mapping.income_account),
                     "income",
                     line,
                 )?,
@@ -213,13 +222,18 @@ pub(super) fn rows(
             )
         };
         rows.push(ResolvedRow {
-            id: record[mapping.id].to_owned(),
+            id: source_id,
             date,
             label: record[mapping.label].to_owned(),
             from,
             to,
             amount: amount.abs(),
         });
+    }
+    if !unused.is_empty() {
+        return Err(ApiError::Bad(
+            "Сопоставление содержит ID, которых нет в выписке.".into(),
+        ));
     }
     Ok(rows)
 }

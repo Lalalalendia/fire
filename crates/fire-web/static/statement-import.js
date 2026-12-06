@@ -10,6 +10,15 @@ export function createStatementImport({api,row,refresh}){
   const importStatus=document.querySelector("#import-status");
   const importFields=[...importForm.querySelectorAll("input,select,textarea")];
   let accounts=[],columnSnapshot=null;
+  const overrides=new Map();
+  const rowPanel=document.querySelector("#import-row-accounts");
+  const rowEditor=document.querySelector("#import-row-editor");
+  const node=(tag,text,className)=>{
+    const item=document.createElement(tag);
+    if(text!==undefined)item.textContent=text;
+    if(className)item.className=className;
+    return item;
+  };
   const mappingFields=["map_id","map_date","map_label","map_amount","map_currency"];
   const readColumns=document.querySelector("#import-read-columns");
   const mappingPanel=document.querySelector("#import-mapping");
@@ -20,13 +29,49 @@ export function createStatementImport({api,row,refresh}){
       importForm.elements[name].replaceChildren(new Option(name==="map_currency"?"Нет колонки валюты":"Выберите колонку",""));
     }
   }
+  function accountOptions(allowed){
+    const labels={cash:"Денежный счёт",income:"Доход",expense:"Расход"};
+    return accounts.filter(account=>account.currency===importForm.elements.currency.value&&allowed(account))
+      .map(account=>new Option(account.label+" · "+labels[account.kind]+" · "+account.id.slice(0,8),account.id));
+  }
   function accountChoices(name,allowed){
     const field=importForm.elements[name],previous=field.value;
-    const labels={cash:"Денежный счёт",income:"Доход",expense:"Расход"};
-    const items=accounts.filter(account=>account.currency===importForm.elements.currency.value&&allowed(account));
-    field.replaceChildren(new Option("Выберите счёт",""),...items.map(account=>
-      new Option(account.label+" · "+labels[account.kind]+" · "+account.id.slice(0,8),account.id)));
-    if(items.some(account=>account.id===previous))field.value=previous;
+    const items=accountOptions(allowed);
+    field.replaceChildren(new Option("Выберите счёт",""),...items);
+    if(items.some(option=>option.value===previous))field.value=previous;
+  }
+  function renderRowEditor(operations){
+    rowEditor.replaceChildren();
+    const statement=importForm.elements.map_statement.value;
+    const fresh=operations.filter(item=>item.status==="new");
+    rowPanel.hidden=!mapped()||!fresh.length;
+    if(rowPanel.hidden)return;
+    for(const item of fresh){
+      const incoming=item.to_id===statement;
+      const defaultAccount=importForm.elements[incoming?"map_income":"map_expense"].value;
+      const chosen=incoming?item.from_id:item.to_id;
+      const field=node("select");
+      field.dataset.importRowId=item.source_id;
+      field.append(...accountOptions(account=>account.id!==statement&&
+        ["cash",incoming?"income":"expense"].includes(account.kind)));
+      if(![...field.options].some(option=>option.value===chosen)){
+        field.append(new Option("Счёт недоступен",chosen));field.disabled=true;
+      }
+      field.value=chosen;
+      const title=node("strong",item.label);
+      const note=node("small",item.date+" · "+(incoming?"+":"−")+item.amount+" "+importForm.elements.currency.value,"muted-copy");
+      const label=node("label",incoming?"Откуда поступление":"Куда списание");
+      label.append(field);
+      const card=node("div",undefined,"import-row-choice stack");
+      card.append(title,note,label);rowEditor.append(card);
+      field.addEventListener("change",()=>{
+        if(importBusy||importUncertain)return;
+        if(field.value===defaultAccount)overrides.delete(item.source_id);
+        else overrides.set(item.source_id,field.value);
+        clearImport(false,{keepOverrides:true,keepEditor:true});
+        reportImport("Счета строк изменены. Выполните повторный предпросмотр перед записью.");
+      });
+    }
   }
   function renderAccounts(){
     accountChoices("map_statement",account=>account.kind==="cash");
@@ -46,7 +91,8 @@ export function createStatementImport({api,row,refresh}){
     const names=["map_statement","map_income","map_expense"];
     const before=names.map(name=>importForm.elements[name].value);
     renderAccounts();
-    if(before.some((value,i)=>value!==importForm.elements[names[i]].value)){
+    if(before.some((value,i)=>value!==importForm.elements[names[i]].value)||
+        [...overrides.values()].some(id=>!accounts.some(account=>account.id===id))){
       clearImport();
       reportImport("Список счетов изменился. Проверьте сопоставление.",true);
     }
@@ -81,13 +127,17 @@ export function createStatementImport({api,row,refresh}){
     for(const field of importFields)field.disabled=locked||(!mapped()&&mappingPanel.contains(field));
     readColumns.disabled=locked||!mapped();
     importSubmit.disabled=locked;
+    for(const field of rowEditor.querySelectorAll("select"))field.disabled=locked;
   }
-  function clearImport(privateReset=false){
+  function clearImport(privateReset=false,{keepOverrides=false,keepEditor=false}={}){
     importRevision++;
     previewed=undefined;importBusy=false;importUncertain=false;
     applyImport.hidden=true;applyImport.disabled=false;
     importRows.replaceChildren();reportImport();
+    if(!keepOverrides)overrides.clear();
+    if(!keepEditor){rowEditor.replaceChildren();rowPanel.hidden=true;}
     if(privateReset){
+      rowPanel.open=false;
       importForm.reset();importFile.value="";accounts=[];resetColumns();renderAccounts();
     }
     syncMode();lockImport(false);
@@ -98,7 +148,9 @@ export function createStatementImport({api,row,refresh}){
     if(importBusy||importUncertain)return;
     if(["csv","mode","map_delimiter"].includes(event.target.name))resetColumns();
     if(["currency","map_statement"].includes(event.target.name))renderAccounts();
+    const hadOverrides=overrides.size>0;
     clearImport();
+    if(hadOverrides)reportImport("Параметры изменены. Индивидуальные счета строк сброшены; проверьте сопоставление заново.");
   }
   importForm.addEventListener("input",invalidateImport);
   importForm.addEventListener("change",invalidateImport);
@@ -131,7 +183,8 @@ export function createStatementImport({api,row,refresh}){
     return {...result,mapping:{delimiter:f.map_delimiter,date_format:f.map_date_format,
       id:Number(f.map_id),date:Number(f.map_date),label:Number(f.map_label),amount:Number(f.map_amount),
       currency_column:f.map_currency?Number(f.map_currency):null,statement_account:f.map_statement,
-      income_account:f.map_income||null,expense_account:f.map_expense||null}};
+      income_account:f.map_income||null,expense_account:f.map_expense||null,
+      row_accounts:Object.fromEntries(overrides)}};
   }
   function validImport(result,committed){
     if(result?.committed!==committed||!Array.isArray(result.operations)||
@@ -143,12 +196,14 @@ export function createStatementImport({api,row,refresh}){
     return result.operations.every(item=>item&&["id","date","label","from","to","from_id","to_id"].every(key=>typeof item[key]==="string")&&
         (typeof item.amount==="string"||typeof item.amount==="number")&&["new","existing"].includes(item.status))&&
         result.operations.filter(item=>item.status==="new").length===result.new_count&&
-        new Set(result.operations.map(item=>item.id)).size===result.count;
+        new Set(result.operations.map(item=>item.id)).size===result.count&&
+        (!mapped()||(result.operations.every(item=>typeof item.source_id==="string"&&item.source_id.length>0)&&
+          new Set(result.operations.map(item=>item.source_id)).size===result.count));
   }
   importForm.addEventListener("submit",async event=>{
     event.preventDefault();
     if(importBusy||importUncertain||importSubmit.disabled)return;
-    clearImport();
+    clearImport(false,{keepOverrides:true});
     const revision=importRevision;
     importSubmit.disabled=true;
     reportImport("Проверяем операции без записи…");
@@ -162,6 +217,7 @@ export function createStatementImport({api,row,refresh}){
       importRows.replaceChildren(...result.operations.map(o=>row([o.date,o.label,
         accountTitle(o.from,o.from_id),accountTitle(o.to,o.to_id),o.amount,
         o.status==="new"?"Новая":"Уже в журнале"])));
+      if(mapped())renderRowEditor(result.operations);
       applyImport.hidden=false;
       reportImport("Новых операций: "+result.new_count+". Уже в журнале: "+result.existing_count+". Остатки ещё не изменены.");
     }catch(error){if(revision===importRevision)reportImport(error.message,true);}
@@ -178,7 +234,7 @@ export function createStatementImport({api,row,refresh}){
       if(!validImport(result,true)||result.preview_token!==snapshot.preview_token)
         throw Error("Нет подтверждения импорта.");
       const wasUncertain=importUncertain;
-      clearImport();
+      clearImport(false,{keepOverrides:true});
       const completedRevision=importRevision;
       const message="Добавлено: "+result.new_count+". Уже в журнале: "+result.existing_count+"."+
         (wasUncertain?" Повтор проверил тот же пакет.":"");
@@ -191,7 +247,7 @@ export function createStatementImport({api,row,refresh}){
         importUncertain=true;
         reportImport("Импорт не подтверждён. Запись могла сохраниться. Повторите подтверждение того же пакета; не меняйте источник. Перед перезагрузкой проверьте журнал.",true);
       }else{
-        clearImport();
+        clearImport(false,{keepOverrides:true});
         reportImport(error.message+" Выполните предпросмотр заново.",true);
       }
     }finally{

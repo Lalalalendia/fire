@@ -471,3 +471,8 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 .daily-zero { stroke: var(--muted); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 [data-daily-section="attention"] { overflow-wrap: anywhere; }
 @media (min-width: 621px) { .daily-chart .daily-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+
+/* Row-by-row import assignment stays usable without horizontal table scrolling. */
+#import-row-editor { margin-block: var(--space-3); }
+.import-row-choice { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); overflow-wrap: anywhere; }
+.import-row-choice label, .import-row-choice select { min-width: 0; width: 100%; }

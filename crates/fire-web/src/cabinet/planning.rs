@@ -207,7 +207,7 @@ pub(super) async fn import_csv(
         }
         let id = Uuid::new_v5(
             &Uuid::NAMESPACE_OID,
-            &serde_json::to_vec(&(owner, source, row.id)).map_err(|_| ApiError::Internal)?,
+            &serde_json::to_vec(&(owner, source, &row.id)).map_err(|_| ApiError::Internal)?,
         );
         let from = row.from;
         let to = row.to;
@@ -232,7 +232,11 @@ pub(super) async fn import_csv(
             },
         )
         .await?;
-        operations.push(json!({"id":id,"date":row.date,"label":row_label,"from":accounts[&from].label,"to":accounts[&to].label,"from_id":from,"to_id":to,"amount":amount}));
+        let mut operation = json!({"id":id,"date":row.date,"label":row_label,"from":accounts[&from].label,"to":accounts[&to].label,"from_id":from,"to_id":to,"amount":amount});
+        if input.mapping.is_some() {
+            operation["source_id"] = json!(row.id);
+        }
+        operations.push(operation);
         outcomes.push(created);
     }
     if operations.is_empty() {

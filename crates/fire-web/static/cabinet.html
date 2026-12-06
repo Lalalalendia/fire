@@ -168,12 +168,17 @@
                 <label>Счёт выписки<select name="map_statement" required></select></label>
                 <label>Откуда поступления<select name="map_income"></select></label>
                 <label>Куда списания<select name="map_expense"></select></label>
-                <p class="span muted-copy">Выбранные встречные счета применяются ко всем строкам соответствующего знака. Для перевода выберите другой денежный счёт. Если строки относятся к разным счетам или категориям, разделите CSV на однородные пакеты, сохраняя исходные ID. Не импортируйте обе стороны одного перевода.</p>
+                <p class="span muted-copy">Выберите встречные счета по умолчанию для каждого направления. После первого предпросмотра можно уточнить счёт каждой новой строки. Для перевода выберите другой денежный счёт. Не импортируйте обе стороны одного перевода.</p>
               </div>
               <button type="submit" class="secondary span">Предпросмотр</button>
             </form>
             <p id="import-status" class="parameters" role="status" aria-live="polite"></p>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Комментарий</th><th>Со счёта</th><th>На счёт</th><th>Сумма</th><th>Состояние</th></tr></thead><tbody id="import-rows"></tbody></table></div>
+            <details id="import-row-accounts" class="parameters" hidden>
+              <summary>Уточнить счета отдельных операций</summary>
+              <p class="muted-copy">Измените встречный счёт у нужной строки. После этого снова выполните предпросмотр. Уже проведённые операции здесь не редактируются.</p>
+              <div id="import-row-editor" class="stack"></div>
+            </details>
             <button type="button" class="primary action-button import-apply" id="apply-import" hidden>Подтвердить импорт</button>
           </details>
           <section class="panel table-panel">

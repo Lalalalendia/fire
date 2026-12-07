@@ -79,11 +79,14 @@ for(const width of [375,1440]){
         await click("#apply-import");
         await status("Импорт не подтверждён");
         assert.equal((await api("/export")).operations.length,before.operations.length+2);
+        const committedBatches=await api("/import/batches");
+        assert.equal(committedBatches.length,1);assert.equal(committedBatches[0].count,2);
         assert.equal(await b.evaluate("document.querySelector('#import-form').elements.source.disabled"),true);
         assert.equal(await b.evaluate("window.__import.requests.filter(x=>x.commit).length"),1);
         await b.capture(join(folder,width+"-import-uncertain.png"),"#import-status");
         await click("#apply-import");
         await status("Добавлено: 0. Уже в журнале: 2.");
+        assert.deepEqual(await api("/import/batches"),committedBatches,"Lost receipt does not create another history batch");
         const commits=await b.evaluate("window.__import.requests.filter(x=>x.commit)");
         assert.equal(commits.length,2);assert.deepEqual(commits[0],commits[1]);
         assert.equal((await api("/export")).operations.length,before.operations.length+2);

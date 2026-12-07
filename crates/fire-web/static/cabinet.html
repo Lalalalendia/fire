@@ -181,6 +181,32 @@
             </details>
             <button type="button" class="primary action-button import-apply" id="apply-import" hidden>Подтвердить импорт</button>
           </details>
+          <details class="panel table-panel" id="import-history">
+            <summary>История импортов</summary>
+            <div class="parameters stack">
+              <p class="muted-copy">Пакеты содержат только операции, впервые записанные при подтверждении. Старые импорты до появления истории здесь не отображаются.</p>
+              <button type="button" class="secondary action-button" id="import-history-refresh">Обновить</button>
+              <p id="import-history-status" role="status" aria-live="polite"></p>
+              <div id="import-history-list" class="stack"></div>
+              <div id="import-history-detail" class="stack" hidden></div>
+            </div>
+          </details>
+          <details class="panel table-panel" id="statement-reconcile">
+            <summary>Сверка остатков с выпиской</summary>
+            <p class="parameters muted-copy">Сравнение фактических остатков одного счёта за период, без изменения журнала. Совпадение остатков не доказывает совпадение каждой операции.</p>
+            <form id="statement-reconcile-form" class="parameters grid" method="post">
+              <label class="span">Денежный счёт<select name="account_id" required></select></label>
+              <label>Начало периода<input name="from" type="date" required></label>
+              <label>Конец периода<input name="through" type="date" required></label>
+              <label>Остаток до первого дня<input name="bank_opening" inputmode="decimal" maxlength="24" required></label>
+              <label>Остаток на конец последнего дня<input name="bank_closing" inputmode="decimal" maxlength="24" required></label>
+              <button type="submit" class="secondary span">Сверить остатки</button>
+            </form>
+            <div class="parameters stack" id="statement-reconcile-result" hidden>
+              <p id="statement-reconcile-status" role="status" aria-live="polite"></p>
+              <div id="statement-reconcile-values" class="stack"></div>
+            </div>
+          </details>
           <section class="panel table-panel">
             <div class="panel-heading parameters"><h2>Портфели</h2><a href="/tools?tool=portfolio">Добавить портфель</a></div>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Обновлён</th><th>Портфель</th></tr></thead><tbody id="portfolio-rows"></tbody></table></div>

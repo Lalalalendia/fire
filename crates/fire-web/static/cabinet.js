@@ -1,6 +1,7 @@
 import {createMovementContext} from "./ledger-movement.js";
 import {createSessionActivity} from "./session-controls.js";
 import {createStatementImport} from "./statement-import.js";
+import {createStatementReview} from "./statement-review.js";
 
 const root = "/api/v1/cabinet";
 const access = document.querySelector("#access");
@@ -75,6 +76,7 @@ function choices(select, accounts) {
 }
 
 const statementImport=createStatementImport({api,row,refresh});
+const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
@@ -127,6 +129,7 @@ async function refresh() {
     }
     movementContext.apply(accounts);
     statementImport.applyAccounts(accounts);
+    statementReview.applyAccounts(accounts);
   } catch (error) {
     if (!error.unauthorized) throw error;
     activity.stop();
@@ -137,6 +140,7 @@ async function refresh() {
     movementContext.clear();
     operation.elements.happened_on.value = date.format(new Date());
     statementImport.reset();
+    statementReview.reset();
     hideCode();
   }
 }

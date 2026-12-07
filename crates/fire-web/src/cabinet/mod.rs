@@ -152,6 +152,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                 )
             }),
         )
+        .route(
+            "/statement-review.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/statement-review.js"),
+                )
+            }),
+        )
         .route("/api/v1/cabinet/register", post(auth::register))
         .route("/api/v1/cabinet/login", post(auth::login))
         .route("/api/v1/cabinet/recover", post(auth::recover))
@@ -176,15 +188,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
         .route("/api/v1/cabinet/fx/cbr", post(fx::fetch_cbr))
         .route("/api/v1/cabinet/fx/exchange", post(fx::exchange))
-        .route(
-            "/api/v1/cabinet/goals",
-            get(planning::goals).post(planning::add_goal),
-        )
-        .route("/api/v1/cabinet/import", post(planning::import_csv))
-        .route(
-            "/api/v1/cabinet/import/columns",
-            post(planning::import_columns),
-        )
+        .merge(planning::routes())
         .merge(portfolio::routes())
         .route("/api/v1/cabinet/export", get(export))
         .merge(objects::routes())
@@ -213,6 +217,11 @@ impl From<sqlx::Error> for ApiError {
                 ApiError::Bad(
                     "Недостаточно собственных средств на брокерском денежном счёте. Маржинальный долг учитывается отдельно.".into(),
                 )
+            }
+            sqlx::Error::Database(error)
+                if error.constraint() == Some("import_reversal_unlinkable") =>
+            {
+                ApiError::Bad("Отменённую операцию нельзя связать с другими записями.".into())
             }
             sqlx::Error::Database(error) if error.is_unique_violation() => ApiError::Conflict,
             sqlx::Error::Database(error) if error.is_foreign_key_violation() => ApiError::NotFound,
@@ -325,6 +334,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
     let content = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object(
             'accounts', (SELECT coalesce(jsonb_agg(to_jsonb(a) - 'profile_id' ORDER BY a.id), '[]') FROM ledger_accounts a WHERE profile_id = $1),
+            'import_batches', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.id), '[]') FROM import_batches b WHERE profile_id = $1),
+            'import_batch_operations', (SELECT coalesce(jsonb_agg(to_jsonb(i) - 'profile_id' ORDER BY i.batch_id,i.position), '[]') FROM import_batch_operations i WHERE profile_id = $1),
             'operations', (SELECT coalesce(jsonb_agg(to_jsonb(o) - 'profile_id' - 'request' ORDER BY o.id), '[]') FROM ledger_operations o WHERE profile_id = $1),
             'entries', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('amount', amount::text) ORDER BY e.operation_id,e.account_id), '[]') FROM ledger_entries e WHERE profile_id = $1),
             'comparisons', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.id), '[]') FROM saved_comparisons s WHERE profile_id = $1),

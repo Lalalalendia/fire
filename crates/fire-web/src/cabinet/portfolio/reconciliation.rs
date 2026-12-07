@@ -212,6 +212,7 @@ pub(super) async fn candidates(
                            AND l.operation_id=e.operation_id AND l.cash_account_id=e.account_id)
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
                            AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           AND NOT import_operation_reversed(e.profile_id,e.operation_id)
            AND NOT EXISTS (SELECT 1 FROM savings_interest_links s WHERE s.profile_id=e.profile_id AND s.operation_id=e.operation_id)
            AND NOT EXISTS (SELECT 1 FROM portfolio_cash_accounts b WHERE b.profile_id=e.profile_id
              AND ((b.portfolio_id=$5 AND b.broker_account=$6 AND b.currency=$3 AND b.cash_account_id<>e.account_id)
@@ -266,6 +267,7 @@ pub(super) async fn link(
            AND o.happened_on=$4 AND e.currency=$5 AND e.amount=$6
            AND NOT EXISTS (SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
                            AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+           AND NOT import_operation_reversed(e.profile_id,e.operation_id)
            AND NOT EXISTS (SELECT 1 FROM savings_interest_links s WHERE s.profile_id=e.profile_id AND s.operation_id=e.operation_id)
            FOR KEY SHARE OF o",
     ).bind(owner).bind(request.operation_id).bind(request.cash_account_id).bind(trade.date)

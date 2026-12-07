@@ -39,6 +39,13 @@ async function call(path,status,{body,cookie,method=body===undefined?"GET":"POST
 async function seed(){
     const {cookie}=await call("/register",201,{body:{login:owner,password}});
     await call("/register",201,{body:{login:other,password}});
+    const imported=(await call("/register",201,{body:{login:"restore-fixture-import",password}})).cookie;
+    await call("/accounts",200,{cookie:imported,body:{kind:"cash",label:"Карта",currency:"RUB"}});
+    await call("/accounts",200,{cookie:imported,body:{kind:"income",label:"Доход",currency:"RUB"}});
+    const batch={source:"Проверка резервной копии",currency:"RUB",csv:"id;date;label;from;to;amount\nrow1;"+date+";Доход;Доход;Карта;123,45",commit:true};
+    const receipt=(await call("/import",200,{cookie:imported,body:batch})).data;
+    assert.ok(receipt.batch_id);
+    await call("/import/batches/"+receipt.batch_id+"/reverse",200,{cookie:imported,body:{confirm:true}});
     const account=(await call("/accounts",200,{cookie,
         body:{kind:"cash",label:"Счёт для восстановления",currency:"RUB"}})).data.id;
     await call("/objects",200,{cookie,body:{id:object,kind:"income",label:"Разовые доходы"}});
@@ -143,6 +150,21 @@ async function seedValuations(cookie,account){
 async function verify(){
     const login=async name=>(await call("/login",200,{body:{login:name,password}})).cookie;
     const cookie=await login(owner);
+    const imported=await login("restore-fixture-import");
+    const batches=(await call("/import/batches",200,{cookie:imported})).data;
+    assert.equal(batches.length,1);assert.equal(batches[0].count,1);
+    const batch=(await call("/import/batches/"+batches[0].id,200,{cookie:imported})).data;
+    assert.equal(batch.operations.length,1);assert.equal(batch.operations[0].label,"Доход");
+    const importExport=(await call("/export",200,{cookie:imported})).data;
+    assert.equal(importExport.import_batches[0].id,batch.id);
+    assert.equal(importExport.import_batch_operations[0].operation_id,batch.operations[0].id);
+    assert.ok(batch.reversed_at);
+    assert.equal(importExport.import_batch_operations[0].reversal_operation_id,batch.operations[0].reversal_operation_id);
+    assert.equal(importExport.operations.length,2);
+    assert.equal(Number((await call("/accounts",200,{cookie:imported})).data.find(row=>row.kind==="cash").balance),0);
+    const repeated=(await call("/import/batches/"+batch.id+"/reverse",200,{cookie:imported,body:{confirm:true}})).data;
+    assert.equal(repeated.already_reversed,true);
+    await call("/import/batches/"+batch.id,404,{cookie});
     const accounts=(await call("/accounts",200,{cookie})).data.filter(row=>row.kind==="cash");
     assert.equal(accounts.length,4);
     const primary=accounts.find(row=>row.label==="Счёт для восстановления");

@@ -112,7 +112,7 @@ pub(super) async fn operations(
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
         "SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object(
-            'reversed', EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=o.profile_id
+            'reversed', import_operation_reversed(o.profile_id,o.id) OR EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=o.profile_id
                 AND p.reversal_operation_id IS NOT NULL AND (p.operation_id=o.id OR p.reversal_operation_id=o.id)),
             'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,

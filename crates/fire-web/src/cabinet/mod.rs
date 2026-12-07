@@ -188,31 +188,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
         .route("/api/v1/cabinet/fx/manual/{id}/reset", post(fx::reset))
         .route("/api/v1/cabinet/fx/cbr", post(fx::fetch_cbr))
         .route("/api/v1/cabinet/fx/exchange", post(fx::exchange))
-        .route(
-            "/api/v1/cabinet/goals",
-            get(planning::goals).post(planning::add_goal),
-        )
-        .route("/api/v1/cabinet/import", post(planning::import_csv))
-        .route(
-            "/api/v1/cabinet/import/batches",
-            get(planning::history::list),
-        )
-        .route(
-            "/api/v1/cabinet/import/batches/{id}/reverse",
-            post(planning::history::reverse),
-        )
-        .route(
-            "/api/v1/cabinet/import/batches/{id}",
-            get(planning::history::detail),
-        )
-        .route(
-            "/api/v1/cabinet/import/reconcile",
-            post(planning::history::reconcile),
-        )
-        .route(
-            "/api/v1/cabinet/import/columns",
-            post(planning::import_columns),
-        )
+        .merge(planning::routes())
         .merge(portfolio::routes())
         .route("/api/v1/cabinet/export", get(export))
         .merge(objects::routes())

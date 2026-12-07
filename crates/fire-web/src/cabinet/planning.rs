@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use axum::Router;
 use axum::extract::{Json, State};
 use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use chrono::{NaiveDate, Utc};
 use fire_core::Currency;
 use rust_decimal::Decimal;
@@ -13,8 +15,37 @@ use uuid::Uuid;
 use super::ledger::{Entry, NewOperation, write_operation_outcome};
 use super::{ApiError, Cabinet, auth, label};
 
-pub(super) mod history;
+mod history;
 mod statement;
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route(
+            "/api/v1/cabinet/goals",
+            get(goals).post(add_goal),
+        )
+        .route("/api/v1/cabinet/import", post(import_csv))
+        .route(
+            "/api/v1/cabinet/import/batches",
+            get(history::list),
+        )
+        .route(
+            "/api/v1/cabinet/import/batches/{id}/reverse",
+            post(history::reverse),
+        )
+        .route(
+            "/api/v1/cabinet/import/batches/{id}",
+            get(history::detail),
+        )
+        .route(
+            "/api/v1/cabinet/import/reconcile",
+            post(history::reconcile),
+        )
+        .route(
+            "/api/v1/cabinet/import/columns",
+            post(import_columns),
+        )
+}
 
 #[derive(Deserialize)]
 pub(super) struct NewGoal {

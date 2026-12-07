@@ -1,0 +1,15 @@
+name: FIRE preview release 0.1.8
+on:
+  push:
+    branches: [fire/smoke-0.1.8-run]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EXPECTED_SHA: a51001ca4eca9e33cb10eae4d477dcf987d52152
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/preview_release_018.mjs

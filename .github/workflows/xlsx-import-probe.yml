@@ -1,0 +1,20 @@
+name: XLSX bounded decoder experiment
+on:
+  push:
+    branches: [fire/xlsx-import-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.90.0 --profile minimal
+      - run: python3 tools/xlsx_probe/make_fixtures.py
+      - run: cargo +1.90.0 test --manifest-path tools/xlsx_probe/Cargo.toml
+      - run: cargo +1.90.0 tree --manifest-path tools/xlsx_probe/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xlsx-probe-lock
+          path: tools/xlsx_probe/Cargo.lock

@@ -72,6 +72,7 @@ for(const width of [375,1440]){
     await click('[data-import-batch="'+mixed.batch_id+'"]');await waitText("import-batch-state","Пакет проведён");
     assert.ok(await b.evaluate("document.querySelector('#import-reverse-submit').disabled"));
     await click("#import-reverse-confirm");
+    assert.ok(await b.evaluate("document.querySelector('#import-reverse-confirm').getBoundingClientRect().width<=32"),"Confirmation checkbox must not stretch to full control width");
     await b.capture(join(folder,width+"-import-reverse-confirm.png"),"#import-history-detail");
     await click("#import-reverse-submit");await waitText("import-reverse-status","Отмена не подтверждена");
     assert.equal(await b.evaluate("window.__reverse.calls"),1,"Never automatically repeat a mutation");

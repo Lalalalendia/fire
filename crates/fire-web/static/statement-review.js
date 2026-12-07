@@ -42,7 +42,7 @@ export function createStatementReview({api,choices,refresh}){
         const actions=el("div",undefined,"stack");
         const notice=el("p","Отмена создаёт обратные проводки на исходные даты для всех новых операций этого пакета. Ранее существовавшие операции не затрагиваются. Это исправление учёта, а не возврат денег банком. Повторный импорт отменённых строк пока недоступен.","muted-copy");
         const check=el("input");check.type="checkbox";check.id="import-reverse-confirm";
-        const label=el("label");label.append(check,document.createTextNode(" Подтверждаю отмену всего пакета"));
+        const label=el("label",undefined,"inline-field");label.append(check,document.createTextNode(" Подтверждаю отмену всего пакета"));
         const button=el("button","Отменить импорт","secondary action-button");
         button.type="button";button.id="import-reverse-submit";button.disabled=true;
         const feedback=el("p");feedback.id="import-reverse-status";feedback.setAttribute("role","status");

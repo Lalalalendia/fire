@@ -20,31 +20,16 @@ mod statement;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
-        .route(
-            "/api/v1/cabinet/goals",
-            get(goals).post(add_goal),
-        )
+        .route("/api/v1/cabinet/goals", get(goals).post(add_goal))
         .route("/api/v1/cabinet/import", post(import_csv))
-        .route(
-            "/api/v1/cabinet/import/batches",
-            get(history::list),
-        )
+        .route("/api/v1/cabinet/import/batches", get(history::list))
         .route(
             "/api/v1/cabinet/import/batches/{id}/reverse",
             post(history::reverse),
         )
-        .route(
-            "/api/v1/cabinet/import/batches/{id}",
-            get(history::detail),
-        )
-        .route(
-            "/api/v1/cabinet/import/reconcile",
-            post(history::reconcile),
-        )
-        .route(
-            "/api/v1/cabinet/import/columns",
-            post(import_columns),
-        )
+        .route("/api/v1/cabinet/import/batches/{id}", get(history::detail))
+        .route("/api/v1/cabinet/import/reconcile", post(history::reconcile))
+        .route("/api/v1/cabinet/import/columns", post(import_columns))
 }
 
 #[derive(Deserialize)]

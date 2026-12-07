@@ -226,7 +226,10 @@ pub(in crate::cabinet) async fn reverse(
             let identity = serde_json::to_vec(&("fire-import-reversal-v1", owner, original))
                 .map_err(|_| ApiError::Internal)?;
             let reversal = Uuid::new_v5(&Uuid::NAMESPACE_OID, &identity);
-            let name: String = format!("Отмена импорта: {label}").chars().take(120).collect();
+            let name: String = format!("Отмена импорта: {label}")
+                .chars()
+                .take(120)
+                .collect();
             let created = write_operation_outcome(
                 &mut tx,
                 owner,

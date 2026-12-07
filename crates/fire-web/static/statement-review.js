@@ -131,7 +131,10 @@ export function createStatementReview({api,choices,refresh}){
         throw Error("Получен неполный результат сверки.");
       message(status,data.matches?"Начальный и конечный остатки совпадают. Отдельные операции не сверены.":
         "Обнаружено расхождение. Журнал не изменён.",!data.matches);
-      const money=value=>value.replace(".",",")+" "+data.currency;
+      const money=value=>{
+        const [whole,fraction=""]=value.split(".");
+        return whole+","+fraction.padEnd(2,"0")+" "+data.currency;
+      };
       for(const [key,title] of [["opening","Остаток до периода"],["movement","Движение за период"],["closing","Остаток на конец периода"]]){
         const card=el("div",undefined,"import-row-choice stack");card.dataset.reconcilePart=key;
         card.append(el("strong",title));

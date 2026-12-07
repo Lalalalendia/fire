@@ -137,6 +137,7 @@ const RECEIPT_FILTER: &str = "e.amount>0 AND a.kind='cash' AND a.system_key IS N
          AND x.currency=e.currency AND x.amount=-e.amount)
     AND NOT EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=e.profile_id
        AND (p.operation_id=e.operation_id OR p.reversal_operation_id=e.operation_id))
+    AND NOT import_operation_reversed(e.profile_id,e.operation_id)
     AND NOT EXISTS(SELECT 1 FROM portfolio_ledger_links p WHERE p.profile_id=e.profile_id AND p.operation_id=e.operation_id)";
 
 #[derive(sqlx::FromRow)]

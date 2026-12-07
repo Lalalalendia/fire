@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::cabinet::ledger::{Entry, NewOperation, write_operation_outcome};
 use crate::cabinet::{ApiError, Cabinet, auth};
 
 pub(super) async fn record(
@@ -52,7 +53,7 @@ pub(in crate::cabinet) async fn list(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
-        "SELECT jsonb_build_object('id',b.id,'source',b.source,'currency',b.currency,'created_at',b.created_at,
+        "SELECT jsonb_build_object('id',b.id,'source',b.source,'currency',b.currency,'created_at',b.created_at,'reversed_at',b.reversed_at,
            'count',(SELECT count(*) FROM import_batch_operations i WHERE i.profile_id=b.profile_id AND i.batch_id=b.id))
          FROM import_batches b WHERE b.profile_id=$1 ORDER BY b.created_at DESC,b.id DESC LIMIT 100",
     )
@@ -69,9 +70,9 @@ pub(in crate::cabinet) async fn detail(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let result = sqlx::query_scalar::<_, Value>(
-        "SELECT jsonb_build_object('id',b.id,'source',b.source,'currency',b.currency,'created_at',b.created_at,
+        "SELECT jsonb_build_object('id',b.id,'source',b.source,'currency',b.currency,'created_at',b.created_at,'reversed_at',b.reversed_at,
           'operations',(
-            SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'date',o.happened_on,'label',o.label,
+            SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'date',o.happened_on,'label',o.label,'reversal_operation_id',i.reversal_operation_id,
               'entries',(SELECT jsonb_agg(jsonb_build_object('account_id',a.id,'label',a.label,'amount',e.amount::text)
                 ORDER BY a.id) FROM ledger_entries e JOIN ledger_accounts a ON a.profile_id=e.profile_id AND a.id=e.account_id
                 WHERE e.profile_id=o.profile_id AND e.operation_id=o.id)) ORDER BY i.position),'[]')
@@ -150,5 +151,118 @@ pub(in crate::cabinet) async fn reconcile(
         "opening": {"bank":opening.to_string(),"ledger":ledger_opening.to_string(),"difference":opening_difference.to_string()},
         "movement": {"bank":bank_movement.to_string(),"ledger":ledger_movement.to_string(),"difference":movement_difference.to_string()},
         "closing": {"bank":closing.to_string(),"ledger":ledger_closing.to_string(),"difference":closing_difference.to_string()}
+    })))
+}
+
+#[derive(Deserialize)]
+pub(in crate::cabinet) struct ReverseInput {
+    confirm: bool,
+}
+
+pub(in crate::cabinet) async fn reverse(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(input): Json<ReverseInput>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    if !input.confirm {
+        return Err(ApiError::Bad("Подтвердите отмену пакета.".into()));
+    }
+    let mut tx = cabinet.pool.begin().await?;
+    let already_reversed: bool = sqlx::query_scalar(
+        "SELECT reversed_at IS NOT NULL FROM import_batches WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let originals: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
+        "SELECT o.id,o.happened_on,o.label FROM import_batch_operations i
+         JOIN ledger_operations o ON o.profile_id=i.profile_id AND o.id=i.operation_id
+         WHERE i.profile_id=$1 AND i.batch_id=$2 ORDER BY o.id FOR UPDATE OF o",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if originals.is_empty() {
+        return Err(ApiError::Internal);
+    }
+    if !already_reversed {
+        let ids: Vec<_> = originals.iter().map(|row| row.0).collect();
+        // These associations must remain consistent with their own domain's
+        // history. Refuse the whole batch rather than unlinking implicitly.
+        let linked: bool = sqlx::query_scalar(
+            "SELECT
+                EXISTS(SELECT 1 FROM plan_matches WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM portfolio_ledger_links WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM savings_interest_links WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM financial_object_actuals WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM financial_movement_corrections WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM exchange_operations WHERE profile_id=$1 AND operation_id=ANY($2))
+                OR EXISTS(SELECT 1 FROM portfolio_trade_postings WHERE profile_id=$1
+                    AND (operation_id=ANY($2) OR reversal_operation_id=ANY($2)))",
+        )
+        .bind(owner)
+        .bind(&ids)
+        .fetch_one(&mut *tx)
+        .await?;
+        if linked {
+            return Err(ApiError::Bad(
+                "Пакет содержит связанные операции. Сначала проверьте связи с планами, портфелем, процентами или объектами.".into(),
+            ));
+        }
+        for (original, date, label) in &originals {
+            let entries: Vec<(Uuid, Decimal)> = sqlx::query_as(
+                "SELECT account_id,-amount FROM ledger_entries WHERE profile_id=$1 AND operation_id=$2 ORDER BY account_id",
+            )
+            .bind(owner)
+            .bind(original)
+            .fetch_all(&mut *tx)
+            .await?;
+            let identity = serde_json::to_vec(&("fire-import-reversal-v1", owner, original))
+                .map_err(|_| ApiError::Internal)?;
+            let reversal = Uuid::new_v5(&Uuid::NAMESPACE_OID, &identity);
+            let name: String = format!("Отмена импорта: {label}").chars().take(120).collect();
+            let created = write_operation_outcome(
+                &mut tx,
+                owner,
+                NewOperation {
+                    id: reversal,
+                    happened_on: *date,
+                    label: name,
+                    entries: entries
+                        .into_iter()
+                        .map(|(account_id, amount)| Entry { account_id, amount })
+                        .collect(),
+                },
+            )
+            .await?;
+            if !created {
+                return Err(ApiError::Conflict);
+            }
+            sqlx::query(
+                "UPDATE import_batch_operations SET reversal_operation_id=$3
+                 WHERE profile_id=$1 AND operation_id=$2",
+            )
+            .bind(owner)
+            .bind(original)
+            .bind(reversal)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("UPDATE import_batches SET reversed_at=now() WHERE profile_id=$1 AND id=$2")
+            .bind(owner)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({
+        "id": id, "reversed": true, "count": originals.len(),
+        "already_reversed": already_reversed
     })))
 }

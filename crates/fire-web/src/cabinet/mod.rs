@@ -193,7 +193,14 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             get(planning::goals).post(planning::add_goal),
         )
         .route("/api/v1/cabinet/import", post(planning::import_csv))
-        .route("/api/v1/cabinet/import/batches", get(planning::history::list))
+        .route(
+            "/api/v1/cabinet/import/batches",
+            get(planning::history::list),
+        )
+        .route(
+            "/api/v1/cabinet/import/batches/{id}/reverse",
+            post(planning::history::reverse),
+        )
         .route(
             "/api/v1/cabinet/import/batches/{id}",
             get(planning::history::detail),
@@ -234,6 +241,11 @@ impl From<sqlx::Error> for ApiError {
                 ApiError::Bad(
                     "Недостаточно собственных средств на брокерском денежном счёте. Маржинальный долг учитывается отдельно.".into(),
                 )
+            }
+            sqlx::Error::Database(error)
+                if error.constraint() == Some("import_reversal_unlinkable") =>
+            {
+                ApiError::Bad("Отменённую операцию нельзя связать с другими записями.".into())
             }
             sqlx::Error::Database(error) if error.is_unique_violation() => ApiError::Conflict,
             sqlx::Error::Database(error) if error.is_foreign_key_violation() => ApiError::NotFound,

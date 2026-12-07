@@ -1,5 +1,5 @@
-// Read-only import history and independent statement-balance reconciliation.
-export function createStatementReview({api,choices}){
+// Import history, explicit reversal, and independent statement-balance reconciliation.
+export function createStatementReview({api,choices,refresh}){
   const $=id=>document.getElementById(id);
   const el=(tag,text,className)=>{
     const node=document.createElement(tag);
@@ -32,9 +32,47 @@ export function createStatementReview({api,choices}){
         const item=el("div",undefined,"import-row-choice stack");
         item.append(el("strong",op.label),el("small",op.date+" · "+op.id.slice(0,8),"muted-copy"));
         for(const entry of op.entries)item.append(el("p",entry.label+" · "+entry.amount+" "+data.currency));
+        if(op.reversal_operation_id)item.append(el("small","Компенсирующая операция: "+op.reversal_operation_id.slice(0,8),"muted-copy"));
         return item;
       });
-      detail.replaceChildren(title,...items);
+      const state=el("p",data.reversed_at?"Пакет отменён. Исходные операции сохранены.":"Пакет проведён.");
+      state.id="import-batch-state";
+      detail.replaceChildren(title,state,...items);
+      if(!data.reversed_at){
+        const actions=el("div",undefined,"stack");
+        const notice=el("p","Отмена создаёт обратные проводки на исходные даты для всех новых операций этого пакета. Ранее существовавшие операции не затрагиваются. Это исправление учёта, а не возврат денег банком. Повторный импорт отменённых строк пока недоступен.","muted-copy");
+        const check=el("input");check.type="checkbox";check.id="import-reverse-confirm";
+        const label=el("label");label.append(check,document.createTextNode(" Подтверждаю отмену всего пакета"));
+        const button=el("button","Отменить импорт","secondary action-button");
+        button.type="button";button.id="import-reverse-submit";button.disabled=true;
+        const feedback=el("p");feedback.id="import-reverse-status";feedback.setAttribute("role","status");
+        check.onchange=()=>button.disabled=!check.checked;
+        button.onclick=async()=>{
+          if(button.disabled||!check.checked||generation!==historyRevision||revision!==detailRevision)return;
+          button.disabled=true;check.disabled=true;message(feedback,"Подтверждаем отмену…");
+          try{
+            const receipt=await api("/import/batches/"+encodeURIComponent(id)+"/reverse",{confirm:true});
+            if(receipt?.id!==id||receipt.reversed!==true||receipt.count!==data.operations.length)
+              throw Error("Нет подтверждения отмены.");
+            if(generation!==historyRevision||revision!==detailRevision)return;
+            state.textContent="Пакет отменён. Исходные операции сохранены.";
+            actions.replaceChildren();
+            try{await refresh();}catch{
+              message(historyStatus,"Отмена подтверждена. Обновите страницу для получения остатков.",true);
+            }
+            if(authenticated&&history.open){
+              await loadHistory();
+              await loadDetail(id);
+            }
+          }catch(error){
+            if(generation!==historyRevision||revision!==detailRevision)return;
+            message(feedback,error.status&&error.status<500&&![408,429].includes(error.status)?
+              error.message:"Отмена не подтверждена. Проверьте историю или повторите отмену того же пакета.",true);
+            check.disabled=false;button.disabled=!check.checked;
+          }
+        };
+        actions.append(notice,label,button,feedback);detail.append(actions);
+      }
     }catch(error){
       if(generation===historyRevision&&revision===detailRevision)
         detail.replaceChildren(el("p",error.message));
@@ -54,7 +92,7 @@ export function createStatementReview({api,choices}){
         const button=el("button","Показать операции","secondary action-button");
         button.type="button";button.dataset.importBatch=batch.id;button.onclick=()=>loadDetail(batch.id);
         const date=new Intl.DateTimeFormat("ru",{dateStyle:"short",timeStyle:"short"}).format(new Date(batch.created_at));
-        item.append(el("strong",batch.source),el("small",date+" · "+batch.currency+" · новых операций: "+batch.count,"muted-copy"),button);
+        item.append(el("strong",batch.source),el("small",date+" · "+batch.currency+" · новых операций: "+batch.count+" · "+(batch.reversed_at?"отменён":"проведён"),"muted-copy"),button);
         return item;
       }));
     }catch(error){if(revision===historyRevision)message(historyStatus,error.message,true);}

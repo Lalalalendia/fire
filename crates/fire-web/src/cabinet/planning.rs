@@ -234,6 +234,25 @@ pub(super) async fn import_csv(
             },
         )
         .await?;
+        if !created {
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM ledger_operations WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+            )
+            .bind(owner)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let reversed: bool = sqlx::query_scalar("SELECT import_operation_reversed($1,$2)")
+                .bind(owner)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+            if reversed {
+                return Err(ApiError::Bad(
+                    "В выписке есть отменённая операция. Повторный импорт отменённых строк пока не поддерживается.".into(),
+                ));
+            }
+        }
         let mut operation = json!({"id":id,"date":row.date,"label":row_label,"from":accounts[&from].label,"to":accounts[&to].label,"from_id":from,"to_id":to,"amount":amount});
         if input.mapping.is_some() {
             operation["source_id"] = json!(row.id);

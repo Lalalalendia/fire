@@ -76,7 +76,7 @@ function choices(select, accounts) {
 }
 
 const statementImport=createStatementImport({api,row,refresh});
-const statementReview=createStatementReview({api,choices});
+const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 

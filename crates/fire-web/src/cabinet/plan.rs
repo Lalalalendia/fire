@@ -152,7 +152,7 @@ pub(super) async fn match_plan(
     .await?
     .ok_or(ApiError::NotFound)?;
     let reversed: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM portfolio_trade_postings WHERE profile_id=$1 AND reversal_operation_id IS NOT NULL
+        "SELECT import_operation_reversed($1,$2) OR EXISTS(SELECT 1 FROM portfolio_trade_postings WHERE profile_id=$1 AND reversal_operation_id IS NOT NULL
          AND (operation_id=$2 OR reversal_operation_id=$2))",
     ).bind(owner).bind(request.operation_id).fetch_one(&mut *tx).await?;
     if reversed {

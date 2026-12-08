@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/fire-core", "crates/fire-web"]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 version = "0.1.8"

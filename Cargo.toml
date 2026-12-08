@@ -5,7 +5,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.8"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100.1"
 
 [workspace.dependencies]
 chrono = { version = "0.4.42", default-features = false, features = ["clock", "serde"] }

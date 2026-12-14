@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::distributed_owner::{
     DistributedOwnerResult, DistributedOwnerTerms, calculate_distributed_owner,
 };
+use crate::distributed_private::{
+    DistributedPrivateResult, DistributedPrivateTerms, calculate_private,
+};
 use crate::{CalculationError, Money};
 
 const MAX_CASH_MOVEMENTS: usize = 4096;
@@ -32,6 +35,8 @@ pub struct DistributedCashTerms {
     pub owner: DistributedOwnerTerms,
     #[serde(default)]
     pub movements: Vec<DistributedCashMovement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_terms: Option<DistributedPrivateTerms>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,12 +46,16 @@ pub struct DistributedCashPosition {
     pub applied_to_bank: Money,
     pub reimbursed_owner: Money,
     pub refunded: Money,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_interest_paid: Option<Money>,
     pub unapplied: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedCashResult {
     pub owner: DistributedOwnerResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<DistributedPrivateResult>,
     pub participants: Vec<DistributedCashPosition>,
     /// Participant funds still held by the owner; not the owner's own money.
     pub cash_held: Money,
@@ -59,6 +68,7 @@ struct CashPosition {
     received: Decimal,
     bank: Decimal,
     reimbursement: Decimal,
+    private_interest: Decimal,
     refunded: Decimal,
     available: Decimal,
 }
@@ -79,10 +89,11 @@ enum CashEvent<'a> {
     Movement(&'a DistributedCashMovement),
     Bank(usize),
     Reimbursement(usize),
+    PrivateInterest(usize),
 }
 
 /// All participant money passes through the borrower. Same-day receipts
-/// precede bank payments, then reimbursements, then refunds.
+/// precede bank payments, reimbursements, private interest, then refunds.
 /// A transfer alone does not reduce bank debt or an owner claim.
 pub fn calculate_distributed_cash(
     terms: &DistributedCashTerms,
@@ -91,6 +102,11 @@ pub fn calculate_distributed_cash(
         return Err(CalculationError::TooManyEvents);
     }
     let owner = calculate_distributed_owner(&terms.owner)?;
+    let private = terms
+        .private_terms
+        .as_ref()
+        .map(|value| calculate_private(&terms.owner, &owner, value))
+        .transpose()?;
     let loan = &terms.owner.loan;
     let owner_id = terms.owner.owner_id.as_str();
     let currency = loan.principal.currency;
@@ -139,7 +155,7 @@ pub fn calculate_distributed_cash(
         }
         let order = match movement.kind {
             DistributedCashKind::Receipt => 0,
-            DistributedCashKind::Refund => 3,
+            DistributedCashKind::Refund => 4,
         };
         events.push((movement.date, order, CashEvent::Movement(movement)));
     }
@@ -148,6 +164,14 @@ pub fn calculate_distributed_cash(
     }
     for (index, repayment) in terms.owner.reimbursements.iter().enumerate() {
         events.push((repayment.date, 2, CashEvent::Reimbursement(index)));
+    }
+    if let Some(private_terms) = &terms.private_terms {
+        for (index, payment) in private_terms.interest_payments.iter().enumerate() {
+            if !ids.insert(payment.id.as_str()) {
+                return Err(CalculationError::InvalidTerms("повтор денежного движения"));
+            }
+            events.push((payment.date, 3, CashEvent::PrivateInterest(index)));
+        }
     }
     events.sort_by_key(|event| (event.0, event.1));
 
@@ -189,6 +213,12 @@ pub fn calculate_distributed_cash(
                 position.consume(amount)?;
                 position.reimbursement += amount;
             }
+            CashEvent::PrivateInterest(index) => {
+                let payment = &terms.private_terms.as_ref().unwrap().interest_payments[index];
+                let position = position_for(&mut positions, &payment.participant_id)?;
+                position.consume(payment.amount.amount)?;
+                position.private_interest += payment.amount.amount;
+            }
         }
     }
 
@@ -196,7 +226,11 @@ pub fn calculate_distributed_cash(
     let mut participants = Vec::with_capacity(positions.len());
     for (id, position) in positions {
         if position.received
-            != position.bank + position.reimbursement + position.refunded + position.available
+            != position.bank
+                + position.reimbursement
+                + position.private_interest
+                + position.refunded
+                + position.available
         {
             return Err(CalculationError::InvalidTerms("остаток средств участника"));
         }
@@ -207,12 +241,17 @@ pub fn calculate_distributed_cash(
             applied_to_bank: money(position.bank),
             reimbursed_owner: money(position.reimbursement),
             refunded: money(position.refunded),
+            private_interest_paid: private.as_ref().map(|_| money(position.private_interest)),
             unapplied: money(position.available),
         });
     }
-    let outflow = owner.owner_net_cash_outflow.amount - held;
+    let personal_outflow = private.as_ref().map_or(owner.owner_net_cash_outflow.amount, |value| {
+        value.owner_net_cash_outflow_after_interest.amount
+    });
+    let outflow = personal_outflow - held;
     Ok(DistributedCashResult {
         owner,
+        private,
         participants,
         cash_held: money(held),
         net_account_outflow: money(outflow),

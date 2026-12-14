@@ -125,9 +125,7 @@ pub fn calculate_distributed_loan(
     })
 }
 
-fn initialize(
-    terms: &DistributedLoanTerms,
-) -> Result<Vec<DistributedLoanBalance>, CalculationError> {
+fn initialize(terms: &DistributedLoanTerms) -> Result<Vec<DistributedLoanBalance>, CalculationError> {
     if terms.shares.is_empty() || terms.shares.len() > MAX_PARTICIPANTS {
         return Err(CalculationError::InvalidTerms("число участников кредита"));
     }
@@ -157,7 +155,9 @@ fn initialize(
     }
     balances.sort_unstable_by(|a, b| a.participant_id.cmp(&b.participant_id));
     if total != terms.principal.amount
-        || balances.windows(2).any(|pair| pair[0].participant_id == pair[1].participant_id)
+        || balances
+            .windows(2)
+            .any(|pair| pair[0].participant_id == pair[1].participant_id)
     {
         return Err(CalculationError::InvalidTerms("исходные доли кредита"));
     }
@@ -231,7 +231,9 @@ fn apply_payment(
         principal_total += principal;
         interest_total += interest;
     }
-    if principal_total != payment.bank_principal.amount || interest_total != payment.bank_interest.amount {
+    if principal_total != payment.bank_principal.amount
+        || interest_total != payment.bank_interest.amount
+    {
         return Err(CalculationError::InvalidTerms("платёж банка не равен распределению"));
     }
     Ok(())

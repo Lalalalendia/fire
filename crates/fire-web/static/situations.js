@@ -83,6 +83,7 @@ function overview(parent,state){
   editor(parent,state,null);
 }
 function editor(parent,state,snapshot){
+  const draftId=snapshot?.id??crypto.randomUUID();
   const el=form(parent,"situation-edit",snapshot?"Редактировать состав":"Новая ситуация",el=>state.run(async()=>{
     const v=fields(el);
     const members=[...rows.children].map(row=>({
@@ -97,7 +98,7 @@ function editor(parent,state,snapshot){
       throw Error("Один объект или человек указан несколько раз.");
     const definition={label:v.label.trim(),description:v.description.trim(),starts_on:v.starts_on,
       archived:Boolean(el.elements.archived?.checked),members};
-    const id=snapshot?.id??crypto.randomUUID();
+    const id=draftId;
     try{
       if(snapshot)await state.api(path(id),{revision:snapshot.revision,definition});
       else await state.api(base,{id,definition});
@@ -105,7 +106,7 @@ function editor(parent,state,snapshot){
       await state.load(id,snapshot?.on??v.starts_on);
       if(state.active())state.report("Ситуация сохранена.");
     }catch(error){
-      if(state.active()&&error.status===409)state.report("Ситуация уже изменена. Обновите её перед сохранением.",true);
+      if(state.active()&&error.status===409)throw Error("Ситуация уже изменена или создана. Обновите список перед сохранением.");
       throw error;
     }
   }));

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 
-use super::super::super::{ApiError, Cabinet, auth};
+use super::{ApiError, Cabinet, auth};
 
 #[derive(Deserialize)]
 struct Request {

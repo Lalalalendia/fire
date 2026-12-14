@@ -53,8 +53,21 @@ pub struct DistributedPrivateLot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DistributedPrivateParticipant {
+    pub participant_id: String,
+    pub remaining_claims: Money,
+    pub private_interest_due: Money,
+    pub private_interest_paid: Money,
+    pub overdue: Money,
+    pub undated_claims: Money,
+    /// Bank-backed debt, unreimbursed advances and unpaid private interest.
+    pub total_obligation: Money,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedPrivateResult {
     pub lots: Vec<DistributedPrivateLot>,
+    pub participants: Vec<DistributedPrivateParticipant>,
     pub remaining_claims: Money,
     pub private_interest_due: Money,
     pub private_interest_paid: Money,
@@ -93,6 +106,16 @@ impl Lot<'_> {
         check_amount(amount, "внутренние проценты")?;
         Ok(amount)
     }
+}
+
+#[derive(Default)]
+struct PersonTotals {
+    principal: Decimal,
+    bank_interest: Decimal,
+    private_interest: Decimal,
+    paid: Decimal,
+    overdue: Decimal,
+    undated: Decimal,
 }
 
 enum Event {
@@ -241,6 +264,7 @@ pub(crate) fn calculate_private(
     let mut overdue_total = Decimal::ZERO;
     let mut undated = Decimal::ZERO;
     let mut results = Vec::with_capacity(lots.len());
+    let mut people = BTreeMap::<_, PersonTotals>::new();
     for (_, mut lot) in lots {
         lot.accrue(loan.as_of, basis);
         let interest = lot.unpaid_interest()?;
@@ -251,9 +275,19 @@ pub(crate) fn calculate_private(
         } else {
             Decimal::ZERO
         };
-        if lot.due.is_none() {
-            undated += remaining;
-        }
+        let undated_amount = if lot.due.is_none() {
+            remaining
+        } else {
+            Decimal::ZERO
+        };
+        undated += undated_amount;
+        let person = people.entry(lot.key.0).or_default();
+        person.principal += lot.principal;
+        person.bank_interest += lot.bank_interest;
+        person.private_interest += interest;
+        person.paid += lot.paid;
+        person.overdue += overdue;
+        person.undated += undated_amount;
         principal_total += lot.principal;
         bank_interest_total += lot.bank_interest;
         interest_due += interest;
@@ -279,8 +313,28 @@ pub(crate) fn calculate_private(
     if base_claims != owner.owner_claims_total.amount {
         return Err(CalculationError::InvalidTerms("остаток личных авансов"));
     }
+    let mut participants = Vec::with_capacity(owner.claims.len());
+    for claim in &owner.claims {
+        let totals = people.remove(claim.participant_id.as_str()).unwrap_or_default();
+        if totals.principal != claim.principal.amount || totals.bank_interest != claim.interest.amount {
+            return Err(CalculationError::InvalidTerms("остаток личных авансов участника"));
+        }
+        participants.push(DistributedPrivateParticipant {
+            participant_id: claim.participant_id.clone(),
+            remaining_claims: money(totals.principal + totals.bank_interest + totals.private_interest),
+            private_interest_due: money(totals.private_interest),
+            private_interest_paid: money(totals.paid),
+            overdue: money(totals.overdue),
+            undated_claims: money(totals.undated),
+            total_obligation: money(claim.total_obligation.amount + totals.private_interest),
+        });
+    }
+    if !people.is_empty() {
+        return Err(CalculationError::InvalidTerms("неизвестный участник аванса"));
+    }
     Ok(DistributedPrivateResult {
         lots: results,
+        participants,
         remaining_claims: money(base_claims + interest_due),
         private_interest_due: money(interest_due),
         private_interest_paid: money(interest_paid),

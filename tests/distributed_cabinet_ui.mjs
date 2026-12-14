@@ -189,6 +189,24 @@ for(const width of [375,1440]){
     await revision(8);
     assert.deepEqual(await api(path),snapshot);
     await checkLayout("05-reopened");
+
+    // Contract comparison does not register bank payments or refinance proceeds.
+    await submit("#dist-refinance-preview",{refinance_on:"2026-01-21",quoted_payoff:"1661008.67",
+      new_annual_percent:"12",new_day_count:"actual_365_fixed",owner_cash_fee:"1000",horizon:"2026-01-31"});
+    await b.wait("document.querySelector('#dist-refinance-result')?.textContent.includes('Разница расходов с комиссией') && "+idle,"Refinance preview");
+    assert.deepEqual(await api(path),snapshot);
+    await submit("#dist-rate-preview",{effective_on:"2026-01-22",annual_percent:"12",horizon:"2026-01-31"});
+    await waitForm("#dist-confirm-rate");
+    assert.deepEqual(await api(path),snapshot,"Rate preview must not mutate calculation");
+    await submit("#dist-confirm-rate",{confirmed:true});
+    await revision(9);
+    const changedRate=await api(path);
+    assert.deepEqual(changedRate.result,snapshot.result);
+    assert.equal(changedRate.terms.owner.loan.annual_percent,snapshot.terms.owner.loan.annual_percent);
+    assert.equal(changedRate.terms.owner.loan.rate_changes.length,1);
+    assert.equal(changedRate.terms.owner.loan.rate_changes[0].effective_on,"2026-01-22");
+    assert.equal(Number(changedRate.terms.owner.loan.rate_changes[0].annual_percent),12);
+    await checkLayout("06-contract");
     console.log(width+"px distributed cabinet: creation, receipts, bank confirmation, reimbursement, review, forecast, private agreement, history and logout PASS");
   }finally{await b.close();}
 }

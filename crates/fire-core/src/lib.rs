@@ -16,6 +16,7 @@ mod distributed_loan;
 mod distributed_owner;
 mod distributed_payment;
 mod distributed_private;
+mod distributed_refinance;
 mod distributed_statement;
 mod loan;
 mod loan_balance;
@@ -75,6 +76,11 @@ pub use distributed_payment::{
 pub use distributed_private::{
     DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateLot,
     DistributedPrivateParticipant, DistributedPrivateResult, DistributedPrivateTerms,
+};
+pub use distributed_refinance::{
+    DistributedRatePreview, DistributedRatePreviewRequest, DistributedRefinanceParticipant,
+    DistributedRefinancePreview, DistributedRefinanceRequest, preview_distributed_rate,
+    preview_distributed_refinance,
 };
 pub use distributed_statement::{
     DistributedStatementPayment, MAX_STATEMENT_ROWS, statement_payment_candidates,

@@ -1,3 +1,5 @@
+mod contract_preview;
+
 use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
@@ -17,7 +19,7 @@ struct PreviewRequest {
 }
 
 pub(super) fn routes() -> Router<Cabinet> {
-    Router::new().route(
+    Router::new().merge(contract_preview::routes()).route(
         "/api/v1/cabinet/distributed-loans/{id}/payment-preview",
         post(preview),
     )

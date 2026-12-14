@@ -53,4 +53,27 @@ The participant projection supports the legacy interest-free model and
 new private agreements. It does not expose a generated personal future
 amortization schedule; that requires an agreed participant payment plan.
 No new independent authentication system or payment initiation is added.
-The borrower/recipient UI is the next layer after acceptance of this API.
+## Cabinet UI (DIST-09B)
+
+The credit detail contains a participant access panel. A grant requires an
+active non-borrower participant, the exact recipient login, and a distinct
+recipient-visible label. The code is displayed once, with a manual select
+and hide control. It is not stored in local storage, URLs or browser
+history. The list shows pending/accepted/expired/revoked status; revocation
+requires an explicit checkbox and submission.
+
+The same Credits overview contains the recipient's shared loans and
+invitation redemption form. The recipient can refresh and view their own
+balances, cash movements, bank payment funding and private agreements.
+No owner controls or whole-loan forecast are provided for a shared loan.
+On refresh the previous personal detail is removed before requesting the
+server; an error clears the old detail and attempts to refresh the list.
+Changing sections or signing out clears the private DOM and invalidates
+outstanding view requests. Revocation is enforced on subsequent requests,
+not pushed in real time, and cannot retract data already viewed.
+
+The browser test uses two independent sessions (desktop owner, mobile
+recipient), performs invitation creation, acceptance and revocation via
+forms, checks participant-only amounts, section cleanup and refresh after
+revocation, and verifies that the financial revision remains unchanged.
+A personal future payment plan remains a separate feature.

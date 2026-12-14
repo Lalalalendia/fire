@@ -48,6 +48,7 @@ const ASSETS: &[Asset] = &[
     asset!("distributed-loan-payment.js", JS, true),
     asset!("distributed-loan-review.js", JS, true),
     asset!("distributed-loan-statement.js", JS, true),
+    asset!("distributed-loan-sharing.js", JS, true),
     asset!("distributed-loans.js", JS, true),
     asset!("object-assets.js", JS, true),
     asset!("object-bills.js", JS, true),

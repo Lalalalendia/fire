@@ -5,7 +5,7 @@ function reconciliationPanel(parent,state){
   const snapshot=state.snapshot,base=loanPath(snapshot.id);
   const panel=node("section",undefined,"panel parameters stack");panel.id="dist-cash-reconciliation";
   const output=node("div",undefined,"stack");output.id="dist-cash-matches";
-  const revision=field(panel,"","Ревизия сверки",{options:[[String(snapshot.revision),"Текущая · "+snapshot.revision]]});
+  const revision=field(panel,"revision","Ревизия сверки",{options:[[String(snapshot.revision),"Текущая · "+snapshot.revision]],value:String(snapshot.revision)});
   const alive=()=>state.active()&&panel.isConnected;
   const kinds={receipt:"Взнос участника",refund:"Возврат участнику",bank_payment:"Оплата банку",refinance_fee:"Комиссия рефинансирования"};
   const statuses={matched:"Сверено",invalid:"Проводка изменилась или недоступна",unmatched:"Не сверено"};

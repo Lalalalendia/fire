@@ -123,12 +123,20 @@ pub(super) async fn load(
         let events = reconciliation::events(&terms);
         let mut reconciled = events.is_empty();
         if !events.is_empty() && borrower {
-            let matched = reconciliation::coverage(&mut **tx, scope.profile, row.id, row.revision, date)
-                .await?;
-            let valid = events.iter().filter(|event| matched.contains_key(&event.key)).count();
+            let matched =
+                reconciliation::coverage(&mut **tx, scope.profile, row.id, row.revision, date)
+                    .await?;
+            let valid = events
+                .iter()
+                .filter(|event| matched.contains_key(&event.key))
+                .count();
             let in_scope = events
                 .iter()
-                .filter(|event| matched.get(&event.key).is_some_and(|id| accounts.contains(id)))
+                .filter(|event| {
+                    matched
+                        .get(&event.key)
+                        .is_some_and(|id| accounts.contains(id))
+                })
                 .count();
             report.reconciliation.push(serde_json::json!({
                 "loan_id":row.id,"label":source.label,"revision":row.revision,"through":date,

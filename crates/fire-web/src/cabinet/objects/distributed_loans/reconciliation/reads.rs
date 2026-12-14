@@ -77,15 +77,9 @@ pub(super) async fn list(
     .fetch_all(&mut *tx)
     .await?;
     let evidence: BTreeMap<_, _> = evidence.into_iter().collect();
-    let matched = coverage(
-        &mut tx,
-        profile,
-        id,
-        query.revision,
-        terms.owner.loan.as_of,
-    )
-    .await?
-    .len();
+    let matched = coverage(&mut tx, profile, id, query.revision, terms.owner.loan.as_of)
+        .await?
+        .len();
     let rows: Vec<_> = page
         .into_iter()
         .map(|event| {
@@ -147,5 +141,7 @@ pub(super) async fn candidates(
     let truncated = rows.len() > 100;
     rows.truncate(100);
     tx.commit().await?;
-    Ok(Json(json!({"event":event,"rows":rows,"truncated":truncated})))
+    Ok(Json(
+        json!({"event":event,"rows":rows,"truncated":truncated}),
+    ))
 }

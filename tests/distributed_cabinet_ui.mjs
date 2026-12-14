@@ -123,11 +123,11 @@ for(const width of [375,1440]){
     await api("/operations",{id:paymentFact,happened_on:"2026-01-11",label:"Подтверждённый банковский платёж",
       entries:[{account_id:cashAccount,amount:"-360000"},{account_id:expenseAccount,amount:"360000"}]});
     await clickText("#dist-cash-reconciliation button","Показать сверку денежных операций");
-    await b.wait("document.querySelector(\"[data-cash-event=\\'bank:0\\']\") && "+idle,"Cash reconciliation list");
+    await b.wait(visible("[data-cash-event='bank:0']")+" && "+idle,"Cash reconciliation list");
     await clickText("[data-cash-event='bank:0'] button","Найти операции журнала");
     await waitForm("[data-cash-event='bank:0'] [data-cash-confirm]");
     await submit("[data-cash-event='bank:0'] [data-cash-confirm]",{candidate:"0",confirmed:true});
-    await b.wait("document.querySelector('[data-cash-event=\\'bank:0\\'] [data-cash-status]').dataset.cashStatus==='matched' && "+idle,"Cash match confirmed");
+    await b.wait("document.querySelector("+JSON.stringify("[data-cash-event='bank:0'] [data-cash-status]")+")?.dataset.cashStatus==='matched' && "+idle,"Cash match confirmed");
     assert.equal((await api(path+"/cash-matches?revision=4")).matched,1);
     assert.equal((await api(path)).revision,4);
     await checkLayout("02-cash-reconciliation");

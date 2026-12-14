@@ -123,6 +123,30 @@ not synchronized automatically. Participant logins, UI, stable event-level
 bank references, and migration from snapshot history to normalized payment
 records are subsequent work.
 
+## Bank statement reconciliation (DIST-03)
+
+Bank observations are independent evidence. A check compares principal and
+optionally unpaid accrued interest against the saved calculation revision on
+the same as-of date, using exact minor-unit amounts. A missing interest
+amount is unknown, not zero. A signed delta means bank minus calculation.
+Offsets between principal and interest do not cancel a mismatch. Results
+are match, principal_only, or mismatch; these describe the supplied balance
+components, not verification of the statement's authenticity.
+
+The observation may contain the next scheduled payment date and amount
+from the statement. This is informational; the full payment schedule is
+not compared yet. Fees, penalties and a bank's alternative rounding or
+accrual rules require explicit reconciliation before being incorporated.
+
+GET/POST /api/v1/cabinet/distributed-loans/{id}/revisions/{revision}/bank-checks
+lists (with optional after UUID cursor) or appends evidence to a specific
+immutable revision. A POST accepts id, source_ref and observed. Repeated
+IDs on the same revision are rejected. Only the authenticated profile
+can read or append its evidence; writes use the cabinet origin check.
+Export includes all checks, including discrepancies. Checks do not
+alter calculations, allocations, bank objects or ledger entries.
+A newer calculation revision needs its own check; old evidence remains.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

@@ -3,8 +3,8 @@ use axum::http::header;
 use axum::routing::get;
 
 use super::{
-    Cabinet, bills, create, distributed_loans, list, load, margins, movements, ownership,
-    schedules, update,
+    Cabinet, bills, create, distributed_bank, distributed_loans, list, load, margins, movements,
+    ownership, schedules, update,
 };
 
 pub(super) fn routes() -> Router<Cabinet> {
@@ -47,6 +47,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
         .merge(ownership::routes())
         .merge(distributed_loans::routes())
+        .merge(distributed_bank::routes())
         .merge(movements::routes())
         .route(
             "/movement-correction.js",

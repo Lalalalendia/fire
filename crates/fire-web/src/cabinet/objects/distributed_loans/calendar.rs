@@ -83,7 +83,7 @@ async fn participant(
 ) -> Result<Json<Value>, ApiError> {
     let recipient = auth::profile(&cabinet, &headers).await?;
     // The access ID is scoped to an accepted, non-revoked recipient grant.
-    // No aggregate bank evidence or another participant's data is selected.
+    // Only the selected person's projected deadlines are returned; no bank evidence is read.
     let (person, as_of, DbJson(result)): (Uuid, NaiveDate, DbJson<DistributedCashResult>) =
         sqlx::query_as(
             "SELECT a.person_id,(r.terms#>>'{owner,loan,as_of}')::date,r.result

@@ -61,7 +61,7 @@ pub use distributed_payment::{
 };
 pub use distributed_private::{
     DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateLot,
-    DistributedPrivateResult, DistributedPrivateTerms,
+    DistributedPrivateParticipant, DistributedPrivateResult, DistributedPrivateTerms,
 };
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;

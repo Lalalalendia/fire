@@ -353,6 +353,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'portfolio_objects', (SELECT coalesce(jsonb_agg(to_jsonb(l) - 'profile_id' ORDER BY l.object_id), '[]') FROM financial_portfolio_objects l WHERE profile_id = $1),
             'read_reminders', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id' ORDER BY r.plan_id,r.kind), '[]') FROM read_plan_reminders r WHERE profile_id = $1),
             'people', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.id), '[]') FROM financial_people p WHERE profile_id = $1),
+            'distributed_statement_payments', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.external_id), '[]') FROM distributed_statement_payments d WHERE profile_id=$1),
+            'distributed_statement_matches', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.revision,d.external_id), '[]') FROM distributed_statement_matches d WHERE profile_id=$1),
             'distributed_loans', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.id), '[]') FROM distributed_loans d WHERE profile_id = $1),
             'distributed_loan_people', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.person_id), '[]') FROM distributed_loan_people d WHERE profile_id = $1),
             'distributed_loan_revisions', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.revision), '[]') FROM distributed_loan_revisions d WHERE profile_id = $1),

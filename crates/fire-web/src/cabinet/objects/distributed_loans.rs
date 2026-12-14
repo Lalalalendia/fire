@@ -1,3 +1,5 @@
+mod statement;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
@@ -17,6 +19,7 @@ const CALCULATION_VERSION: &str = "dist-01c";
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(statement::routes())
         .route("/api/v1/cabinet/distributed-loans", get(list).post(create))
         .route(
             "/api/v1/cabinet/distributed-loans/{id}",

@@ -132,3 +132,52 @@ assert.deepEqual(foreignExport.distributed_loans,[]);
 assert.deepEqual(foreignExport.distributed_loan_people,[]);
 assert.deepEqual(foreignExport.distributed_loan_revisions,[]);
 console.log("Distributed loan storage, revision history, profile isolation, and export: PASS");
+
+const checksFor=revision=>url+"/revisions/"+revision+"/bank-checks";
+const check={
+    id:randomUUID(),source_ref:"Выписка 11 января",
+    observed:{as_of:"2026-01-11",principal:money(1700000),accrued_interest:money("9780.82"),
+        next_payment:{date:"2026-01-25",amount:money(60000)}}
+};
+await call(checksFor(1),401);
+await call(checksFor(1),404,{cookie:other});
+await call(checksFor(1),404,{cookie:other,body:check});
+await call(checksFor(99),404,{cookie,body:check});
+await call(checksFor(1),403,{cookie,requestOrigin:"https://other.invalid",body:check});
+await call(checksFor(1),422,{cookie,body:{...check,observed:{...check.observed,as_of:"2026-01-12"}}});
+const matching=(await call(checksFor(1),200,{cookie,body:check})).data;
+assert.equal(matching.comparison.status,"match");
+assert.equal(matching.check_version,"dist-bank-v1");
+assert.equal(Number(matching.comparison.principal_delta.amount),0);
+assert.equal(Number(matching.comparison.interest_delta.amount),0);
+assert.equal(Number(matching.comparison.observed.next_payment.amount.amount),60000);
+await call(checksFor(1),409,{cookie,body:check});
+assert.equal((await call(checksFor(3),200,{cookie})).data.checks.length,0);
+
+const mismatch=(await call(checksFor(3),200,{cookie,body:{
+    ...check,id:randomUUID(),observed:{...check.observed,principal:money("1699999.77"),
+        accrued_interest:money("9781.05")}
+}})).data;
+assert.equal(mismatch.comparison.status,"mismatch");
+assert.equal(Number(mismatch.comparison.principal_delta.amount),-0.23);
+assert.equal(Number(mismatch.comparison.interest_delta.amount),0.23);
+const partial=(await call(checksFor(3),200,{cookie,body:{
+    ...check,id:randomUUID(),observed:{as_of:check.observed.as_of,principal:money(1700000)}
+}})).data;
+assert.equal(partial.comparison.status,"principal_only");
+assert.equal(partial.comparison.interest_delta,null);
+
+const before=(await call(url,200,{cookie})).data;
+assert.equal(before.revision,3);
+assert.equal(Number(before.result.owner.loan.bank_principal.amount),1700000);
+assert.equal(Number(before.result.owner.owner_claims_total.amount),250000);
+const revised=(await call(url,200,{cookie,body:{revision:3,label:"Новая ревизия",terms:changed}})).data;
+assert.equal(revised.revision,4);
+assert.equal((await call(checksFor(4),200,{cookie})).data.checks.length,0);
+assert.equal((await call(checksFor(3),200,{cookie})).data.checks.length,2);
+assert.equal((await call(checksFor(1),200,{cookie})).data.checks.length,1);
+const reconciledExport=(await call("/export",200,{cookie})).data;
+assert.equal(reconciledExport.distributed_loan_bank_checks.length,3);
+assert.deepEqual(reconciledExport.operations,[]);
+assert.deepEqual((await call("/export",200,{cookie:other})).data.distributed_loan_bank_checks,[]);
+console.log("Distributed bank reconciliation, historical evidence and isolation: PASS");

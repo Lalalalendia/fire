@@ -89,6 +89,10 @@ for(const width of [375,1440]){
         assert.equal(created.links[0].kind,"finances");
         assert.equal(created.links[0].valid_from,"2026-01-10");
         assert.equal(created.links[0].valid_until,"2026-02-01");
+        await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
+        await wait("document.querySelector('#situation-timeline-result').textContent.includes('событий 5')","Timeline membership and link events");
+        assert.equal(await run(()=>document.querySelectorAll('#situation-timeline-result [data-event-key]').length),5);
+        assert.ok(await run(()=>document.querySelector("#situation-timeline-result").textContent.includes("Начало связи")));
         await layout("created");
         await submit("#situation-date",{on:"2026-01-10"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");
@@ -106,6 +110,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Личное финансирование")));
+        await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
+        await wait("document.querySelector('#situation-timeline-result').textContent.includes('Исторический состав')","Historical timeline provenance");
         await layout("history");
         await run(()=>{location.hash="settings";});
         await b.wait("document.querySelector('#cabinet-view-situations').children.length===0","Leaving view clears data");

@@ -313,14 +313,15 @@ function timelinePanel(parent,state,snapshot){
       if(data.current_revision!==snapshot.revision)output.append(node("p","Исторический состав; данные источников актуальные."));
       if(!data.rows.length)output.append(node("p","В выбранном периоде нет событий."));
       for(const row of data.rows){
-        const detail=node("details",undefined,"event-editor stack");detail.dataset.eventKey=row.key;
-        const summary=node("summary",row.date+" · "+(eventKinds[row.kind]??row.kind)+" · "+eventCategories[row.category]);
-        detail.append(summary,node("p",row.label),node("p",timelineSummary(row,names)));
+        const detail=node("div",undefined,"event-editor stack");detail.dataset.eventKey=row.key;
+        detail.append(node("strong",row.date+" · "+(eventKinds[row.kind]??row.kind)),
+          node("small",eventCategories[row.category]),node("p",row.label),node("p",timelineSummary(row,names)));
         if(row.data.related_distributed_contract)detail.append(node("p","Связанный распределённый кредит: возможное пересечение записей.","muted-copy"));
         const raw=node("pre",JSON.stringify({source:row.source,source_id:row.source_id,
           source_revision:row.source_revision,data:row.data},null,2));
         raw.style.whiteSpace="pre-wrap";raw.style.overflowWrap="anywhere";
-        detail.append(node("p","Исходные данные"),raw);output.append(detail);
+        const source=node("details");source.append(node("summary","Исходные данные"),raw);
+        detail.append(source);output.append(detail);
       }
       if(cursor)output.append(button("Следующие события",()=>state.run(()=>load(lastQuery,cursor))));
       if(page>1)output.append(button("К началу хронологии",()=>state.run(()=>load(lastQuery,null))));

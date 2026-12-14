@@ -110,6 +110,15 @@ pub(super) fn routes() -> Router<Cabinet> {
             }),
         )
         .route(
+            "/distributed-loan-contributions.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loan-contributions.js"),
+                )
+            }),
+        )
+        .route(
             "/distributed-loan-contract.js",
             get(|| async {
                 (

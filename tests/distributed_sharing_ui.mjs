@@ -107,6 +107,29 @@ try{
     await l.wait(visible("#dist-invite"),"Owner invitation form");
     await l.wait(contains("#dist-calendar","Личные обязательства"),"Owner obligation calendar");
     assert.ok(await l.run(()=>document.querySelector("#dist-calendar").textContent.includes("Ближайший банковский платёж")));
+    await l.wait(visible("#dist-contribution-plan"),"Contribution plan editor");
+    const addSeries=async(person,date,amount,count)=>{
+        await l.run((person,date,amount,count)=>{
+            // Locate the series by its uniquely named amount field.
+            const block=document.querySelector('#dist-contribution-plan input[name="series_amount"]').closest(".event-editor");
+            block.querySelector("select").value=person;
+            block.querySelector('input[type="date"]').value=date;
+            block.querySelector('input[name="series_amount"]').value=amount;
+            block.querySelector('input[type="number"]').value=count;
+            [...block.querySelectorAll("button")].find(button=>button.textContent==="Добавить ежемесячную серию").click();
+        },person,date,amount,count);
+    };
+    await addSeries(a,"2026-01-31","30000","3");
+    await addSeries(a,"2026-01-10","60000","1");
+    await addSeries(b,"2026-01-15","40000","1");
+    await l.submit("#dist-contribution-plan",{starts_on:"2026-01-01"});
+    await l.wait(contains("#dist-contributions","Версия графика: 1"),"Saved contribution plan");
+    const savedPlan=(await call(url+"/contribution-plan?on=2026-01-11",200,{cookie})).data;
+    assert.equal(savedPlan.plan.entries.length,5);
+    assert.deepEqual(savedPlan.plan.entries.filter(row=>row.participant_id===a).map(row=>row.due_on).sort(),
+        ["2026-01-10","2026-01-31","2026-02-28","2026-03-31"]);
+    assert.equal(Number(savedPlan.report.participants.find(row=>row.participant_id===a).overdue_at_snapshot.amount),9700);
+    assert.equal((await call(url,200,{cookie})).data.revision,1);
     await l.submit("#dist-invite",{participant_id:a,recipient_login:aUser.login,share_label:"Моя доля А"});
     await l.wait(visible("#dist-invite-code"),"One-time invitation");
     const code=await l.run(()=>document.querySelector("#dist-invite-code").value);
@@ -134,6 +157,13 @@ try{
     await p.wait(contains("#dist-shared-calendar","Личные обязательства"),"Participant obligation calendar");
     assert.ok(await p.run(()=>document.querySelector("#dist-shared-calendar").textContent.includes("Просрочено на дату расчёта")));
     assert.equal(await p.run(()=>document.querySelector("#dist-shared-calendar").textContent.includes("Ближайший банковский платёж")),false);
+    await p.wait(contains("#dist-shared-contributions","Мой график взносов"),"Individual contribution plan");
+    const contributions=await p.run(()=>document.querySelector("#dist-shared-contributions").textContent.replace(/\s/g,""));
+    assert.ok(contributions.includes("9700,00"));
+    assert.ok(contributions.includes("2026-02-28"));
+    assert.ok(!contributions.includes("40000,00"));
+    assert.ok(!contributions.includes("12345"));
+    assert.equal(await p.run(()=>document.querySelector("#dist-contribution-plan")===null),true);
     await p.layout("375-distributed-participant");
     await p.run(()=>{location.hash="settings";});
     await participant.wait("document.querySelector('#cabinet-view-distributed').children.length===0","Leaving view clears financial details");

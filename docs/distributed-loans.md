@@ -26,6 +26,34 @@ A receives 5,753.43 and B 5,753.42. Bank applies 200,000 principal to A.
 Over the next ten days the aggregate interest is 10,356.16 RUB:
 A 4,602.74, B 5,753.42. Principal remains 800,000 and 1,000,000.
 
+## Owner funding (DIST-01B)
+
+The legal bank borrower can have no initial economic share, or have one of
+the existing shares. Each confirmed bank allocation may be partly funded by
+the owner. Such funding for another participant creates an interest-free
+reimbursement claim, with principal and paid bank interest tracked separately.
+The unfunded remainder is attributed to the respective participant; other
+third-party funding is not supported by this wrapper yet. Paying the owner's
+own allocation does not create a claim.
+
+A direct reimbursement reduces the claim, not the bank loan. Bank payments
+on a date are processed before reimbursements on that date. Reimbursements
+before the advance or above its component balance are rejected. The result
+reports gross bank cash paid by the owner, advances, recovered funds, net
+cash outflow, outstanding claims and each participant's total obligation.
+It measures principal exposure, not probability of default.
+
+Example: owner pays 300,000 RUB principal at inception, 150,000 per
+participant. Bank principal is 1,700,000; claims are 150,000 each. The
+participants still owe 1,000,000 principal each. At 21% ACT/365, 10 days
+afterward the aggregate bank interest is 9,780.82. A reimbursement of
+50,000 to the owner reduces their claim to 100,000, not bank principal.
+
+Private interest, gifts/forgiveness, funding before the actual bank
+application, other payers, and scenario projections require explicit
+future terms/events. The initial interest-free policy must not be used
+to infer or rewrite an existing agreement.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

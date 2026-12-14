@@ -129,14 +129,19 @@ async fn evaluate(
     } else {
         Vec::new()
     };
+    let distributions = if scenario.is_some() {
+        scenario::distribution::load(&mut tx, scope, query.through).await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
     let projection = model::project(&accounts, &plans, &reserves, scope.date)?;
     let comparison = if let Some(request) = scenario {
         let identity = json!({
-            "version":"sit-07d-v1","profile":scope.profile,"situation":scope.situation,
+            "version":"sit-07e-v1","profile":scope.profile,"situation":scope.situation,
             "revision":scope.revision,"current_revision":current,"person":scope.person,
             "as_of":scope.date,"through":query.through,"accounts":accounts,
-            "plans":plans,"reserves":reserves,"diagnostics":diagnostics,"existing":existing,
+            "plans":plans,"reserves":reserves,"diagnostics":diagnostics,"existing":existing,"distributions":distributions,
             "warnings":warnings,"distributed_warnings":distribution.warnings,
             "cash_reconciliation":distribution.reconciliation
         });
@@ -151,6 +156,8 @@ async fn evaluate(
                 through: query.through,
                 token,
                 existing: &existing,
+                distributions: &distributions,
+                future_postings: diagnostics.future_postings > 0,
             },
         )?)
     } else {

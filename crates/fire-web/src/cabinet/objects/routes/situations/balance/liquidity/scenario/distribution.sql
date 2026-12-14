@@ -26,5 +26,5 @@ JOIN distributed_loan_revisions r ON r.profile_id=d.profile_id AND r.loan_id=d.i
 WHERE m.profile_id=$1 AND m.situation_id=$2 AND m.revision=$3
   AND m.valid_from<=$4 AND (m.valid_until IS NULL OR m.valid_until>$5)
   AND d.borrower_id=$6
-  AND r.terms->'owner'->'loan'->>'as_of'=$4::date::text
+  AND (r.terms->'owner'->'loan'->>'as_of')::date=$4
 ORDER BY d.id

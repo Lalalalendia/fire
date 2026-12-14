@@ -1,3 +1,4 @@
+pub(super) mod distribution;
 pub(super) mod existing;
 mod products;
 mod saved;
@@ -32,6 +33,8 @@ pub(in super::super::super) struct Request {
     products: Vec<products::Product>,
     #[serde(default)]
     amendments: Vec<existing::Amendment>,
+    #[serde(default)]
+    distributed_amendments: Vec<distribution::Amendment>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -71,6 +74,8 @@ pub(super) struct Context<'a> {
     pub through: NaiveDate,
     pub token: String,
     pub existing: &'a [existing::Source],
+    pub distributions: &'a [distribution::Source],
+    pub future_postings: bool,
 }
 
 pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
@@ -270,6 +275,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     if (!request.changes.is_empty()
         || !request.products.is_empty()
         || !request.amendments.is_empty()
+        || !request.distributed_amendments.is_empty()
         || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
@@ -292,11 +298,28 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         &mut plans,
         &mut used,
     )?;
+    let distributed = distribution::apply(
+        &request.distributed_amendments,
+        &request.changes,
+        context,
+        &mut plans,
+        &mut used,
+    )?;
+    let distributed_baseline = if distributed.effects.is_empty() {
+        None
+    } else {
+        Some(model::project(
+            context.accounts,
+            context.plans,
+            &distributed.baseline_reserves,
+            context.date,
+        )?)
+    };
     plans.sort_by_key(|row| (row.due_on, row.id));
     let alternative = model::project_with_transfers(
         context.accounts,
         &plans,
-        context.reserves,
+        &distributed.alternative_reserves,
         context.date,
         &transfers,
     )?;
@@ -304,7 +327,10 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "baseline_token":context.token,"accounts":context.accounts,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
-        "scope":if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "scope":if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "distributed_sources":distribution::catalog(context)?,
+        "distributed_amendments":request.distributed_amendments,
+        "distributed_effects":distributed.effects,"distributed_baseline":distributed_baseline,
         "existing_sources":existing::catalog(context),"amendments":request.amendments,
         "existing_effects":existing_effects,"existing_totals":existing_totals,
         "product_assumptions":request.products,"products":products.products,

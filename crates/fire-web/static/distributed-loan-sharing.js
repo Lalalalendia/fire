@@ -1,4 +1,5 @@
 import {formatMoney,metricGrid} from "./object-cards.js";
+import {calendarPanel} from "./distributed-loan-calendar.js";
 import {node,field,button,form,fields,table,pages,loanPath} from "./distributed-loan-controls.js";
 
 const shared="/shared-distributed-loans";
@@ -141,6 +142,12 @@ export function sharedPanel(parent,state){
       detail.append(button("Обновить мою задолженность",()=>state.run(()=>open(id))),
         button("Закрыть задолженность",()=>detail.replaceChildren()));
       renderPersonal(detail,data);
+      calendarPanel(detail,state,{accessId:id,onDenied:async()=>{
+        if(!available())return;
+        detail.replaceChildren(node("p","Данные недоступны. Обновите список доступов."));
+        list.replaceChildren();
+        try{state.shared=await loadShared(state.api);if(available())renderList();}catch{}
+      }});
     }catch(error){
       if(available()){
         detail.replaceChildren(node("p","Данные недоступны. Обновите список доступов."));

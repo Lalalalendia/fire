@@ -47,5 +47,7 @@ async fn preview(
     }
     let proposal = preview_distributed_payment(&terms, &request.payment)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
-    Ok(Json(json!({"id":id,"revision":revision,"proposal":proposal})))
+    Ok(Json(
+        json!({"id":id,"revision":revision,"proposal":proposal}),
+    ))
 }

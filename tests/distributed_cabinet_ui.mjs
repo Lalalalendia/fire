@@ -70,8 +70,9 @@ for(const width of [375,1440]){
     // Only the existing directory and bank object are API fixtures.
     const me=(await api("/people"))[0].id;
     const a=(await api("/people",{label:"Участник А"})).id,bPerson=(await api("/people",{label:"Участник Б"})).id;
-    const bank=randomUUID();
+    const bank=randomUUID(),successor=randomUUID();
     await api("/objects",{id:bank,kind:"loan",label:"Тестовый кредит банка"});
+    await api("/objects",{id:successor,kind:"loan",label:"Новый договор банка"});
     await b.navigate(origin+"/cabinet?dist-fixture=1#distributed",visible("#dist-create"));
     await waitForm("#dist-create");
     await clickText("#dist-create button","+ Добавить участника");
@@ -207,6 +208,30 @@ for(const width of [375,1440]){
     assert.equal(changedRate.terms.owner.loan.rate_changes[0].effective_on,"2026-01-22");
     assert.equal(Number(changedRate.terms.owner.loan.rate_changes[0].annual_percent),12);
     await checkLayout("06-contract");
+    await submit("#dist-refinance-preview",{refinance_on:"2026-01-21",quoted_payoff:"1661008.67",
+      new_annual_percent:"12",new_day_count:"actual_365_fixed",owner_cash_fee:"1000",horizon:"2026-01-31"});
+    await waitForm("#dist-confirm-refinance");
+    assert.deepEqual(await api(path),changedRate);
+    await submit("#dist-confirm-refinance",{new_bank_object_id:successor,source_ref:"Подтверждённое закрытие",confirmed:true});
+    await revision(10);
+    const refinanced=await api(path);
+    assert.equal(refinanced.bank_object_id,successor);
+    assert.equal(Number(refinanced.result.owner.loan.bank_principal.amount),1661008.67);
+    assert.equal(Number(refinanced.result.owner.loan.bank_interest.amount),0);
+    assert.deepEqual(refinanced.result.owner.claims,changedRate.result.owner.claims);
+    assert.deepEqual(refinanced.result.private.lots,changedRate.result.private.lots);
+    assert.equal(refinanced.terms.owner.loan.refinancings.length,1);
+    assert.equal(refinanced.terms.owner.loan.rate_changes.length,0);
+    assert.equal((await api(path+"/revisions/9")).bank_object_id,bank);
+    assert.equal((await api(path+"/contracts")).contracts.length,2);
+    assert.equal(await run(()=>document.querySelector('#dist-statement-import [name="contract_index"]').value),"1");
+    await run(()=>{
+      const select=document.querySelector('#dist-statement-import [name="contract_index"]');
+      select.value="0";select.dispatchEvent(new Event("change",{bubbles:true}));
+    });
+    await clickText("#dist-statement-import button","Показать банковские операции");
+    await b.wait("Boolean(document.querySelector('[data-statement-id=ui-payment]')) && "+idle,"Old contract statement remains available");
+    await checkLayout("07-refinanced");
     console.log(width+"px distributed cabinet: creation, receipts, bank confirmation, reimbursement, review, forecast, private agreement, history and logout PASS");
   }finally{await b.close();}
 }

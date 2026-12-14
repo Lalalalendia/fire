@@ -5,7 +5,8 @@ use fire_core::{
     DistributedOwnerAdvance, DistributedOwnerReimbursement, DistributedOwnerTerms,
     DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateTerms,
     DistributedRatePreviewRequest, DistributedRefinanceRequest, InterestDayCount, LoanRateChange,
-    Money, apply_distributed_refinance, calculate_distributed_cash, preview_distributed_rate, preview_distributed_refinance,
+    Money, apply_distributed_refinance, calculate_distributed_cash, preview_distributed_rate,
+    preview_distributed_refinance,
 };
 use rust_decimal::Decimal;
 

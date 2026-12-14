@@ -80,6 +80,7 @@ struct Report {
     lines: Vec<Line>,
     warnings: Vec<Value>,
     excluded: Vec<Value>,
+    reconciliation: Vec<Value>,
     totals: BTreeMap<Currency, Totals>,
 }
 
@@ -90,6 +91,7 @@ impl Report {
             lines: Vec::new(),
             warnings: Vec::new(),
             excluded: Vec::new(),
+            reconciliation: Vec::new(),
             totals: BTreeMap::new(),
         }
     }
@@ -149,7 +151,8 @@ impl Report {
             "on":self.scope.date,"person_id":self.scope.person,
             "basis":"personal_legal_net","source_history":"current_sources",
             "complete":self.warnings.is_empty(),"totals":totals,"lines":self.lines,
-            "warnings":self.warnings,"excluded":self.excluded
+            "warnings":self.warnings,"excluded":self.excluded,
+            "cash_reconciliation":self.reconciliation
         })))
     }
 }
@@ -233,8 +236,8 @@ pub(super) async fn get(
         .await?;
     let (current, _) = authorize(&mut tx, scope).await?;
     let mut report = Report::new(scope);
-    let coverage = distributed::load(&mut tx, &mut report).await?;
-    let cash_objects = cash::load(&mut tx, &mut report).await?;
+    let (cash_objects, exclusive_accounts) = cash::load(&mut tx, &mut report).await?;
+    let coverage = distributed::load(&mut tx, &mut report, &exclusive_accounts).await?;
     objects::load(&mut tx, &mut report, &coverage, &cash_objects).await?;
     tx.commit().await?;
     report.finish(current)

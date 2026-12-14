@@ -65,7 +65,7 @@ pub(super) async fn list(
     let page: Vec<_> = events.iter().skip(offset).take(100).collect();
     let keys: Vec<_> = page.iter().map(|event| event.key.clone()).collect();
     let evidence: Vec<(String, Value)> = sqlx::query_as(
-        "SELECT event_key,to_jsonb(m)-'profile_id'-'loan_id'
+        "SELECT event_key,(to_jsonb(m)-'profile_id'-'loan_id') || jsonb_build_object('expected_amount',m.expected_amount::text)
          FROM distributed_cash_match_status m
          WHERE profile_id=$1 AND loan_id=$2 AND revision=$3
            AND event_key=ANY($4) AND revoked_at IS NULL",
@@ -91,7 +91,7 @@ pub(super) async fn list(
         .map(|event| {
             let item = evidence.get(&event.key);
             let status = match item {
-                Some(value) if value["valid"] == true => "matched",
+                Some(value) if value["valid"].as_bool() == Some(true) => "matched",
                 Some(_) => "invalid",
                 None => "unmatched",
             };
@@ -124,7 +124,8 @@ pub(super) async fn candidates(
     let currency = serde_json::to_value(event.amount.currency).map_err(|_| ApiError::Internal)?;
     let currency = currency.as_str().ok_or(ApiError::Internal)?;
     let mut rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(e)-'profile_id'-'borrower_id' FROM distributed_cash_eligible_legs e
+        "SELECT (to_jsonb(e)-'profile_id'-'borrower_id') || jsonb_build_object('amount',e.amount::text)
+         FROM distributed_cash_eligible_legs e
          WHERE e.profile_id=$1 AND e.borrower_id=$2 AND e.happened_on=$3
            AND e.amount=$4 AND e.currency=$5
            AND NOT EXISTS(SELECT 1 FROM distributed_cash_matches m

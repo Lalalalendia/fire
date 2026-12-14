@@ -60,12 +60,7 @@ pub(in super::super) async fn get(
         // Economic shares are not unrestricted spending rights. Only an
         // account of the selected person, with no other recorded owner, is
         // admitted to this intentionally conservative liquidity model.
-        let sole = row.shares.as_ref().is_none_or(|shares| {
-            shares.0.len() == 1
-                && shares.0[0].person_id == scope.person
-                && shares.0[0].share_bps == 10_000
-        });
-        if row.person_id != scope.person || !sole {
+        if !row.exclusive(scope.person) {
             excluded.push(
                 json!({"id":row.id,"label":row.label,"currency":row.currency,
                 "balance":row.balance,"reason":"not_exclusively_owned"}),
@@ -97,7 +92,7 @@ pub(in super::super) async fn get(
         warnings.push("contract_payments_require_explicit_plans");
     }
     if diagnostics.distributed_loans > 0 {
-        warnings.push("distributed_flows_not_automatically_reconciled");
+        warnings.push("distributed_plans_require_explicit_account_plans");
     }
     if diagnostics.membership_changes > 0 {
         warnings.push("future_membership_not_applied");
@@ -106,7 +101,8 @@ pub(in super::super) async fn get(
         warnings.push("future_ledger_entries_excluded");
     }
     let mut distribution = Report::new(scope);
-    distributed::load(&mut tx, &mut distribution).await?;
+    let exclusive_accounts = ids.iter().copied().collect();
+    distributed::load(&mut tx, &mut distribution, &exclusive_accounts).await?;
     let reserves: BTreeMap<Currency, Decimal> = distribution
         .totals
         .into_iter()
@@ -126,6 +122,7 @@ pub(in super::super) async fn get(
         "complete":warnings.is_empty() && distribution.warnings.is_empty(),
         "warnings":warnings,"distributed_warnings":distribution.warnings,
         "excluded_accounts":excluded,"diagnostics":diagnostics,
+        "cash_reconciliation":distribution.reconciliation,
         "actual":actual,"plans":plans,"projection":projection
     })))
 }

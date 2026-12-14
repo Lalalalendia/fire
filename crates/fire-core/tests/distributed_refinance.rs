@@ -104,12 +104,16 @@ fn with_reimbursement() -> DistributedCashTerms {
         receipt("interest", 11, rub(300)),
         receipt("held", 11, rub(12_345)),
     ];
-    terms.owner.reimbursements.push(DistributedOwnerReimbursement {
-        date: date(6),
-        participant_id: "A".into(),
-        principal: rub(50_000),
-        interest: rub(0),
-    });
+
+    terms
+        .owner
+        .reimbursements
+        .push(DistributedOwnerReimbursement {
+            date: date(6),
+            participant_id: "A".into(),
+            principal: rub(50_000),
+            interest: rub(0),
+        });
     terms
         .private_terms
         .as_mut()
@@ -197,9 +201,18 @@ fn refinancing_moves_only_exact_bank_payoff_and_does_not_create_advances() {
     assert_eq!(result.personal_claims_at_transition, cents(25_041_918));
     assert_eq!(result.held_participant_cash_at_transition, rub(12_345));
     assert_eq!(result.participants[0].new_principal, cents(85_489_041));
-    assert_eq!(result.participants[0].personal_claim_at_transition, cents(10_041_918));
-    assert_eq!(result.participants[0].total_obligation_at_transition, cents(95_530_959));
-    assert_eq!(result.participants[1].personal_claim_at_transition, rub(150_000));
+    assert_eq!(
+        result.participants[0].personal_claim_at_transition,
+        cents(10_041_918)
+    );
+    assert_eq!(
+        result.participants[0].total_obligation_at_transition,
+        cents(95_530_959)
+    );
+    assert_eq!(
+        result.participants[1].personal_claim_at_transition,
+        rub(150_000)
+    );
     assert_eq!(calculate_distributed_cash(&source).unwrap(), before);
 }
 

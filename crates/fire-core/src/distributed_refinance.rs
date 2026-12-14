@@ -139,7 +139,9 @@ pub fn preview_distributed_refinance(
     let quoted = request
         .quoted_payoff
         .checked(currency, "сумма закрытия банка")?;
-    let fee = request.owner_cash_fee.checked(currency, "комиссия заёмщика")?;
+    let fee = request
+        .owner_cash_fee
+        .checked(currency, "комиссия заёмщика")?;
     let closing = at(base, request.refinance_on)?;
     let bank = &closing.owner.loan;
     let payoff = bank.bank_principal.amount + bank.bank_interest.amount;
@@ -174,7 +176,9 @@ pub fn preview_distributed_refinance(
         });
         let personal_amount = personal.map_or_else(
             || {
-                claim.map_or(Decimal::ZERO, |row| row.principal.amount + row.interest.amount)
+                claim.map_or(Decimal::ZERO, |row| {
+                    row.principal.amount + row.interest.amount
+                })
             },
             |row| row.remaining_claims.amount,
         );
@@ -188,7 +192,8 @@ pub fn preview_distributed_refinance(
             total_obligation_at_transition: money(principal + personal_amount),
         });
     }
-    let personal_total = private.map_or(closing.owner.owner_claims_total, |row| row.remaining_claims);
+    let personal_total =
+        private.map_or(closing.owner.owner_claims_total, |row| row.remaining_claims);
     if participants
         .iter()
         .map(|row| row.new_principal.amount)

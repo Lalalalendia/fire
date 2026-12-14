@@ -59,14 +59,20 @@ async fn preview(
     let (kind, result) = match request.change {
         Change::Rate(change) => (
             "rate",
-            json!(preview_distributed_rate(&terms, &change)
-                .map_err(|error| ApiError::Bad(error.to_string()))?),
+            json!(
+                preview_distributed_rate(&terms, &change)
+                    .map_err(|error| ApiError::Bad(error.to_string()))?
+            ),
         ),
         Change::Refinance(change) => (
             "refinance",
-            json!(preview_distributed_refinance(&terms, &change)
-                .map_err(|error| ApiError::Bad(error.to_string()))?),
+            json!(
+                preview_distributed_refinance(&terms, &change)
+                    .map_err(|error| ApiError::Bad(error.to_string()))?
+            ),
         ),
     };
-    Ok(Json(json!({"id":id,"revision":revision,"kind":kind,"proposal":result})))
+    Ok(Json(
+        json!({"id":id,"revision":revision,"kind":kind,"proposal":result}),
+    ))
 }

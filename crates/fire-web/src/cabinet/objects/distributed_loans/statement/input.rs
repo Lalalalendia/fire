@@ -42,12 +42,13 @@ fn parse_csv(input: &str) -> Result<Vec<DistributedStatementPayment>, ApiError> 
         return Err(bad());
     }
     let mut reader = csv::Reader::from_reader(input.as_bytes());
-    if !reader
-        .headers()
-        .map_err(|_| bad())?
-        .iter()
-        .eq(["external_id", "date", "principal", "interest", "currency"])
-    {
+    if !reader.headers().map_err(|_| bad())?.iter().eq([
+        "external_id",
+        "date",
+        "principal",
+        "interest",
+        "currency",
+    ]) {
         return Err(bad());
     }
     let mut rows = Vec::new();

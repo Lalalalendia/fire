@@ -50,10 +50,7 @@ fn identical_components_can_have_multiple_candidates() {
     let terms = loan();
     let statement = row("bank-a", 1, 150_000, 0);
     assert!(validate_statement_payments(&terms, std::slice::from_ref(&statement)).is_ok());
-    assert_eq!(
-        statement_payment_candidates(&terms, &statement),
-        vec![0, 1]
-    );
+    assert_eq!(statement_payment_candidates(&terms, &statement), vec![0, 1]);
 }
 
 #[test]

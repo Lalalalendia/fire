@@ -57,9 +57,8 @@ pub(super) async fn list(
     .await?
     .into_iter()
     .collect();
-    let mut rows: Vec<(String, DbJson<DistributedStatementPayment>, Option<i32>)> =
-        sqlx::query_as(
-            "SELECT p.source_ref,p.payload,m.payment_index
+    let mut rows: Vec<(String, DbJson<DistributedStatementPayment>, Option<i32>)> = sqlx::query_as(
+        "SELECT p.source_ref,p.payload,m.payment_index
              FROM distributed_statement_payments p
              LEFT JOIN distributed_statement_matches m
                ON m.profile_id=p.profile_id AND m.loan_id=p.loan_id
@@ -67,13 +66,13 @@ pub(super) async fn list(
              WHERE p.profile_id=$1 AND p.loan_id=$2
                AND ($4::text IS NULL OR p.external_id>$4)
              ORDER BY p.external_id LIMIT 101",
-        )
-        .bind(profile)
-        .bind(id)
-        .bind(revision)
-        .bind(page.after)
-        .fetch_all(&mut *tx)
-        .await?;
+    )
+    .bind(profile)
+    .bind(id)
+    .bind(revision)
+    .bind(page.after)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
     let next = if rows.len() > 100 {
         rows.pop();
@@ -88,9 +87,7 @@ pub(super) async fn list(
             let available: Vec<_> = candidates
                 .iter()
                 .copied()
-                .filter(|&index| {
-                    i32::try_from(index).is_ok_and(|index| !occupied.contains(&index))
-                })
+                .filter(|&index| i32::try_from(index).is_ok_and(|index| !occupied.contains(&index)))
                 .collect();
             let status = if matched.is_some() {
                 "matched"
@@ -110,5 +107,7 @@ pub(super) async fn list(
             })
         })
         .collect();
-    Ok(Json(json!({"revision":revision,"rows":rows,"next_cursor":next})))
+    Ok(Json(
+        json!({"revision":revision,"rows":rows,"next_cursor":next}),
+    ))
 }

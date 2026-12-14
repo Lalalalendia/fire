@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const visible=selector=>"Boolean(document.querySelector("+JSON.stringify(selector)+")?.getClientRects().length)";
+    const idle="document.querySelector('#cabinet-view-situations')?.getAttribute('aria-busy')!=='true'";
+    const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
+    const click=(selector,text=null)=>run((selector,text)=>{
+        const el=[...document.querySelectorAll(selector)].find(e=>text===null||e.textContent===text);
+        if(!el?.getClientRects().length||el.disabled)throw Error("Unavailable: "+selector+" "+text);
+        el.click();
+    },selector,text);
+    const submit=(selector,values)=>run((selector,values)=>{
+        const form=document.querySelector(selector);
+        for(const [name,value] of Object.entries(values)){
+            const field=form.elements.namedItem(name);
+            if(!field||field.disabled||!field.getClientRects().length)throw Error("Unavailable: "+name);
+            if(field.type==="checkbox")field.checked=value;else field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+            field.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+        if(!form.checkValidity())throw Error("Invalid form: "+selector);
+        form.querySelector('button[type="submit"]').click();
+    },selector,values);
+    const api=(path,body=null)=>run(async(path,body)=>{
+        const response=await fetch("/api/v1/cabinet"+path,body===null?undefined:{
+            method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        const data=await response.json();
+        if(!response.ok)throw Error(path+" "+response.status+" "+JSON.stringify(data));
+        return data;
+    },path,body);
+    const layout=async name=>{
+        assert.ok(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),name+" overflow");
+        assert.deepEqual(b.errors,[]);
+        await b.capture(join(folder,width+"-situation-"+name+".png"));
+    };
+    try{
+        await b.navigate(origin+"/cabinet#situations",visible("#object-access"));
+        const login="sit-ui-"+randomUUID().slice(0,12),password="situation fixture password";
+        await submit("#object-access",{mode:"register",login,password});
+        await b.wait(visible("#object-recovery-result"),"Registration");
+        await click("#object-hide-code");
+        const person=(await api("/people",{label:"Участник без аккаунта"})).id,asset=randomUUID();
+        await api("/objects",{id:asset,kind:"property",label:"Квартира"});
+        await b.navigate(origin+"/cabinet?situation-fixture=1#situations",visible("#situation-edit"));
+        await wait(visible("#situation-edit"),"Situation editor");
+        await run(()=>{
+            const start=document.querySelector("#situation-edit [name=starts_on]");
+            start.value="2026-01-01";
+        });
+        const add=async(kind,id,from,until)=>{
+            await click("#situation-edit button","+ Добавить продукт или человека");
+            await run((kind,id,from,until)=>{
+                const row=document.querySelector("#situation-member-rows > :last-child");
+                const select=row.querySelector("[data-member-kind]");
+                select.value=kind;select.dispatchEvent(new Event("change",{bubbles:true}));
+                row.querySelector("[data-member-id]").value=id;
+                row.querySelector("[data-member-from]").value=from;
+                row.querySelector("[data-member-until]").value=until;
+            },kind,id,from,until);
+        };
+        await add("object",asset,"2026-01-01","");
+        await add("person",person,"2026-01-10","2026-02-01");
+        await submit("#situation-edit",{label:"Моя финансовая ситуация",description:"Два участника состава",starts_on:"2026-01-01"});
+        await wait(visible("#situation-members"),"Created situation");
+        const list=await api("/situations"),id=list.situations[0].id,path="/situations/"+id;
+        assert.equal(list.situations.length,1);
+        assert.equal((await api(path)).members.length,2);
+        await layout("created");
+        await submit("#situation-date",{on:"2026-01-10"});
+        await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");
+        await submit("#situation-date",{on:"2026-02-01"});
+        await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-02-01: 1 из 2')","End exclusive");
+        await submit("#situation-edit",{label:"Ситуация изменена",description:"Вторая версия",starts_on:"2026-01-01",archived:false});
+        await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Saved revision");
+        assert.equal((await api(path)).revision,2);
+        await click("#cabinet-view-situations button","Показать версии");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 1')","History loaded");
+        await click("#cabinet-view-situations button","Просмотреть версию 1");
+        await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
+        assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
+        await layout("history");
+        await run(()=>{location.hash="settings";});
+        await b.wait("document.querySelector('#cabinet-view-situations').children.length===0","Leaving view clears data");
+        await run(()=>{location.hash="situations";});
+        await wait(visible("#situation-edit"),"Return to overview");
+        await click("#cabinet-view-situations button","Открыть ситуацию");
+        await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Reopen saved situation");
+        await click("#object-logout");
+        await b.wait(visible("#object-access")+" && document.querySelector('#cabinet-view-situations').children.length===0","Logout clears private data");
+        await submit("#object-access",{mode:"login",login,password});
+        await wait(visible("#situation-edit"),"Login restores overview");
+        assert.equal((await api(path)).revision,2);
+        assert.deepEqual(b.errors,[]);
+        console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
+    }finally{await b.close();}
+}

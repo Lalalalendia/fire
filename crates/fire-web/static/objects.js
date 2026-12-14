@@ -1,4 +1,5 @@
 import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
+import {showSituations,clearSituations} from "./situations.js";
 import {renderFields, readSettings, renderResult} from "./object-settings.js";
 import {cardStatus, renderCardPreview} from "./object-cards.js";
 import {showMovements} from "./object-movements.js";
@@ -149,7 +150,7 @@ function hidePrivate() {
   clearBills();
   clearCalendar();
   clearCalendarActivity();
-  clearSavedStrategies();clearDistributedLoans();
+  clearSavedStrategies();clearDistributedLoans();clearSituations();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -181,7 +182,7 @@ function renderPeople() {
   }));
 }
 const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
-const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки",distributed:"распределённые кредиты"};
+const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки",distributed:"распределённые кредиты",situations:"финансовые ситуации"};
 function selectedView() {
   const view=location.hash.slice(1);
   return viewLinks.some(link=>link.dataset.view===view)?view:"objects";
@@ -258,6 +259,7 @@ function ensureView(name) {
       setupSavedStrategies(people,scopedApi,scopedReport);
       showSavedStrategies();
     }else if(name==="distributed")await showDistributedLoans(people,scopedApi,scopedReport,alive);
+    else if(name==="situations")await showSituations(scopedApi,scopedReport,alive);
     else if(name==="settings")renderPeople();
     if(alive())state.status="ready";
   }).catch(error=>{
@@ -285,6 +287,7 @@ window.addEventListener("hashchange",()=>{
   if(!path&&overviewReady){
     if(selectedView()!=="settings")sessionPanel.close();
     if(selectedView()!=="distributed"){viewStates.delete("distributed");clearDistributedLoans();}
+    if(selectedView()!=="situations"){viewStates.delete("situations");clearSituations();}
     report();
     showOverviewView();
   }
@@ -475,7 +478,7 @@ async function refresh() {
   showLoading("Загружаем кабинет…");
   if(!path){
     portfolioReport=null;linkedCards.clear();
-    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();clearDistributedLoans();
+    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();clearDistributedLoans();clearSituations();
   }
   try {
     // Both endpoints independently verify the session on the server.

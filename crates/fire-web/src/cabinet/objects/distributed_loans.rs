@@ -1,5 +1,6 @@
 mod forecast;
 mod payment_preview;
+mod statement;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +24,7 @@ pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(payment_preview::routes())
         .merge(forecast::routes())
+        .merge(statement::routes())
         .route("/api/v1/cabinet/distributed-loans", get(list).post(create))
         .route(
             "/api/v1/cabinet/distributed-loans/{id}",

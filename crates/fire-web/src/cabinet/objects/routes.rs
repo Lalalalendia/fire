@@ -46,6 +46,42 @@ pub(super) fn routes() -> Router<Cabinet> {
             }),
         )
         .merge(ownership::routes())
+        .route(
+            "/distributed-loan-controls.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loan-controls.js"),
+                )
+            }),
+        )
+        .route(
+            "/distributed-loan-payment.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loan-payment.js"),
+                )
+            }),
+        )
+        .route(
+            "/distributed-loan-review.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loan-review.js"),
+                )
+            }),
+        )
+        .route(
+            "/distributed-loans.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loans.js"),
+                )
+            }),
+        )
         .merge(distributed_loans::routes())
         .merge(distributed_bank::routes())
         .merge(movements::routes())

@@ -9,6 +9,7 @@ mod dated_loan_state;
 mod day_count;
 mod deposit;
 mod distributed_loan;
+mod distributed_owner;
 mod loan;
 mod loan_balance;
 mod loan_calendar;
@@ -37,6 +38,10 @@ pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
 pub use distributed_loan::{
     DistributedLoanAllocation, DistributedLoanBalance, DistributedLoanPayment,
     DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms, calculate_distributed_loan,
+};
+pub use distributed_owner::{
+    DistributedOwnerAdvance, DistributedOwnerClaim, DistributedOwnerReimbursement,
+    DistributedOwnerResult, DistributedOwnerTerms, calculate_distributed_owner,
 };
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;

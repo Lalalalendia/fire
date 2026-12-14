@@ -1,4 +1,5 @@
 import {node,field,button,form,fields,table,pages,today} from "./distributed-loan-controls.js";
+import {formatMoney} from "./object-cards.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -254,6 +255,92 @@ function memberRows(parent,snapshot){
   }));
   parent.append(node("p","Состав не является сводкой капитала. Связанные банковские кредиты, распределённые кредиты и маржинальные продукты могут описывать одни и те же обязательства. Суммы здесь не складываются.","muted-copy"));
 }
+const eventCategories={ledger:"Проведено в журнале",recorded:"Записано в продукте",planned:"План",
+  snapshot:"Остаток / оценка",contract:"Условия",structure:"Состав / связи",evidence:"Связанная запись"};
+const eventKinds={member_added:"Включение в ситуацию",member_removed:"Исключение из ситуации",
+  link_started:"Начало связи",link_ended:"Окончание связи",ledger_operation:"Операция журнала",
+  planned_movement:"Плановый платёж",valuation:"Оценка стоимости",ownership:"Распределение собственности",
+  portfolio_trade:"Операция портфеля",portfolio_mark:"Котировка",product_opening:"Начальный остаток",
+  loan_prepayment:"Досрочное погашение",rate_change:"Изменение ставки",margin_balance:"Маржинальный остаток",
+  margin_tariff:"Тариф маржи",minimum_payment:"Минимальный платёж",distributed_opening:"Исходный банковский долг",
+  distributed_balance:"Сохранённый расчёт кредита",bank_payment:"Банковский платёж",
+  participant_receipt:"Получено от участника",participant_refund:"Возвращено участнику",
+  owner_reimbursement:"Возмещение личного аванса",private_interest:"Уплата внутренних процентов",
+  refinance:"Рефинансирование",contribution:"Согласованный взнос"};
+function timelineSummary(row,names){
+  const d=row.data;
+  if(row.kind==="ledger_operation"){
+    const cash=d.entries.filter(entry=>entry.account_kind==="cash");
+    return cash.length?cash.map(entry=>entry.label+": "+formatMoney(entry)).join("; "):"Без денежного счёта";
+  }
+  if(row.kind==="member_added"||row.kind==="member_removed")return names.get(key(d.kind,d.id))??d.id;
+  if(row.kind==="link_started"||row.kind==="link_ended")return [
+    names.get(key(d.from_kind,d.from_id)),relations[d.kind],names.get(key(d.to_kind,d.to_id))].join(" · ");
+  if(row.kind==="bank_payment")return "Тело: "+formatMoney(d.bank_principal)+"; проценты: "+formatMoney(d.bank_interest);
+  if(row.kind==="distributed_balance")return "Банк: "+formatMoney(d.bank_principal)+"; проценты: "+formatMoney(d.bank_interest)+
+    "; личные требования: "+formatMoney(d.owner_claims)+"; удержано: "+formatMoney(d.cash_held);
+  if(row.kind==="owner_reimbursement")return "Тело: "+formatMoney(d.principal)+"; проценты: "+formatMoney(d.interest);
+  if(row.kind==="refinance")return "Новый долг: "+formatMoney(d.quoted_payoff)+"; комиссия: "+formatMoney(d.owner_cash_fee);
+  if(row.kind==="portfolio_trade"){
+    const t=d.trade;return ({buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"})[t.kind]+
+      " "+t.instrument+" · "+t.quantity+" · "+formatMoney(t.price)+" · комиссия "+formatMoney(t.fee);
+  }
+  if(row.kind==="portfolio_mark")return d.mark.instrument+" · "+formatMoney(d.mark.price);
+  if(row.kind==="rate_change")return String(d.annual_percent)+"%";
+  if(d.value?.currency)return formatMoney(d.value);
+  if(d.debt?.currency)return formatMoney(d.debt);
+  if(d.amount?.currency)return formatMoney(d.amount);
+  if(d.currency&&d.amount!==undefined)return formatMoney({amount:d.amount,currency:d.currency})+
+    (d.remaining===undefined?"":" · осталось "+formatMoney({amount:d.remaining,currency:d.currency}));
+  return "—";
+}
+function timelinePanel(parent,state,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-timeline";
+  const output=node("div",undefined,"stack");output.id="situation-timeline-result";
+  const names=new Map(snapshot.members.map(row=>[key(row.kind,row.id),sourceName(row)]));
+  let cursor=null,lastQuery=null,page=0;
+  const alive=()=>state.active()&&panel.isConnected;
+  async function load(query,after){
+    output.replaceChildren(node("p","Загрузка хронологии…"));
+    const params=new URLSearchParams(query);
+    if(after){params.set("after_date",after.date);params.set("after_key",after.key);}
+    try{
+      const data=await state.api(path(snapshot.id)+"/timeline?"+params);
+      if(!alive())return;
+      if(data.revision!==snapshot.revision)throw Error("Версия состава изменилась.");
+      cursor=data.next_cursor;lastQuery=query;page=after?page+1:1;
+      output.replaceChildren(node("p","Страница "+page+" · событий "+data.rows.length));
+      if(data.current_revision!==snapshot.revision)output.append(node("p","Исторический состав; данные источников актуальные."));
+      if(!data.rows.length)output.append(node("p","В выбранном периоде нет событий."));
+      for(const row of data.rows){
+        const detail=node("details",undefined,"event-editor stack");detail.dataset.eventKey=row.key;
+        const summary=node("summary",row.date+" · "+(eventKinds[row.kind]??row.kind)+" · "+eventCategories[row.category]);
+        detail.append(summary,node("p",row.label),node("p",timelineSummary(row,names)));
+        if(row.data.related_distributed_contract)detail.append(node("p","Связанный распределённый кредит: возможное пересечение записей.","muted-copy"));
+        const raw=node("pre",JSON.stringify({source:row.source,source_id:row.source_id,
+          source_revision:row.source_revision,data:row.data},null,2));
+        raw.style.whiteSpace="pre-wrap";raw.style.overflowWrap="anywhere";
+        detail.append(node("p","Исходные данные"),raw);output.append(detail);
+      }
+      if(cursor)output.append(button("Следующие события",()=>state.run(()=>load(lastQuery,cursor))));
+      if(page>1)output.append(button("К началу хронологии",()=>state.run(()=>load(lastQuery,null))));
+    }catch(error){if(alive())output.replaceChildren(node("p","Не удалось загрузить хронологию."));throw error;}
+  }
+  const end=snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on;
+  const year=new Date(end+"T00:00:00Z");year.setUTCDate(year.getUTCDate()-365);
+  const recent=year.toISOString().slice(0,10);
+  const el=form(panel,"situation-timeline-filter","Период и тип событий",el=>state.run(async()=>{
+    const v=fields(el),query={revision:String(snapshot.revision),from:v.from,through:v.through};
+    if(v.category)query.category=v.category;
+    await load(query,null);
+  }));
+  panel.prepend(node("h3","Хронология ситуации"),node("p","Факты журнала, записи продуктов, планы и оценки показаны раздельно. Это не сумма денежных потоков. Источник может быть исправлен после предыдущего просмотра; внутри дня порядок условный.","muted-copy"));
+  field(el,"from","С даты",{type:"date",value:snapshot.starts_on>recent?snapshot.starts_on:recent});
+  field(el,"through","По дату",{type:"date",value:end});
+  field(el,"category","Тип",{options:[["","Все события"],...Object.entries(eventCategories)],required:false});
+  el.append(button("Показать хронологию",null,"submit"));panel.append(output);parent.append(panel);
+}
+
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
@@ -269,6 +356,7 @@ function details(parent,state){
   const membership=node("section",undefined,"panel parameters stack");membership.id="situation-members";
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
   linkRows(parent,snapshot);
+  timelinePanel(parent,state,snapshot);
   if(!readonly)editor(parent,state,snapshot);
   else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));
   const history=node("section",undefined,"panel parameters stack"),output=node("div",undefined,"stack");

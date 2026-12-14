@@ -146,7 +146,9 @@ async fn create(
     .await?
     .ok_or(ApiError::NotFound)?;
     if !matches!(kind.as_str(), "loan" | "mortgage") {
-        return Err(ApiError::Bad("Выберите действующий банковский кредит.".into()));
+        return Err(ApiError::Bad(
+            "Выберите действующий банковский кредит.".into(),
+        ));
     }
     let mut persons = shares.clone();
     persons.insert(borrower);
@@ -347,14 +349,12 @@ async fn history(
     Query(page): Query<RevisionPage>,
 ) -> Result<Json<Value>, ApiError> {
     let profile = auth::profile(&cabinet, &headers).await?;
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM distributed_loans WHERE profile_id=$1 AND id=$2",
-    )
-    .bind(profile)
-    .bind(id)
-    .fetch_optional(&cabinet.pool)
-    .await?
-    .ok_or(ApiError::NotFound)?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM distributed_loans WHERE profile_id=$1 AND id=$2")
+        .bind(profile)
+        .bind(id)
+        .fetch_optional(&cabinet.pool)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     let mut rows = sqlx::query_scalar::<_, Value>(
         "SELECT jsonb_build_object('revision',revision,'label',label,
             'calculation_version',calculation_version,'created_at',created_at,

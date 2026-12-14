@@ -70,7 +70,9 @@ async fn save(
     // Never accept a client-supplied result. Recompute the exact variant
     // using one consistent read snapshot and the supplied baseline token.
     let Json(result) = calculate_preview(cabinet.clone(), headers, id, input.request).await?;
-    let current = result["current_revision"].as_i64().ok_or(ApiError::Internal)?;
+    let current = result["current_revision"]
+        .as_i64()
+        .ok_or(ApiError::Internal)?;
     let bytes = serde_json::to_vec(&result).map_err(|_| ApiError::Internal)?;
     if bytes.len() > MAX_BYTES {
         return Err(invalid("Слишком большой результат для сохранения."));

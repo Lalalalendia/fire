@@ -141,15 +141,16 @@ fn sale_blocked(source: &Source) -> bool {
     source.collateral
         || source.future_actuals
         || source.linked_plans.iter().any(|plan| {
-            plan.matched_at_fact < plan.amount.abs()
-                || plan.matched_total != plan.matched_at_fact
+            plan.matched_at_fact < plan.amount.abs() || plan.matched_total != plan.matched_at_fact
         })
 }
 
 fn future(date: NaiveDate, context: &Context<'_>) -> Result<(), ApiError> {
     check_date(date, context)?;
     if date <= context.date {
-        return Err(invalid("Изменение существующего продукта должно быть после даты факта."));
+        return Err(invalid(
+            "Изменение существующего продукта должно быть после даты факта.",
+        ));
     }
     Ok(())
 }
@@ -165,7 +166,9 @@ fn generated(
     let key = format!("sit-07d:{reason}:{date}");
     let id = Uuid::new_v5(&source.id, key.as_bytes());
     if !used.insert(id) {
-        return Err(invalid("Конфликт идентификаторов платежей существующего продукта."));
+        return Err(invalid(
+            "Конфликт идентификаторов платежей существующего продукта.",
+        ));
     }
     Ok(Plan {
         id,
@@ -203,15 +206,24 @@ fn property(
         }
         (None, Some(sale)) => {
             if sale_blocked(source) {
-                return Err(invalid("Продажа недоступна: есть залог, будущие операции или неисполненные планы."));
+                return Err(invalid(
+                    "Продажа недоступна: есть залог, будущие операции или неисполненные планы.",
+                ));
             }
             future(sale.date, context)?;
             check_amount(sale.proceeds, currency)?;
             if account_currency(context, sale.account_id)? != currency {
-                return Err(invalid("Валюта денежного счёта должна совпадать с валютой актива."));
+                return Err(invalid(
+                    "Валюта денежного счёта должна совпадать с валютой актива.",
+                ));
             }
             plans.push(generated(
-                source, sale.account_id, sale.date, sale.proceeds.amount, "продажа", used,
+                source,
+                sale.account_id,
+                sale.date,
+                sale.proceeds.amount,
+                "продажа",
+                used,
             )?);
             (sale.proceeds.amount, Decimal::ZERO)
         }
@@ -252,10 +264,24 @@ pub(super) fn apply(
             .find(|source| source.id == id)
             .ok_or_else(|| invalid("Нужен собственный продукт с оценкой на дату факта."))?;
         let effect = match amendment {
-            Amendment::Loan { rate_changes, prepayments, .. } =>
-                loan::apply(source, rate_changes, prepayments, changes, context, plans, used)?,
-            Amendment::Property { horizon_value, sale, .. } =>
-                property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
+            Amendment::Loan {
+                rate_changes,
+                prepayments,
+                ..
+            } => loan::apply(
+                source,
+                rate_changes,
+                prepayments,
+                changes,
+                context,
+                plans,
+                used,
+            )?,
+            Amendment::Property {
+                horizon_value,
+                sale,
+                ..
+            } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
         };
         let currency = source.value.currency;
         let money = |amount| Money::new(amount, currency);
@@ -263,10 +289,12 @@ pub(super) fn apply(
         total.cash += effect.cash;
         total.assets += effect.assets;
         total.debt += effect.debt;
-        results.push(json!({"object_id":id,"label":source.label,"revision":source.revision,
+        results.push(
+            json!({"object_id":id,"label":source.label,"revision":source.revision,
             "cash_delta":money(effect.cash),"assets_delta":money(effect.assets),
             "debt_delta":money(effect.debt),
-            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}));
+            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}),
+        );
     }
     let totals = totals.into_iter().map(|(currency,total)| {
         let money = |amount| Money::new(amount,currency);

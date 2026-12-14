@@ -49,22 +49,35 @@ fn verify_plans(
     for row in &source.linked_plans {
         if row.due_on <= context.date {
             if row.matched_at_fact != row.amount.abs() || row.matched_total != row.matched_at_fact {
-                return Err(invalid("У кредита есть неисполненные или несверенные прошлые платежи."));
+                return Err(invalid(
+                    "У кредита есть неисполненные или несверенные прошлые платежи.",
+                ));
             }
             continue;
         }
-        if !row.generated || !row.matched_total.is_zero() || row.account_id != account
+        if !row.generated
+            || !row.matched_total.is_zero()
+            || row.account_id != account
             || !row.amount.is_sign_negative()
         {
-            return Err(invalid("Нужен полностью неисполненный автоматический график на выбранном счёте."));
+            return Err(invalid(
+                "Нужен полностью неисполненный автоматический график на выбранном счёте.",
+            ));
         }
-        let plan = context.plans.iter().find(|plan| plan.id == row.id)
+        let plan = context
+            .plans
+            .iter()
+            .find(|plan| plan.id == row.id)
             .ok_or_else(|| invalid("Платёж кредита не входит в денежный контур."))?;
-        if plan.amount != row.amount || plan.remaining != row.amount.abs()
-            || plan.due_on != row.due_on || plan.account_id != account
+        if plan.amount != row.amount
+            || plan.remaining != row.amount.abs()
+            || plan.due_on != row.due_on
+            || plan.account_id != account
             || plan.currency != source.value.currency
         {
-            return Err(invalid("Исходный план кредита расходится с денежным прогнозом."));
+            return Err(invalid(
+                "Исходный план кредита расходится с денежным прогнозом.",
+            ));
         }
         if !ids.insert(row.id) {
             return Err(ApiError::Internal);
@@ -72,13 +85,17 @@ fn verify_plans(
         *actual.entry(row.due_on).or_default() += row.amount;
     }
     if &actual != expected {
-        return Err(invalid("Сначала сформируйте и проверьте автоматический график кредита."));
+        return Err(invalid(
+            "Сначала сформируйте и проверьте автоматический график кредита.",
+        ));
     }
     if changes.iter().any(|change| match change {
         Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => ids.contains(plan_id),
         _ => false,
     }) {
-        return Err(invalid("Не изменяйте вручную планы кредита, пересчитанного в сценарии."));
+        return Err(invalid(
+            "Не изменяйте вручную планы кредита, пересчитанного в сценарии.",
+        ));
     }
     Ok(ids)
 }
@@ -88,10 +105,22 @@ fn preserves_past(
     alternative: &DatedLoanSchedule,
     date: NaiveDate,
 ) -> bool {
-    baseline.payments.iter().filter(|row| row.payment.date <= date)
-        .eq(alternative.payments.iter().filter(|row| row.payment.date <= date))
-        && baseline.prepayments.iter().filter(|row| row.allocation.date <= date)
-            .eq(alternative.prepayments.iter().filter(|row| row.allocation.date <= date))
+    baseline
+        .payments
+        .iter()
+        .filter(|row| row.payment.date <= date)
+        .eq(alternative
+            .payments
+            .iter()
+            .filter(|row| row.payment.date <= date))
+        && baseline
+            .prepayments
+            .iter()
+            .filter(|row| row.allocation.date <= date)
+            .eq(alternative
+                .prepayments
+                .iter()
+                .filter(|row| row.allocation.date <= date))
 }
 
 pub(super) fn apply(
@@ -103,35 +132,51 @@ pub(super) fn apply(
     plans: &mut Vec<Plan>,
     used: &mut BTreeSet<Uuid>,
 ) -> Result<Effect, ApiError> {
-    if !matches!(source.kind.as_str(), "loan" | "mortgage") || source.future_actuals
-        || rate_changes.len() > 100 || prepayments.len() > 100
+    if !matches!(source.kind.as_str(), "loan" | "mortgage")
+        || source.future_actuals
+        || rate_changes.len() > 100
+        || prepayments.len() > 100
         || (rate_changes.is_empty() && prepayments.is_empty())
     {
         return Err(invalid("Проверьте изменения существующего кредита."));
     }
     let currency = source.value.currency;
-    let account = source.binding_account
+    let account = source
+        .binding_account
         .ok_or_else(|| invalid("У кредита нет привязанного денежного счёта."))?;
     if account_currency(context, account)? != currency {
         return Err(invalid("Валюта счёта кредита не совпадает с остатком."));
     }
     let settings = source.settings.as_ref().ok_or(ApiError::Internal)?;
-    if settings["terms"]["prepayments"].as_array().is_some_and(|events|
-        events.iter().any(|event| event["status"] == "recorded"
-            && serde_json::from_value::<NaiveDate>(event["date"].clone())
-                .is_ok_and(|date| date > context.date)))
+    if settings["terms"]["prepayments"]
+        .as_array()
+        .is_some_and(|events| {
+            events.iter().any(|event| {
+                event["status"] == "recorded"
+                    && serde_json::from_value::<NaiveDate>(event["date"].clone())
+                        .is_ok_and(|date| date > context.date)
+            })
+        })
     {
-        return Err(invalid("После даты факта уже есть записанные досрочные платежи."));
+        return Err(invalid(
+            "После даты факта уже есть записанные досрочные платежи.",
+        ));
     }
     let terms = crate::cabinet::objects::calculations::scenario_loan(settings, context.date)?;
     let opening = schedule(terms.clone(), context.date)?;
     if opening.outstanding_principal != source.value || source.value.amount.is_zero() {
-        return Err(invalid("Оценка основного долга на дату факта не совпадает с расчётным остатком."));
+        return Err(invalid(
+            "Оценка основного долга на дату факта не совпадает с расчётным остатком.",
+        ));
     }
-    if opening.payments.iter().any(|row|
-        (row.payment.date <= context.date) != (row.accrual_through <= context.date))
+    if opening
+        .payments
+        .iter()
+        .any(|row| (row.payment.date <= context.date) != (row.accrual_through <= context.date))
     {
-        return Err(invalid("Дата факта находится между отсечкой процентов и списанием платежа."));
+        return Err(invalid(
+            "Дата факта находится между отсечкой процентов и списанием платежа.",
+        ));
     }
     let baseline = schedule(terms.clone(), context.through)?;
     let expected = cash(&baseline, context);
@@ -155,15 +200,26 @@ pub(super) fn apply(
         return Err(invalid("Изменение затрагивает расчёт до даты факта."));
     }
     let alternative = schedule(amended, context.through)?;
-    if alternative.prepayments.iter().any(|row|
-        row.allocation.date > context.date && !row.allocation.excess.amount.is_zero())
+    if alternative
+        .prepayments
+        .iter()
+        .any(|row| row.allocation.date > context.date && !row.allocation.excess.amount.is_zero())
     {
-        return Err(invalid("Досрочный взнос превышает оставшуюся задолженность."));
+        return Err(invalid(
+            "Досрочный взнос превышает оставшуюся задолженность.",
+        ));
     }
     let next = cash(&alternative, context);
     plans.retain(|plan| !replaced.contains(&plan.id));
     for (&date, &amount) in &next {
-        plans.push(generated(source, account, date, amount, "изменённый график", used)?);
+        plans.push(generated(
+            source,
+            account,
+            date,
+            amount,
+            "изменённый график",
+            used,
+        )?);
     }
     let base_cash: Decimal = expected.values().sum();
     let next_cash: Decimal = next.values().sum();

@@ -109,6 +109,29 @@ fn same_opening(old: &DistributedCashTerms, new: &DistributedCashTerms) -> bool 
         && opening_shares(old) == opening_shares(new)
 }
 
+fn same_closed_contracts(old: &DistributedCashTerms, new: &DistributedCashTerms) -> bool {
+    let a = &old.owner.loan;
+    let b = &new.owner.loan;
+    if a.refinancings != b.refinancings {
+        return false;
+    }
+    let Some(last) = a.refinancings.last() else {
+        return true;
+    };
+    let count = last.after_payment_count;
+    let closed_rates = |terms: &fire_core::DistributedLoanTerms| {
+        terms
+            .rate_changes
+            .iter()
+            .filter(|change| change.effective_on <= last.date)
+            .map(|change| (change.effective_on, change.annual_percent))
+            .collect::<BTreeMap<_, _>>()
+    };
+    a.payments.get(..count) == b.payments.get(..count)
+        && closed_rates(a) == closed_rates(b)
+        && b.as_of >= last.date
+}
+
 async fn insert_revision(
     conn: &mut PgConnection,
     profile: Uuid,
@@ -125,7 +148,9 @@ async fn insert_revision(
     .bind(id)
     .bind(revision)
     .bind(snapshot.label)
-    .bind(if snapshot.terms.private_terms.is_some() {
+    .bind(if !snapshot.terms.owner.loan.refinancings.is_empty() {
+        "dist-11b"
+    } else if snapshot.terms.private_terms.is_some() {
         PRIVATE_CALCULATION_VERSION
     } else {
         BASE_CALCULATION_VERSION
@@ -145,6 +170,9 @@ async fn create(
     cabinet.check_origin(&headers)?;
     let profile = auth::profile(&cabinet, &headers).await?;
     let name = label(&request.label)?;
+    if !request.terms.owner.loan.refinancings.is_empty() {
+        return Err(ApiError::Bad("Рефинансирование требует отдельной операции.".into()));
+    }
     let result = calculate(&request.terms)?;
     let borrower = person_id(&request.terms.owner.owner_id)?;
     let shares: BTreeSet<Uuid> = opening_shares(&request.terms)
@@ -219,6 +247,17 @@ async fn create(
         },
     )
     .await?;
+    sqlx::query(
+        "INSERT INTO distributed_loan_contracts
+         (profile_id,loan_id,contract_index,bank_object_id,start_revision,starts_on)
+         VALUES ($1,$2,0,$3,1,$4)",
+    )
+    .bind(profile)
+    .bind(request.id)
+    .bind(request.bank_object_id)
+    .bind(request.terms.owner.loan.balance_on)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({"id":request.id,"revision":1,"result":result})))
 }
@@ -253,6 +292,11 @@ async fn update(
     .bind(current)
     .fetch_one(&mut *tx)
     .await?;
+    if !same_closed_contracts(&old.0, &request.terms) {
+        return Err(ApiError::Bad(
+            "Закрытые банковские договоры и операции рефинансирования неизменяемы.".into(),
+        ));
+    }
     let result = calculate(&request.terms)?;
     if !same_opening(&old.0, &request.terms) {
         return Err(ApiError::Bad(
@@ -330,7 +374,10 @@ async fn snapshot(
     revision: Option<i64>,
 ) -> Result<Json<Value>, ApiError> {
     let row = sqlx::query_scalar::<_, Value>(
-        "SELECT jsonb_build_object('id',l.id,'bank_object_id',l.bank_object_id,
+        "SELECT jsonb_build_object('id',l.id,'bank_object_id',(SELECT c.bank_object_id
+                FROM distributed_loan_contracts c WHERE c.profile_id=l.profile_id
+                AND c.loan_id=l.id AND c.start_revision<=r.revision
+                ORDER BY c.contract_index DESC LIMIT 1),
             'borrower_id',l.borrower_id,'label',r.label,'revision',r.revision,
             'calculation_version',r.calculation_version,'terms',r.terms,
             'result',r.result,'created_at',r.created_at)

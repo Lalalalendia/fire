@@ -110,6 +110,12 @@ impl WeightedInterest {
         }
     }
 
+    /// Exact whole minor units and fractional numerator for a nonnegative accrual.
+    /// Factors using the same day-count convention share a divisor.
+    pub(crate) fn minor_parts(self) -> (i128, i128) {
+        (self.numerator / self.divisor, self.numerator % self.divisor)
+    }
+
     pub(crate) fn rounded(self) -> Decimal {
         Decimal::from_i128_with_scale((self.numerator + self.divisor / 2) / self.divisor, 2)
     }

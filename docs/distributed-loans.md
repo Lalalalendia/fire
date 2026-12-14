@@ -1,0 +1,101 @@
+# Distributed loans
+
+DIST-01 is a calculation model, not a persisted cabinet or payment service.
+
+One bank principal is allocated in exact currency units to 1–100 participants.
+The opening shares must sum to the bank principal. The opening date excludes
+accrual; each bank payment date includes accrual on the preceding balance.
+Same-day payments replay in supplied order. Rate history and actual day basis
+reuse the existing payoff engine. Interest is rounded at each bank payment
+and the final estimate, first on the aggregate; participant minor units use
+largest remainder with stable participant ID tie-breaking.
+
+Bank payment components are explicit inputs. Interest must be cleared globally
+before principal is reduced. Allocations must sum to both confirmed components
+and may not exceed individual balances. A participant may fund another's
+interest; the funding transfer is not the allocation and is outside this stage.
+No bank fees, penalties, opening accrued interest, or alternative bank rounding
+are supported in this initial model. Incompatible statements are rejected,
+not silently reconciled. The result is a calculation, not a verified bank balance.
+
+## Independent example
+
+2,000,000 RUB at 21%, ACT/365, two equal participants, ten days:
+aggregate interest = 2,000,000 * 0.21 * 10 / 365 = 11,506.85 RUB.
+A receives 5,753.43 and B 5,753.42. Bank applies 200,000 principal to A.
+Over the next ten days the aggregate interest is 10,356.16 RUB:
+A 4,602.74, B 5,753.42. Principal remains 800,000 and 1,000,000.
+
+## Owner funding (DIST-01B)
+
+The legal bank borrower can have no initial economic share, or have one of
+the existing shares. Each confirmed bank allocation may be partly funded by
+the owner. Such funding for another participant creates an interest-free
+reimbursement claim, with principal and paid bank interest tracked separately.
+The unfunded remainder is attributed to the respective participant; other
+third-party funding is not supported by this wrapper yet. Paying the owner's
+own allocation does not create a claim.
+
+A direct reimbursement reduces the claim, not the bank loan. Bank payments
+on a date are processed before reimbursements on that date. Reimbursements
+before the advance or above its component balance are rejected. The result
+reports gross bank cash paid by the owner, advances, recovered funds, net
+cash outflow, outstanding claims and each participant's total obligation.
+It measures principal exposure, not probability of default.
+
+Example: owner pays 300,000 RUB principal at inception, 150,000 per
+participant. Bank principal is 1,700,000; claims are 150,000 each. The
+participants still owe 1,000,000 principal each. At 21% ACT/365, 10 days
+afterward the aggregate bank interest is 9,780.82. A reimbursement of
+50,000 to the owner reduces their claim to 100,000, not bank principal.
+
+Private interest, gifts/forgiveness, funding before the actual bank
+application, other payers, and scenario projections require explicit
+future terms/events. The initial interest-free policy must not be used
+to infer or rewrite an existing agreement.
+
+## Cash received versus bank application (DIST-01C)
+
+All participant money in this layer is transferred through the owner. Receipts
+and refunds carry unique source IDs and dates. The bank allocation, its owner
+funded portion and the claim reimbursement remain separate events. The same
+receipt cannot fund both the bank and a reimbursement. Funds are tracked per
+participant; a payment for A cannot silently use funds held for B.
+
+For each date replay receipts first, confirmed bank payments in input order,
+direct claim reimbursements, then refunds. This is a declared date-only
+convention, not intraday bank reconciliation. The model rejects negative
+participant cash and duplicated receipt/refund IDs. The input must describe
+all movements from the opening date; no opening cash balance is assumed.
+A receipt by itself neither reduces bank principal nor settles a claim.
+
+The per-person identity is received = bank applications funded by participant
++ reimbursements to owner + refunds + unapplied cash. The owner cash exposure
+from personal funding excludes unapplied cash; net account outflow subtracts
+cash held for participants from that exposure. Both figures are reported.
+The latter is an account-flow calculation, not available personal liquidity.
+
+Example: owner closes a 2,000,000 RUB bank loan with personal funds. A later
+transfers 400,000, 300,000 is applied to reimbursement, and 50,000 is refunded.
+Bank balance remains zero. Claims on A and B total 1,700,000; held cash is
+50,000 and the owner's net account outflow is 1,650,000.
+
+This layer requires explicit attribution for actual bank payments. Direct
+participant-to-bank transfers, other funding sources, opening cash balances,
+intraday ordering and immutable database references require later work.
+
+## Next stages
+
+- DIST-02: persistent bank loan and participant links, revisions and access.
+- DIST-03: broader accrual policies and statement reconciliation.
+- DIST-04: participant transfers, bank applications and explicit funding attribution.
+- DIST-05: advances, reimbursement claims, arrears and reversals.
+- DIST-06: participant schedules and scenario forecasts.
+- DIST-07: statement import and discrepancy review.
+- DIST-08/09: owner and participant UI, authorization and privacy.
+- DIST-10: reminders.
+- DIST-11: refinancing and changed terms.
+- DIST-12: independent oracle, property and end-to-end testing.
+
+Do not deploy the calculation as a complete debt ledger until funding attribution,
+reconciliation, and access controls are implemented.

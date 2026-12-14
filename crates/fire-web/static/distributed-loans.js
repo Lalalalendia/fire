@@ -9,7 +9,7 @@ const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
 let session=null;
 export function clearDistributedLoans(){
-  session=null;root()?.replaceChildren();
+  session=null;const el=root();el?.replaceChildren();el?.removeAttribute("aria-busy");
 }
 export async function showDistributedLoans(people,api,report,alive){
   clearDistributedLoans();

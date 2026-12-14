@@ -8,6 +8,7 @@ use crate::distributed_loan::{
     DistributedLoanResult, DistributedLoanTerms, calculate_distributed_loan,
 };
 use crate::loan_balance::MAX_LOAN_PAYMENTS;
+use crate::money::check_amount;
 use crate::{CalculationError, Money};
 
 /// The owner funds part of another participant's confirmed bank allocation.
@@ -58,6 +59,8 @@ pub struct DistributedOwnerResult {
     pub owner_reimbursed: Money,
     pub owner_claims_total: Money,
     pub owner_net_cash_outflow: Money,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_refinance_fees: Option<Money>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -158,6 +161,13 @@ pub fn calculate_distributed_owner(
         })
         .collect();
 
+    let fees: Decimal = terms
+        .loan
+        .refinancings
+        .iter()
+        .map(|event| event.owner_cash_fee.amount)
+        .sum();
+    check_amount(fees, "комиссии рефинансирования")?;
     Ok(DistributedOwnerResult {
         loan,
         claims,
@@ -166,7 +176,8 @@ pub fn calculate_distributed_owner(
         owner_bank_principal_paid_for_others: money(advanced.principal),
         owner_reimbursed: money(reimbursed.total()),
         owner_claims_total: money(outstanding),
-        owner_net_cash_outflow: money(paid_bank.total() - reimbursed.total()),
+        owner_net_cash_outflow: money(paid_bank.total() - reimbursed.total() + fees),
+        owner_refinance_fees: (!fees.is_zero()).then(|| money(fees)),
     })
 }
 

@@ -75,10 +75,10 @@ export async function verifyStaticCache(origin,cabinet){
     if(cabinet){
         const order=["favicon.svg","styles.css","app.js","loan-tools.js","portfolio-editor.js","tools.js",
             "cabinet.js","calendar-activity.js","ledger-movement.js","movement-correction.js",
-            "distributed-loan-calendar.js","distributed-loan-contributions.js","distributed-loan-contract.js","distributed-loan-controls.js","distributed-loan-payment.js","distributed-loan-review.js","distributed-loan-statement.js","distributed-loan-sharing.js","distributed-loans.js","situations.js","object-assets.js",
+            "distributed-loan-calendar.js","distributed-loan-contributions.js","distributed-loan-contract.js","distributed-loan-controls.js","distributed-loan-payment.js","distributed-loan-review.js","distributed-loan-statement.js","distributed-loan-sharing.js","distributed-loans.js","object-assets.js",
             "object-bills.js","object-calendar.js","object-cards.js","object-cash.js","object-loan-chart.js",
             "object-movements.js","object-portfolio.js","object-savings-interest.js","object-savings.js",
-            "object-settings.js","object-strategies.js","object-strategy-summary.js","objects.js","session-controls.js","object-daily.js","statement-import.js","statement-review.js"];
+            "object-settings.js","object-strategies.js","object-strategy-summary.js","objects.js","situations.js","session-controls.js","object-daily.js","statement-import.js","statement-review.js"];
         const digest=createHash("sha256");
         for(const [i,name] of order.entries()){
             const mime=name.endsWith(".js")?"text/javascript; charset=utf-8":

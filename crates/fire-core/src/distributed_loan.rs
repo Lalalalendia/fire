@@ -19,7 +19,7 @@ pub struct DistributedLoanShare {
     pub principal: Money,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedLoanAllocation {
     pub participant_id: String,
     pub principal: Money,
@@ -27,12 +27,25 @@ pub struct DistributedLoanAllocation {
 }
 
 /// Confirmed application by the bank, not a transfer from a participant.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedLoanPayment {
     pub date: NaiveDate,
     pub bank_principal: Money,
     pub bank_interest: Money,
     pub allocations: Vec<DistributedLoanAllocation>,
+}
+
+/// Confirmed bank replacement after the specified number of ordinary payments.
+/// The payment boundary also resolves two operations on the same calendar day.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DistributedLoanRefinancing {
+    pub date: NaiveDate,
+    pub after_payment_count: usize,
+    pub quoted_payoff: Money,
+    pub new_annual_percent: Decimal,
+    pub new_day_count: InterestDayCount,
+    pub owner_cash_fee: Money,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +60,8 @@ pub struct DistributedLoanTerms {
     pub day_count: InterestDayCount,
     #[serde(default)]
     pub payments: Vec<DistributedLoanPayment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refinancings: Vec<DistributedLoanRefinancing>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +71,8 @@ pub struct DistributedLoanBalance {
     pub interest: Money,
     pub paid_principal: Money,
     pub paid_interest: Money,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refinanced_interest: Option<Money>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,75 +82,168 @@ pub struct DistributedLoanResult {
     pub participants: Vec<DistributedLoanBalance>,
 }
 
-/// Replay an interest-first loan with no opening accrued interest or fees.
-/// Interest is booked on bank payment dates; the final accrual is an estimate.
-/// Participant funding and reimbursement are separate from bank allocations.
+/// Replay each bank contract in order. A replacement capitalizes outstanding
+/// bank interest without booking a cash payment or creating personal advances.
 pub fn calculate_distributed_loan(
     terms: &DistributedLoanTerms,
 ) -> Result<DistributedLoanResult, CalculationError> {
     let currency = terms.principal.currency;
     let principal = terms.principal.checked(currency, "основной долг банка")?;
     check_horizon(terms.balance_on, terms.as_of)?;
-    if terms.payments.len() > MAX_LOAN_PAYMENTS || terms.rate_changes.len() > MAX_LOAN_PAYMENTS {
+    if terms.payments.len() > MAX_LOAN_PAYMENTS
+        || terms.rate_changes.len() > MAX_LOAN_PAYMENTS
+        || terms.refinancings.len() > 32
+    {
         return Err(CalculationError::TooManyEvents);
     }
-    let rates = LoanRateHistory::new(
+    LoanRateHistory::new(
         terms.annual_percent,
         terms.rate_changes.clone(),
         terms.balance_on,
     )?;
-    let mut balances = initialize(terms)?;
-    let mut preceding = terms.balance_on;
-    let mut expected_principal = principal;
-    let mut expected_interest = Decimal::ZERO;
-
-    for payment in &terms.payments {
-        if !(preceding..=terms.as_of).contains(&payment.date) {
-            return Err(CalculationError::InvalidDate("даты банковских платежей"));
+    let mut state = Replay {
+        balances: initialize(terms)?,
+        preceding: terms.balance_on,
+        principal,
+        interest: Decimal::ZERO,
+    };
+    let mut start = terms.balance_on;
+    let mut rate = terms.annual_percent;
+    let mut basis = terms.day_count;
+    let mut index = 0;
+    for event in &terms.refinancings {
+        if event.date <= start || event.date > terms.as_of {
+            return Err(CalculationError::InvalidDate("дата рефинансирования"));
         }
-        let factor = rates
-            .period(terms.day_count, preceding, payment.date)
-            .factor;
-        expected_interest += factor.interest(expected_principal);
-        accrue(&mut balances, factor)?;
-        let bank_principal = payment
+        let payments = terms.payments.get(index..event.after_payment_count).ok_or(
+            CalculationError::InvalidTerms("граница банковских договоров"),
+        )?;
+        let rates = segment_rates(terms, start, event.date, rate)?;
+        state.segment(payments, &rates, basis, event.date)?;
+        state.refinance(event)?;
+        start = event.date;
+        rate = event.new_annual_percent;
+        basis = event.new_day_count;
+        index = event.after_payment_count;
+    }
+    let rates = segment_rates(terms, start, terms.as_of, rate)?;
+    state.segment(&terms.payments[index..], &rates, basis, terms.as_of)?;
+    verify_totals(&state.balances, state.principal, state.interest)?;
+    check_amount(state.principal + state.interest, "сумма полного погашения")?;
+    Ok(DistributedLoanResult {
+        bank_principal: Money::new(state.principal, currency),
+        bank_interest: Money::new(state.interest, currency),
+        participants: state.balances,
+    })
+}
+
+fn segment_rates(
+    terms: &DistributedLoanTerms,
+    start: NaiveDate,
+    end: NaiveDate,
+    rate: Decimal,
+) -> Result<LoanRateHistory, CalculationError> {
+    let changes = terms
+        .rate_changes
+        .iter()
+        .copied()
+        .filter(|change| start < change.effective_on && change.effective_on <= end)
+        .collect();
+    LoanRateHistory::new(rate, changes, start)
+}
+
+struct Replay {
+    balances: Vec<DistributedLoanBalance>,
+    preceding: NaiveDate,
+    principal: Decimal,
+    interest: Decimal,
+}
+
+impl Replay {
+    fn accrue_to(
+        &mut self,
+        date: NaiveDate,
+        rates: &LoanRateHistory,
+        basis: InterestDayCount,
+    ) -> Result<(), CalculationError> {
+        let factor = rates.period(basis, self.preceding, date).factor;
+        self.interest += factor.interest(self.principal);
+        accrue(&mut self.balances, factor)?;
+        self.preceding = date;
+        Ok(())
+    }
+
+    fn segment(
+        &mut self,
+        payments: &[DistributedLoanPayment],
+        rates: &LoanRateHistory,
+        basis: InterestDayCount,
+        end: NaiveDate,
+    ) -> Result<(), CalculationError> {
+        for payment in payments {
+            if !(self.preceding..=end).contains(&payment.date) {
+                return Err(CalculationError::InvalidDate("даты банковских платежей"));
+            }
+            self.accrue_to(payment.date, rates, basis)?;
+            self.pay(payment)?;
+        }
+        self.accrue_to(end, rates, basis)
+    }
+
+    fn pay(&mut self, payment: &DistributedLoanPayment) -> Result<(), CalculationError> {
+        let currency = self.balances[0].principal.currency;
+        let principal = payment
             .bank_principal
             .checked(currency, "погашение тела банка")?;
-        let bank_interest = payment
+        let interest = payment
             .bank_interest
             .checked(currency, "погашение процентов банка")?;
-        let total = bank_principal + bank_interest;
+        let total = principal + interest;
         check_amount(total, "банковский платёж")?;
         if total.is_zero()
-            || bank_principal > expected_principal
-            || bank_interest > expected_interest
-            || (!bank_principal.is_zero() && bank_interest != expected_interest)
+            || principal > self.principal
+            || interest > self.interest
+            || (!principal.is_zero() && interest != self.interest)
         {
             return Err(CalculationError::InvalidTerms(
                 "распределение банковского платежа",
             ));
         }
-        apply_payment(&mut balances, payment)?;
-        expected_principal -= bank_principal;
-        expected_interest -= bank_interest;
-        verify_totals(&balances, expected_principal, expected_interest)?;
-        preceding = payment.date;
+        apply_payment(&mut self.balances, payment)?;
+        self.principal -= principal;
+        self.interest -= interest;
+        verify_totals(&self.balances, self.principal, self.interest)
     }
 
-    let factor = rates.period(terms.day_count, preceding, terms.as_of).factor;
-    expected_interest += factor.interest(expected_principal);
-    accrue(&mut balances, factor)?;
-    verify_totals(&balances, expected_principal, expected_interest)?;
-    check_amount(
-        expected_principal + expected_interest,
-        "сумма полного погашения",
-    )?;
-
-    Ok(DistributedLoanResult {
-        bank_principal: Money::new(expected_principal, currency),
-        bank_interest: Money::new(expected_interest, currency),
-        participants: balances,
-    })
+    fn refinance(&mut self, event: &DistributedLoanRefinancing) -> Result<(), CalculationError> {
+        let currency = self.balances[0].principal.currency;
+        let payoff = event
+            .quoted_payoff
+            .checked(currency, "сумма рефинансирования")?;
+        event
+            .owner_cash_fee
+            .checked(currency, "комиссия заёмщика")?;
+        if payoff.is_zero() || payoff != self.principal + self.interest {
+            return Err(CalculationError::InvalidTerms("сумма рефинансирования"));
+        }
+        verify_totals(&self.balances, self.principal, self.interest)?;
+        for balance in &mut self.balances {
+            let interest = balance.interest.amount;
+            balance.principal.amount += interest;
+            if !interest.is_zero() {
+                let total = balance
+                    .refinanced_interest
+                    .map_or(Decimal::ZERO, |value| value.amount)
+                    + interest;
+                check_amount(total, "рефинансированные проценты")?;
+                balance.refinanced_interest = Some(Money::new(total, currency));
+            }
+            balance.interest.amount = Decimal::ZERO;
+        }
+        self.principal = payoff;
+        self.interest = Decimal::ZERO;
+        verify_totals(&self.balances, self.principal, self.interest)
+    }
 }
 
 fn initialize(
@@ -164,6 +274,7 @@ fn initialize(
             interest: zero,
             paid_principal: zero,
             paid_interest: zero,
+            refinanced_interest: None,
         });
     }
     balances.sort_unstable_by(|a, b| a.participant_id.cmp(&b.participant_id));

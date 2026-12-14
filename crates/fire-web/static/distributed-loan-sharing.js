@@ -98,6 +98,9 @@ function renderPersonal(parent,view){
     ["Возвращено вам",formatMoney(d.refunded)],
     ["Ваши деньги пока не применены",formatMoney(d.unapplied)]
   ]);
+  if(d.refinanced_bank_interest){
+    parent.append(node("p","Банковские проценты, включённые в тело при рефинансировании: "+formatMoney(d.refinanced_bank_interest)));
+  }
   if(d.private_agreements.length){
     parent.append(node("h4","Личные соглашения"));
     table(parent,["Дата","Срок возврата","Ставка","Тело","Проценты за вас","Внутренние проценты","Просрочено"],

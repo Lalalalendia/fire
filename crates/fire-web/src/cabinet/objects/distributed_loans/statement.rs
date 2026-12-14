@@ -20,6 +20,7 @@ use input::StatementInput;
 #[derive(Deserialize)]
 struct ImportRequest {
     revision: i64,
+    contract_index: Option<i32>,
     source_ref: String,
     input: StatementInput,
 }
@@ -27,6 +28,7 @@ struct ImportRequest {
 #[derive(Deserialize)]
 struct ConfirmRequest {
     revision: i64,
+    contract_index: Option<i32>,
     external_id: String,
     payment_index: i32,
 }
@@ -72,6 +74,63 @@ async fn lock_current(
     Ok(terms)
 }
 
+fn contract_index(terms: &DistributedCashTerms, selected: Option<i32>) -> Result<i32, ApiError> {
+    let count =
+        i32::try_from(terms.owner.loan.refinancings.len()).map_err(|_| ApiError::Internal)?;
+    let index = selected.unwrap_or(count);
+    if !(0..=count).contains(&index) {
+        return Err(ApiError::NotFound);
+    }
+    Ok(index)
+}
+
+fn candidates(
+    terms: &DistributedCashTerms,
+    contract: i32,
+    row: &DistributedStatementPayment,
+) -> Vec<usize> {
+    // contract_index has already been checked against this immutable revision.
+    let index = contract as usize;
+    let loan = &terms.owner.loan;
+    let start = if index == 0 {
+        0
+    } else {
+        loan.refinancings[index - 1].after_payment_count
+    };
+    let end = loan
+        .refinancings
+        .get(index)
+        .map_or(loan.payments.len(), |event| event.after_payment_count);
+    statement_payment_candidates(loan, row)
+        .into_iter()
+        .filter(|payment| (start..end).contains(payment))
+        .collect()
+}
+
+fn validate_contract_dates(
+    terms: &DistributedCashTerms,
+    contract: i32,
+    rows: &[DistributedStatementPayment],
+) -> Result<(), ApiError> {
+    let index = contract as usize;
+    let loan = &terms.owner.loan;
+    let start = if index == 0 {
+        loan.balance_on
+    } else {
+        loan.refinancings[index - 1].date
+    };
+    let end = loan.refinancings.get(index).map(|event| event.date);
+    if rows
+        .iter()
+        .any(|row| row.date < start || end.is_some_and(|date| row.date > date))
+    {
+        return Err(ApiError::Bad(
+            "Дата выписки вне выбранного банковского договора.".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn import(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
@@ -84,16 +143,19 @@ async fn import(
     let rows = request.input.into_rows()?;
     let mut tx = cabinet.pool.begin().await?;
     let terms = lock_current(&mut tx, profile, id, request.revision).await?;
+    let contract = contract_index(&terms, request.contract_index)?;
+    validate_contract_dates(&terms, contract, &rows)?;
     validate_statement_payments(&terms.owner.loan, &rows)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut inserted = 0;
     for row in &rows {
         let old: Option<DbJson<DistributedStatementPayment>> = sqlx::query_scalar(
             "SELECT payload FROM distributed_statement_payments
-             WHERE profile_id=$1 AND loan_id=$2 AND external_id=$3",
+             WHERE profile_id=$1 AND loan_id=$2 AND contract_index=$3 AND external_id=$4",
         )
         .bind(profile)
         .bind(id)
+        .bind(contract)
         .bind(&row.external_id)
         .fetch_optional(&mut *tx)
         .await?;
@@ -105,11 +167,12 @@ async fn import(
         }
         sqlx::query(
             "INSERT INTO distributed_statement_payments
-             (profile_id,loan_id,external_id,source_ref,payload)
-             VALUES ($1,$2,$3,$4,$5)",
+             (profile_id,loan_id,contract_index,external_id,source_ref,payload)
+             VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(profile)
         .bind(id)
+        .bind(contract)
         .bind(&row.external_id)
         .bind(source)
         .bind(DbJson(row))
@@ -120,6 +183,7 @@ async fn import(
     tx.commit().await?;
     Ok(Json(json!({
         "revision":request.revision,
+        "contract_index":contract,
         "inserted":inserted,
         "duplicates":rows.len()-inserted
     })))
@@ -137,30 +201,33 @@ async fn confirm(
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut tx = cabinet.pool.begin().await?;
     let terms = lock_current(&mut tx, profile, id, request.revision).await?;
+    let contract = contract_index(&terms, request.contract_index)?;
     let row: Option<DbJson<DistributedStatementPayment>> = sqlx::query_scalar(
         "SELECT payload FROM distributed_statement_payments
-         WHERE profile_id=$1 AND loan_id=$2 AND external_id=$3",
+         WHERE profile_id=$1 AND loan_id=$2 AND contract_index=$3 AND external_id=$4",
     )
     .bind(profile)
     .bind(id)
+    .bind(contract)
     .bind(&request.external_id)
     .fetch_optional(&mut *tx)
     .await?;
     let DbJson(row) = row.ok_or(ApiError::NotFound)?;
     let index = usize::try_from(request.payment_index)
         .map_err(|_| ApiError::Bad("Неверный номер банковского платежа.".into()))?;
-    if !statement_payment_candidates(&terms.owner.loan, &row).contains(&index) {
+    if !candidates(&terms, contract, &row).contains(&index) {
         return Err(ApiError::Bad(
             "Дата или компоненты платежа не совпадают.".into(),
         ));
     }
     let existing: Option<i32> = sqlx::query_scalar(
         "SELECT payment_index FROM distributed_statement_matches
-         WHERE profile_id=$1 AND loan_id=$2 AND revision=$3 AND external_id=$4",
+         WHERE profile_id=$1 AND loan_id=$2 AND revision=$3 AND contract_index=$4 AND external_id=$5",
     )
     .bind(profile)
     .bind(id)
     .bind(request.revision)
+    .bind(contract)
     .bind(&request.external_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -171,12 +238,13 @@ async fn confirm(
     } else {
         sqlx::query(
             "INSERT INTO distributed_statement_matches
-             (profile_id,loan_id,revision,external_id,payment_index)
-             VALUES ($1,$2,$3,$4,$5)",
+             (profile_id,loan_id,revision,contract_index,external_id,payment_index)
+             VALUES ($1,$2,$3,$4,$5,$6)",
         )
         .bind(profile)
         .bind(id)
         .bind(request.revision)
+        .bind(contract)
         .bind(&request.external_id)
         .bind(request.payment_index)
         .execute(&mut *tx)
@@ -184,7 +252,7 @@ async fn confirm(
     }
     tx.commit().await?;
     Ok(Json(json!({
-        "revision":request.revision,"external_id":request.external_id,
+        "revision":request.revision,"contract_index":contract,"external_id":request.external_id,
         "payment_index":request.payment_index
     })))
 }

@@ -63,7 +63,8 @@ pub use distributed_forecast::{
 };
 pub use distributed_loan::{
     DistributedLoanAllocation, DistributedLoanBalance, DistributedLoanPayment,
-    DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms, calculate_distributed_loan,
+    DistributedLoanRefinancing, DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms,
+    calculate_distributed_loan,
 };
 pub use distributed_owner::{
     DistributedOwnerAdvance, DistributedOwnerClaim, DistributedOwnerReimbursement,
@@ -79,8 +80,8 @@ pub use distributed_private::{
 };
 pub use distributed_refinance::{
     DistributedRatePreview, DistributedRatePreviewRequest, DistributedRefinanceParticipant,
-    DistributedRefinancePreview, DistributedRefinanceRequest, preview_distributed_rate,
-    preview_distributed_refinance,
+    DistributedRefinancePreview, DistributedRefinanceRequest, DistributedRefinanceTransition,
+    apply_distributed_refinance, preview_distributed_rate, preview_distributed_refinance,
 };
 pub use distributed_statement::{
     DistributedStatementPayment, MAX_STATEMENT_ROWS, statement_payment_candidates,

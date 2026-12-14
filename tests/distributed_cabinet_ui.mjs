@@ -195,7 +195,7 @@ for(const width of [375,1440]){
     await clickText("#cabinet-view-distributed button","Просмотреть");
     await b.wait("document.querySelector('#cabinet-view-distributed')?.textContent.includes('Ревизия 1 · 2026-01-01') && "+idle,"Read old revision");
     await checkLayout("04-history");
-    assert.equal((await api("/export")).operations.length,0,"No duplicated general ledger entries");
+    assert.deepEqual((await api("/export")).operations.map(row=>row.id),[paymentFact],"Only the explicitly posted journal operation exists");
 
     await click("#object-logout");
     await b.wait(visible("#object-access")+" && document.querySelector('#cabinet-view-distributed').children.length===0","Logout clears private data");

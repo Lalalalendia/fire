@@ -47,7 +47,17 @@ for(const width of [375,1440]){
   },path,body);
   const revision=n=>b.wait("document.querySelector('#cabinet-view-distributed')?.textContent.includes("+JSON.stringify("ревизия "+n+" ·")+") && "+idle,"Revision "+n);
   const checkLayout=async name=>{
-    assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true,"Horizontal overflow "+name);
+    const layout=await run(()=>{
+      const width=document.documentElement.clientWidth;
+      return {width,scrollWidth:document.documentElement.scrollWidth,
+        offenders:[...document.querySelectorAll("body *")].filter(el=>{
+          if(el.closest(".scroll"))return false;
+          const rect=el.getBoundingClientRect();
+          return rect.width>0&&rect.right>width+1;
+        }).slice(0,12).map(el=>({tag:el.tagName,id:el.id,className:String(el.className),right:Math.round(el.getBoundingClientRect().right)}))};
+    });
+    if(layout.scrollWidth>layout.width+1)await b.capture(join(folder,width+"-distributed-overflow-"+name+".png"));
+    assert.ok(layout.scrollWidth<=layout.width+1,"Horizontal overflow "+name+" "+JSON.stringify(layout));
     assert.deepEqual(b.errors,[],"Browser errors "+name);
     await b.capture(join(folder,width+"-distributed-"+name+".png"));
   };

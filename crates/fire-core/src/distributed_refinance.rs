@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::distributed_cash::{
     DistributedCashResult, DistributedCashTerms, calculate_distributed_cash,
 };
+use crate::distributed_loan::DistributedLoanRefinancing;
 use crate::loan_rates::LoanRateChange;
 use crate::money::{check_amount, check_horizon, check_rate};
 use crate::{CalculationError, InterestDayCount, Money};
@@ -132,7 +133,13 @@ pub fn preview_distributed_refinance(
     check_horizon(loan.as_of, request.refinance_on)?;
     check_horizon(request.refinance_on, request.horizon)?;
     check_horizon(loan.balance_on, request.horizon)?;
-    if request.horizon == request.refinance_on {
+    if request.horizon == request.refinance_on
+        || request.refinance_on <= loan.balance_on
+        || loan
+            .refinancings
+            .last()
+            .is_some_and(|event| request.refinance_on <= event.date)
+    {
         return Err(CalculationError::InvalidDate("горизонт рефинансирования"));
     }
     check_rate(request.new_annual_percent, 200, "ставка рефинансирования")?;
@@ -221,5 +228,68 @@ pub fn preview_distributed_refinance(
         personal_claims_at_transition: personal_total,
         held_participant_cash_at_transition: closing.cash_held,
         participants,
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DistributedRefinanceTransition {
+    pub terms: DistributedCashTerms,
+    pub result: DistributedCashResult,
+    pub comparison: DistributedRefinancePreview,
+}
+
+/// Record a confirmed replacement without creating a regular bank payment.
+/// The caller is responsible for authenticating both bank contracts.
+pub fn apply_distributed_refinance(
+    base: &DistributedCashTerms,
+    request: &DistributedRefinanceRequest,
+) -> Result<DistributedRefinanceTransition, CalculationError> {
+    let comparison = preview_distributed_refinance(base, request)?;
+    let closing = at(base, request.refinance_on)?;
+    let mut terms = base.clone();
+    let loan = &mut terms.owner.loan;
+    loan.as_of = request.refinance_on;
+    // Previously scheduled changes of the closed contract do not apply
+    // to the successor; older revisions retain the old schedule.
+    loan.rate_changes
+        .retain(|change| change.effective_on <= request.refinance_on);
+    loan.refinancings.push(DistributedLoanRefinancing {
+        date: request.refinance_on,
+        after_payment_count: loan.payments.len(),
+        quoted_payoff: request.quoted_payoff,
+        new_annual_percent: request.new_annual_percent,
+        new_day_count: request.new_day_count,
+        owner_cash_fee: request.owner_cash_fee,
+    });
+    let result = calculate_distributed_cash(&terms)?;
+    if result.owner.loan.bank_principal != comparison.new_principal
+        || !result.owner.loan.bank_interest.amount.is_zero()
+        || result.owner.claims != closing.owner.claims
+        || result.owner.owner_paid_bank != closing.owner.owner_paid_bank
+        || result.owner.owner_advanced != closing.owner.owner_advanced
+        || result.participants != closing.participants
+        || result.cash_held != closing.cash_held
+        || result.net_account_outflow.amount - closing.net_account_outflow.amount
+            != request.owner_cash_fee.amount
+        || result.private.as_ref().map(|value| &value.lots)
+            != closing.private.as_ref().map(|value| &value.lots)
+    {
+        return Err(CalculationError::InvalidTerms("перенос обязательств"));
+    }
+    for (balance, row) in result
+        .owner
+        .loan
+        .participants
+        .iter()
+        .zip(&comparison.participants)
+    {
+        if balance.participant_id != row.participant_id || balance.principal != row.new_principal {
+            return Err(CalculationError::InvalidTerms("перенос долей"));
+        }
+    }
+    Ok(DistributedRefinanceTransition {
+        terms,
+        result,
+        comparison,
     })
 }

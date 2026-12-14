@@ -19,7 +19,7 @@ pub struct DistributedLoanShare {
     pub principal: Money,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedLoanAllocation {
     pub participant_id: String,
     pub principal: Money,
@@ -27,7 +27,7 @@ pub struct DistributedLoanAllocation {
 }
 
 /// Confirmed application by the bank, not a transfer from a participant.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DistributedLoanPayment {
     pub date: NaiveDate,
     pub bank_principal: Money,

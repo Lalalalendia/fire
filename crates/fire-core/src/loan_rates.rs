@@ -6,7 +6,7 @@ use crate::day_count::InterestFactor;
 use crate::money::{check_horizon, check_rate};
 use crate::{CalculationError, InterestDayCount};
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoanRateChange {
     /// The new APR applies from this date, including the date itself.
     pub effective_on: NaiveDate,

@@ -92,7 +92,13 @@ impl FlowBuilder<'_> {
         });
     }
 
-    fn result(self, assets: Decimal, principal: Decimal, interest: Decimal, details: Value) -> Output {
+    fn result(
+        self,
+        assets: Decimal,
+        principal: Decimal,
+        interest: Decimal,
+        details: Value,
+    ) -> Output {
         let cash = self.flows.iter().map(|plan| plan.amount).sum();
         Output {
             id: self.id,
@@ -177,13 +183,19 @@ fn loan(
         .iter()
         .filter(|row| row.payment.date <= context.through)
     {
-        builder.push(row.payment.date, -row.payment.payment.amount, "плановый платёж");
+        builder.push(
+            row.payment.date,
+            -row.payment.payment.amount,
+            "плановый платёж",
+        );
         interest_paid += row.payment.interest.amount;
     }
     for row in &schedule.prepayments {
         let payment = &row.allocation;
         if !payment.excess.amount.is_zero() {
-            return Err(invalid("Досрочный взнос превышает остаток долга с процентами."));
+            return Err(invalid(
+                "Досрочный взнос превышает остаток долга с процентами.",
+            ));
         }
         if payment.date <= context.through {
             builder.push(payment.date, -payment.amount.amount, "досрочный платёж");
@@ -230,7 +242,11 @@ fn asset(
             builder.push(sale.date, sale.proceeds.amount, "продажа актива");
             Decimal::ZERO
         }
-        _ => return Err(invalid("Укажите либо оценку к горизонту, либо полную продажу.")),
+        _ => {
+            return Err(invalid(
+                "Укажите либо оценку к горизонту, либо полную продажу.",
+            ));
+        }
     };
     Ok(builder.result(
         value,
@@ -264,10 +280,16 @@ pub(super) fn expand(
     for product in products {
         let (id, account_id, label) = match product {
             Product::NewLoan {
-                id, account_id, label, ..
+                id,
+                account_id,
+                label,
+                ..
             }
             | Product::AssetPurchase {
-                id, account_id, label, ..
+                id,
+                account_id,
+                label,
+                ..
             } => (*id, *account_id, label),
         };
         if id.is_nil() || !used.insert(id) {
@@ -290,7 +312,14 @@ pub(super) fn expand(
                 horizon_value,
                 sale,
                 ..
-            } => asset(*purchase_on, *cost, *horizon_value, sale.as_ref(), context, builder)?,
+            } => asset(
+                *purchase_on,
+                *cost,
+                *horizon_value,
+                sale.as_ref(),
+                context,
+                builder,
+            )?,
         };
         for plan in &row.flows {
             if !used.insert(plan.id) {

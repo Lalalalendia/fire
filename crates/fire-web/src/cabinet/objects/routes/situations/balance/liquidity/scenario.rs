@@ -244,7 +244,9 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     if request.changes.len() > MAX_CHANGES {
         return Err(invalid("Не более 100 изменений в сценарии."));
     }
-    if (!request.changes.is_empty() || !request.products.is_empty() || request.baseline_token.is_some())
+    if (!request.changes.is_empty()
+        || !request.products.is_empty()
+        || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
         return Err(ApiError::Conflict);

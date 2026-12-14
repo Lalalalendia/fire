@@ -4,7 +4,9 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::distributed_cash::{DistributedCashKind, DistributedCashTerms, calculate_distributed_cash};
+use crate::distributed_cash::{
+    DistributedCashKind, DistributedCashTerms, calculate_distributed_cash,
+};
 use crate::money::check_horizon;
 use crate::{CalculationError, Money};
 

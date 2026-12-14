@@ -110,9 +110,15 @@ fn reference_date_does_not_invent_new_receipts_or_confirm_arrears() {
     let p = plan();
     let soon = calculate_contribution_plan(&source, &p, date(13)).unwrap();
     assert!(soon.snapshot_stale);
-    assert_eq!(soon.participants[0].rows[2].status, ContributionStatus::DueSoon);
+    assert_eq!(
+        soon.participants[0].rows[2].status,
+        ContributionStatus::DueSoon
+    );
     let today = calculate_contribution_plan(&source, &p, date(20)).unwrap();
-    assert_eq!(today.participants[0].rows[2].status, ContributionStatus::DueToday);
+    assert_eq!(
+        today.participants[0].rows[2].status,
+        ContributionStatus::DueToday
+    );
     let passed = calculate_contribution_plan(&source, &p, date(21)).unwrap();
     assert_eq!(
         passed.participants[0].rows[2].status,
@@ -139,13 +145,17 @@ fn refunds_of_preperiod_receipts_are_visible_without_negative_coverage() {
 #[test]
 fn excess_and_future_start_are_distinct() {
     let mut p = plan();
-    p.entries.retain(|entry| entry.participant_id == "B" && entry.due_on == date(20));
+    p.entries
+        .retain(|entry| entry.participant_id == "B" && entry.due_on == date(20));
     let report = calculate_contribution_plan(&terms(), &p, date(11)).unwrap();
     assert_eq!(report.participants[0].excess_after_plan, rub(40_000));
     p.starts_on = date(12);
     let report = calculate_contribution_plan(&terms(), &p, date(11)).unwrap();
     assert_eq!(report.participants[0].net_received, rub(0));
-    assert_eq!(report.participants[0].rows[0].status, ContributionStatus::Scheduled);
+    assert_eq!(
+        report.participants[0].rows[0].status,
+        ContributionStatus::Scheduled
+    );
 }
 
 #[test]
@@ -176,7 +186,12 @@ fn rejects_duplicate_dates_owner_unknown_person_wrong_currency_and_invalid_dates
 fn empty_and_oversized_plans() {
     let mut p = plan();
     p.entries.clear();
-    assert!(calculate_contribution_plan(&terms(), &p, date(11)).unwrap().participants.is_empty());
+    assert!(
+        calculate_contribution_plan(&terms(), &p, date(11))
+            .unwrap()
+            .participants
+            .is_empty()
+    );
     p.entries = vec![entry("A", 20, 1); 513];
     assert!(calculate_contribution_plan(&terms(), &p, date(11)).is_err());
 }

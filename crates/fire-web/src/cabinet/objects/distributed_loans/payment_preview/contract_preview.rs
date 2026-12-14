@@ -1,3 +1,5 @@
+mod apply;
+
 use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
@@ -28,7 +30,7 @@ enum Change {
 }
 
 pub(super) fn routes() -> Router<Cabinet> {
-    Router::new().route(
+    Router::new().merge(apply::routes()).route(
         "/api/v1/cabinet/distributed-loans/{id}/contract-preview",
         post(preview),
     )

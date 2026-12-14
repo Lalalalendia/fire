@@ -28,6 +28,7 @@ fn loan() -> DistributedLoanTerms {
         balance_on: date(1),
         as_of: date(11),
         day_count: InterestDayCount::Actual365Fixed,
+        refinancings: vec![],
         payments: vec![
             payment(1, 150_000, 0),
             payment(1, 150_000, 0),

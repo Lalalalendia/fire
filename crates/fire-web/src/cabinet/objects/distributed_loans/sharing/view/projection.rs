@@ -108,7 +108,7 @@ pub(super) fn personal_view(
     }
     history.sort_by_key(|row| (row.0, row.1));
     let history: Vec<Value> = history.into_iter().map(|(_, _, value)| value).collect();
-    Ok(json!({
+    let mut view = json!({
         "as_of":loan.as_of,"opening_date":loan.balance_on,"initial_principal":share.principal,
         "bank_principal":balance.principal,"bank_interest":balance.interest,
         "bank_principal_paid":balance.paid_principal,"bank_interest_paid":balance.paid_interest,
@@ -121,7 +121,11 @@ pub(super) fn personal_view(
         "received":cash.received,"applied_to_bank":cash.applied_to_bank,
         "reimbursed_owner":cash.reimbursed_owner,"refunded":cash.refunded,"unapplied":cash.unapplied,
         "private_agreements":lots,"history":history
-    }))
+    });
+    if let Some(interest) = balance.refinanced_interest {
+        view["refinanced_bank_interest"] = json!(interest);
+    }
+    Ok(view)
 }
 
 fn bank_history(terms: &DistributedCashTerms, person: &str) -> History {

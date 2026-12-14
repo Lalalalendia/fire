@@ -62,6 +62,7 @@ jobs:
           node tests/distributed_calendar.mjs
           node tests/distributed_contributions.mjs
           node tests/distributed_contract.mjs
+          node tests/distributed_refinance.mjs
           node tests/distributed_cabinet_ui.mjs
           node tests/distributed_sharing_ui.mjs
           node --check crates/fire-web/static/object-movements.js

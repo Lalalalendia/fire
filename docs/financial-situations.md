@@ -53,8 +53,6 @@ invitation is needed. There are no situation-level sharing permissions.
 
 ## Next stages
 
-SIT-03: explicitly typed dated links (collateral, financing,
-repayment allocation, transfer), validation of endpoint kinds and scope.
 SIT-04: unify actual source events into a chronological read model.
 SIT-05: consolidate assets, liabilities, receivables and cash with
 deduplication and data quality flags, separating legal versus economic
@@ -62,3 +60,48 @@ ownership. SIT-06: cash flow and liquidity. SIT-07: isolated scenario
 branches, no writes to actual history. SIT-08: risk stress tests.
 SIT-09: visual relationship graph. SIT-10: independent end-to-end
 acceptance, including distributed loan and refinance integration.
+
+## Economic relationships (SIT-03)
+
+Each situation definition also has an optional links array. A link is a
+directed relationship between two existing members of the SAME revision,
+identified by kind and UUID. Fields: id (stable client-generated UUID),
+kind, from_kind, from_id, to_kind, to_id, valid_from, valid_until
+(optional/null), note (optional, up to 500 characters). At most 256 links
+per revision; a relationship tuple and a link ID may occur only once.
+Dates are half-open, and the interval must be contained in both member
+intervals. Missing members, incompatible roles, self-links and duplicates
+reject the complete write. Composition and links are saved atomically.
+
+Supported relations:
+- collateral: property, portfolio, cash, deposit or savings -> bank debt.
+- finances: debt, liquid source, person, income or other -> product,
+  person or distributed loan.
+- allocates_to: distributed loan -> person actually recorded in that
+  loan's participant table.
+- repays: liquid source, person, income, other or distributed loan ->
+  bank debt or distributed loan.
+- transfer: cash-bearing objects or people -> cash-bearing objects or people.
+- refinances: bank debt -> another bank debt.
+
+The direction for refinances is new source -> old obligation. These are
+declared relations, not evidence that a pledge, payment or refinance
+has been executed. Underlying bank and distributed-loan contracts remain
+the authority for balances and actual transactions. No sums, rates,
+fees or actual money movements are derived from links alone. Cycles
+are allowed: e.g. a loan finances a recipient and their payments service
+the loan. The future event layer must distinguish an actual cash transfer
+from its descriptive relationships to avoid counting the same flow twice.
+
+Create without links means an empty relationship set. Update without
+links (or with null) inherits the previous set and validates it against
+the new composition. Explicit [] removes all links from the new version.
+Existing historical revisions remain unchanged. Viewing date affects
+active_on_date flags, not source balances. Export includes the complete
+history of links. The cabinet editor offers directed endpoints selected
+from the current membership, date boundaries and notes; historical
+versions show the same relationships read-only. Source names remain live.
+
+Next: SIT-04 unified timeline with source event identities, actual versus
+planned classification, provenance and deduplication. No automatic
+execution or situation balance is implemented in SIT-03.

@@ -146,3 +146,83 @@ assert.equal(historical.members.find(row=>row.id===a).label,"А переимен
 assert.equal(historical.members.find(row=>row.id===a).source_archived,true);
 assert.equal(historical.members.find(row=>row.id===a).active_on_date,true);
 console.log("Situations: typed references, nested margin, dated membership, version history, rollback, concurrency, export and profile isolation PASS");
+
+
+const relation=(kind,from_kind,from_id,to_kind,to_id,valid_from="2026-01-15",valid_until=null,note="")=>({
+    id:randomUUID(),kind,from_kind,from_id,to_kind,to_id,valid_from,valid_until,note
+});
+const relations=[
+    relation("collateral","object",portfolio,"object",margin,"2026-01-10",null,"Портфель обеспечивает маржу"),
+    relation("collateral","object",property,"object",bank),
+    relation("finances","object",bank,"distributed_loan",dist),
+    relation("allocates_to","distributed_loan",dist,"person",a,"2026-01-15","2026-02-01"),
+    relation("allocates_to","distributed_loan",dist,"person",b),
+    relation("repays","person",a,"distributed_loan",dist,"2026-01-15","2026-02-01"),
+    relation("repays","object",portfolio,"object",margin,"2026-01-10"),
+    relation("transfer","person",me,"person",b),
+    relation("refinances","object",margin,"object",bank,"2026-03-01")
+];
+const outsider=await person("Человек вне распределённого кредита");
+const graphId=randomUUID(),graphUrl=base+"/"+graphId;
+const graph={...definition,label:"Связанная финансовая ситуация",
+    members:[...definition.members,member("person",outsider)],links:relations};
+const readGraph=async(on="2026-01-15",revision=null)=>(await call(graphUrl+
+    (revision===null?"":"/revisions/"+revision)+"?on="+on,200,{cookie})).data;
+const badLinks=[
+    {...relations[0],from_id:margin,to_id:portfolio}, // reverse collateral
+    {...relations[2],to_kind:"person",to_id:foreign}, // unknown typed endpoint
+    {...relations[2],from_id:foreign}, // foreign reference
+    {...relations[3],valid_from:"2026-01-14"}, // before participant membership
+    {...relations[3],valid_until:null}, // outside bounded participant membership
+    {...relations[3],valid_until:"2026-01-15"}, // empty interval
+    {...relations[3],to_id:outsider,valid_until:null}, // not a real loan participant
+    {...relations[2],kind:"transfer"}, // debt is not a cash transfer account
+    {...relations[2],from_kind:"distributed_loan",from_id:dist}, // self link
+    {...relations[0],note:"x".repeat(501)}
+];
+for(const link of badLinks){
+    await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:[link]}}});
+    await call(graphUrl,404,{cookie});
+}
+await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:[relations[0],relations[0]]}}});
+await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:[relations[0],{...relations[0],id:randomUUID()}]}}});
+await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:Array.from({length:257},()=>({...relations[0],id:randomUUID()}))}}});
+const financialBefore=(await call("/export",200,{cookie})).data;
+await call(base,200,{cookie,body:{id:graphId,definition:graph}});
+const initialGraph=await readGraph();
+assert.equal(initialGraph.links.length,9);
+assert.equal(initialGraph.links.filter(row=>row.active_on_date).length,8);
+assert.equal((await readGraph("2026-01-09")).links.filter(row=>row.active_on_date).length,0);
+assert.equal((await readGraph("2026-01-10")).links.filter(row=>row.active_on_date).length,2);
+assert.equal((await readGraph("2026-02-01")).links.filter(row=>row.active_on_date).length,6);
+assert.equal((await readGraph("2026-03-01")).links.filter(row=>row.active_on_date).length,7);
+assert.equal(initialGraph.links.find(row=>row.id===relations[0].id).note,relations[0].note);
+await call(graphUrl,404,{cookie:other});
+await call(graphUrl+"/revisions/1",404,{cookie:other});
+await call(graphUrl,404,{cookie:other,body:{revision:1,definition:graph}});
+const omitted=structuredClone(graph);delete omitted.links;
+await call(graphUrl,200,{cookie,body:{revision:1,definition:{...omitted,label:"Переименовано без изменения связей"}}});
+assert.deepEqual((await readGraph()).links,initialGraph.links);
+await call(graphUrl,422,{cookie,body:{revision:2,definition:{
+    ...omitted,members:omitted.members.filter(row=>row.id!==a)
+}}});
+await call(graphUrl,422,{cookie,body:{revision:2,definition:{
+    ...omitted,members:omitted.members.map(row=>row.id===a?{...row,valid_until:"2026-01-20"}:row)
+}}});
+assert.equal((await readGraph()).revision,2);
+await call(graphUrl,409,{cookie,body:{revision:1,definition:{...graph,links:[]}}});
+await call(graphUrl,200,{cookie,body:{revision:2,definition:{
+    ...graph,members:graph.members.filter(row=>row.id!==a),
+    links:relations.filter(row=>row.from_id!==a&&row.to_id!==a)
+}}});
+assert.equal((await readGraph()).links.length,7);
+await call(graphUrl,200,{cookie,body:{revision:3,definition:{...graph,links:[]}}});
+assert.equal((await readGraph()).links.length,0);
+assert.deepEqual((await readGraph("2026-01-15",1)).links,initialGraph.links);
+const exported=(await call("/export",200,{cookie})).data;
+assert.equal(exported.financial_situation_links.length,25);
+assert.deepEqual([...new Set(exported.financial_situation_links.map(row=>row.revision))],[1,2,3]);
+assert.deepEqual((await call("/export",200,{cookie:other})).data.financial_situation_links,[]);
+for(const k of ["objects","people","distributed_loans","distributed_loan_revisions","portfolios","operations","entries"])
+    assert.deepEqual(exported[k],financialBefore[k],k+" changed by economic links");
+console.log("Situation links: six directed types, typed ownership, membership intervals, preserved omitted links, immutable revisions and no financial writes PASS");

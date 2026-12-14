@@ -1,3 +1,4 @@
+pub(super) mod liquidity;
 mod cash;
 mod distributed;
 mod objects;
@@ -169,6 +170,46 @@ fn share(value: Money, shares: &[Share], person: Uuid) -> Result<Money, ApiError
         .unwrap_or(Money::new(Decimal::ZERO, value.currency)))
 }
 
+async fn authorize(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: Scope,
+) -> Result<(i64, NaiveDate), ApiError> {
+    let (current, start): (i64, NaiveDate) = sqlx::query_as(
+        "SELECT s.revision,r.starts_on FROM financial_situations s
+         JOIN financial_situation_revisions r
+           ON r.profile_id=s.profile_id AND r.situation_id=s.id AND r.revision=$3
+         WHERE s.profile_id=$1 AND s.id=$2",
+    )
+    .bind(scope.profile)
+    .bind(scope.situation)
+    .bind(scope.revision)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if scope.date < start {
+        return Err(ApiError::Bad("Дата раньше начала ситуации.".into()));
+    }
+    if scope.person != scope.profile {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM financial_situation_members
+             WHERE profile_id=$1 AND situation_id=$2 AND revision=$3
+               AND kind='person' AND member_id=$4 AND valid_from<=$5
+               AND (valid_until IS NULL OR $5<valid_until))",
+        )
+        .bind(scope.profile)
+        .bind(scope.situation)
+        .bind(scope.revision)
+        .bind(scope.person)
+        .bind(scope.date)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !exists {
+            return Err(ApiError::NotFound);
+        }
+    }
+    Ok((current, start))
+}
+
 pub(super) async fn get(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
@@ -190,39 +231,7 @@ pub(super) async fn get(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let (current, start): (i64, NaiveDate) = sqlx::query_as(
-        "SELECT s.revision,r.starts_on FROM financial_situations s
-         JOIN financial_situation_revisions r
-           ON r.profile_id=s.profile_id AND r.situation_id=s.id AND r.revision=$3
-         WHERE s.profile_id=$1 AND s.id=$2",
-    )
-    .bind(profile)
-    .bind(id)
-    .bind(scope.revision)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ApiError::NotFound)?;
-    if scope.date < start {
-        return Err(ApiError::Bad("Дата раньше начала ситуации.".into()));
-    }
-    if scope.person != profile {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM financial_situation_members
-             WHERE profile_id=$1 AND situation_id=$2 AND revision=$3
-               AND kind='person' AND member_id=$4 AND valid_from<=$5
-               AND (valid_until IS NULL OR $5<valid_until))",
-        )
-        .bind(profile)
-        .bind(id)
-        .bind(scope.revision)
-        .bind(scope.person)
-        .bind(scope.date)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !exists {
-            return Err(ApiError::NotFound);
-        }
-    }
+    let (current, _) = authorize(&mut tx, scope).await?;
     let mut report = Report::new(scope);
     let coverage = distributed::load(&mut tx, &mut report).await?;
     let cash_objects = cash::load(&mut tx, &mut report).await?;

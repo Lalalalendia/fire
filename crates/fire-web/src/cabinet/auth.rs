@@ -37,7 +37,7 @@ pub(super) struct Recovery {
     password: String,
 }
 
-fn login_name(input: &str) -> Result<String, ApiError> {
+pub(super) fn login_name(input: &str) -> Result<String, ApiError> {
     let input = input.trim();
     if (3..=40).contains(&input.len())
         && input
@@ -62,13 +62,13 @@ fn password_is_valid(password: &str) -> Result<(), ApiError> {
     }
 }
 
-fn token() -> String {
+pub(super) fn token() -> String {
     let mut bytes = [0; 32];
     OsRng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn digest(value: &str) -> Vec<u8> {
+pub(super) fn digest(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 

@@ -183,6 +183,33 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#situation-scenario-result').textContent.includes('Экономика новых продуктов')","New product valuation");
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
         await layout("scenario-products");
+        await wait(visible("#situation-scenario-save"),"Save controls available");
+        await submit("#situation-scenario-save",{saved_id:"",label:"Проверенный вариант"});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Сохранён вариант')","Scenario saved");
+        const savedUrl="/situations/"+scenarioId+"/scenarios";
+        const named=(await api(savedUrl)).scenarios[0];
+        assert.equal(named.revision,1);
+        await run(()=>{
+            const field=document.querySelector("#situation-scenario-products [name=product_value]");
+            field.value="130";field.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        await submit("#situation-scenario-edit",{});
+        await wait(visible("#situation-scenario-save"),"Second computed version");
+        await submit("#situation-scenario-save",{saved_id:named.id,label:"Проверенный вариант"});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('версия 2')","Second scenario revision saved");
+        await click("#situation-saved-scenarios button","Обновить список вариантов");
+        await wait(visible("[data-saved-scenario]"),"Saved scenario listed");
+        await click("[data-saved-scenario] button","Открыть сохранённый вариант");
+        await wait(visible("#situation-saved-detail [name=saved_revision]"),"Saved revision opened");
+        await run(()=>{
+            const select=document.querySelector("#situation-saved-detail [name=saved_revision]");
+            select.value="1";select.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        await click("#situation-saved-detail button","Открыть выбранную версию");
+        await wait("document.querySelector('#situation-saved-detail h4')?.textContent.includes('версия 1')","Historical version opened");
+        assert.ok(await run(()=>document.querySelector("#situation-saved-detail").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
+        assert.equal((await api(savedUrl+"/"+named.id)).revision,2);
+        await layout("scenario-history");
         assert.equal((await api("/situations/"+scenarioId)).revision,1);
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");

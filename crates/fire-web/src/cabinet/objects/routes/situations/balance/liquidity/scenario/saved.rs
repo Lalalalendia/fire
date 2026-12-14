@@ -6,8 +6,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, Request, calculate_preview, invalid};
 use crate::cabinet::{auth, label};
+
+use super::{ApiError, Cabinet, Request, calculate_preview, invalid};
 
 const MAX_VERSIONS: i64 = 32;
 const MAX_SCENARIOS: i64 = 32;
@@ -57,7 +58,11 @@ async fn save(
     if input.id.is_nil() || !(0..MAX_VERSIONS).contains(&input.scenario_revision) {
         return Err(invalid("Некорректный идентификатор или версия сценария."));
     }
-    let baseline = input.request.baseline_token.clone().ok_or(ApiError::Conflict)?;
+    let baseline = input
+        .request
+        .baseline_token
+        .clone()
+        .ok_or(ApiError::Conflict)?;
     let assumptions = serde_json::to_value(&input.request).map_err(|_| ApiError::Internal)?;
     let situation_revision = input.request.revision;
     let as_of = input.request.as_of;
@@ -117,7 +122,7 @@ async fn save(
     .bind(input.id)
     .bind(revision)
     .bind(situation_revision)
-    .bind(&title)
+    .bind(title)
     .bind(as_of)
     .bind(through)
     .bind(VERSION)

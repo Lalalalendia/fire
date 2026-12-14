@@ -213,7 +213,23 @@ async fn authorize(
     Ok((current, start))
 }
 
-pub(super) async fn get(
+pub(super) fn routes() -> axum::Router<Cabinet> {
+    axum::Router::new()
+        .route(
+            "/api/v1/cabinet/situations/{id}/balance",
+            axum::routing::get(get),
+        )
+        .route(
+            "/api/v1/cabinet/situations/{id}/liquidity",
+            axum::routing::get(liquidity::get),
+        )
+        .route(
+            "/api/v1/cabinet/situations/{id}/scenario-preview",
+            axum::routing::post(liquidity::scenario::preview),
+        )
+}
+
+async fn get(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,

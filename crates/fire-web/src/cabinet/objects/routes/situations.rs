@@ -109,15 +109,7 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/situations/{id}/timeline",
             get(timeline::list),
         )
-        .route("/api/v1/cabinet/situations/{id}/balance", get(balance::get))
-        .route(
-            "/api/v1/cabinet/situations/{id}/liquidity",
-            get(balance::liquidity::get),
-        )
-        .route(
-            "/api/v1/cabinet/situations/{id}/scenario-preview",
-            axum::routing::post(balance::liquidity::scenario::preview),
-        )
+        .merge(balance::routes())
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }
 

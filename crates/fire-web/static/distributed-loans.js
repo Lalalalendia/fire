@@ -3,6 +3,7 @@ import {node,field,button,form,fields,today,decimal,money,cents,table,pages,loan
 import {paymentForm,forecastForm} from "./distributed-loan-payment.js";
 import {reviewPanel,privatePanel} from "./distributed-loan-review.js";
 import {statementPanel} from "./distributed-loan-statement.js";
+import {ownerAccessPanel,sharedPanel,loadShared} from "./distributed-loan-sharing.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
@@ -12,7 +13,7 @@ export function clearDistributedLoans(){
 }
 export async function showDistributedLoans(people,api,report,alive){
   clearDistributedLoans();
-  const state={people,api,report,alive,loans:[],banks:[],snapshot:null,busy:false};
+  const state={people,api,report,alive,loans:[],banks:[],shared:[],snapshot:null,busy:false};
   session=state;
   state.active=()=>session===state&&alive();
   state.run=async(action)=>{
@@ -39,9 +40,9 @@ export async function showDistributedLoans(people,api,report,alive){
     state.snapshot=snapshot;render(state);
   };
   state.reload=async()=>{
-    const [loans,objects]=await Promise.all([pages(api,base,"loans"),pages(api,"/objects","objects")]);
+    const [loans,objects,shared]=await Promise.all([pages(api,base,"loans"),pages(api,"/objects","objects"),loadShared(api)]);
     if(!state.active())return;
-    state.loans=loans;state.banks=objects.filter(object=>!object.archived&&["loan","mortgage"].includes(object.kind));
+    state.shared=shared;state.loans=loans;state.banks=objects.filter(object=>!object.archived&&["loan","mortgage"].includes(object.kind));
     if(state.snapshot)await state.load(state.snapshot.id);else render(state);
   };
   state.save=async(terms,revision=state.snapshot.revision)=>{
@@ -136,7 +137,7 @@ function overview(parent,state){
       ["Дата расчёта",loan.as_of]]);
     card.append(button("Открыть кредит",()=>state.run(()=>state.load(loan.id))));parent.append(card);
   }
-  createForm(parent,state);
+  sharedPanel(parent,state);createForm(parent,state);
 }
 function details(parent,state){
   const snapshot=state.snapshot,terms=snapshot.terms,result=snapshot.result,owner=result.owner,bank=owner.loan;
@@ -194,7 +195,7 @@ function details(parent,state){
     field(reimburse,"interest","Возврат оплаченных за участника банковских процентов",{value:"0"});
     reimburse.append(button("Записать возмещение",null,"submit"));
   }
-  paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);statementPanel(parent,state);
+  ownerAccessPanel(parent,state);paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);statementPanel(parent,state);
   const history=node("section",undefined,"panel parameters stack");
   history.append(node("h3","История банковских платежей"));
   table(history,["Дата","Тело","Проценты"],terms.owner.loan.payments.map(payment=>[

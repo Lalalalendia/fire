@@ -284,6 +284,7 @@ function showOverviewView() {
 window.addEventListener("hashchange",()=>{
   if(!path&&overviewReady){
     if(selectedView()!=="settings")sessionPanel.close();
+    if(selectedView()!=="distributed"){viewStates.delete("distributed");clearDistributedLoans();}
     report();
     showOverviewView();
   }

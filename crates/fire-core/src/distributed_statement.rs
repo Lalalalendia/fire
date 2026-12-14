@@ -21,11 +21,7 @@ pub struct DistributedStatementPayment {
 }
 
 pub fn validate_statement_id(id: &str) -> Result<(), CalculationError> {
-    if id.is_empty()
-        || id.len() > 128
-        || id.trim() != id
-        || id.chars().any(char::is_control)
-    {
+    if id.is_empty() || id.len() > 128 || id.trim() != id || id.chars().any(char::is_control) {
         return Err(CalculationError::InvalidTerms("идентификатор операции банка"));
     }
     Ok(())

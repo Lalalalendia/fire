@@ -49,20 +49,26 @@ async fn lock_current(
     id: Uuid,
     revision: i64,
 ) -> Result<DistributedCashTerms, ApiError> {
-    let row: Option<(i64, DbJson<DistributedCashTerms>)> = sqlx::query_as(
-        "SELECT l.revision,r.terms FROM distributed_loans l
-         JOIN distributed_loan_revisions r
-           ON r.profile_id=l.profile_id AND r.loan_id=l.id AND r.revision=l.revision
-         WHERE l.profile_id=$1 AND l.id=$2 FOR UPDATE OF l",
+    let current: Option<i64> = sqlx::query_scalar(
+        "SELECT revision FROM distributed_loans
+         WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(profile)
     .bind(id)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
-    let (current, DbJson(terms)) = row.ok_or(ApiError::NotFound)?;
-    if current != revision {
+    if current.ok_or(ApiError::NotFound)? != revision {
         return Err(ApiError::Conflict);
     }
+    let DbJson(terms): DbJson<DistributedCashTerms> = sqlx::query_scalar(
+        "SELECT terms FROM distributed_loan_revisions
+         WHERE profile_id=$1 AND loan_id=$2 AND revision=$3",
+    )
+    .bind(profile)
+    .bind(id)
+    .bind(revision)
+    .fetch_one(conn)
+    .await?;
     Ok(terms)
 }
 
@@ -144,7 +150,9 @@ async fn confirm(
     let index = usize::try_from(request.payment_index)
         .map_err(|_| ApiError::Bad("Неверный номер банковского платежа.".into()))?;
     if !statement_payment_candidates(&terms.owner.loan, &row).contains(&index) {
-        return Err(ApiError::Bad("Дата или компоненты платежа не совпадают.".into()));
+        return Err(ApiError::Bad(
+            "Дата или компоненты платежа не совпадают.".into(),
+        ));
     }
     let existing: Option<i32> = sqlx::query_scalar(
         "SELECT payment_index FROM distributed_statement_matches

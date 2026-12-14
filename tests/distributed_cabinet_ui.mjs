@@ -117,6 +117,21 @@ for(const width of [375,1440]){
     assert.equal(Number(snapshot.result.owner.owner_claims_total.amount),300000);
     assert.equal(Number(snapshot.result.cash_held.amount),0);
 
+    const cashAccount=(await api("/accounts",{kind:"cash",label:"Счёт сверки",currency:"RUB"})).id;
+    const expenseAccount=(await api("/accounts",{kind:"expense",label:"Банковский расход",currency:"RUB"})).id;
+    const paymentFact=randomUUID();
+    await api("/operations",{id:paymentFact,happened_on:"2026-01-11",label:"Подтверждённый банковский платёж",
+      entries:[{account_id:cashAccount,amount:"-360000"},{account_id:expenseAccount,amount:"360000"}]});
+    await clickText("#dist-cash-reconciliation button","Показать сверку денежных операций");
+    await b.wait("document.querySelector(\"[data-cash-event=\\'bank:0\\']\") && "+idle,"Cash reconciliation list");
+    await clickText("[data-cash-event='bank:0'] button","Найти операции журнала");
+    await waitForm("[data-cash-event='bank:0'] [data-cash-confirm]");
+    await submit("[data-cash-event='bank:0'] [data-cash-confirm]",{candidate:"0",confirmed:true});
+    await b.wait("document.querySelector('[data-cash-event=\\'bank:0\\'] [data-cash-status]').dataset.cashStatus==='matched' && "+idle,"Cash match confirmed");
+    assert.equal((await api(path+"/cash-matches?revision=4")).matched,1);
+    assert.equal((await api(path)).revision,4);
+    await checkLayout("02-cash-reconciliation");
+
     // Upload through the real file input; no statement API writes in this fixture.
     const csv="external_id,date,principal,interest,currency\r\nui-payment,2026-01-11,348493.15,11506.85,RUB\r\nui-unmatched,2026-01-12,5000,0,RUB\r\n";
     const upload=async()=>{

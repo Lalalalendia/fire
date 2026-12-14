@@ -317,7 +317,68 @@ unpaid plans and warnings. Tests include partially matched plans,
 overdue receipts and payments, internal transfers, currency isolation,
 same-day funding risk, shared accounts, reserve and read-only access.
 
-Next SIT-06B: explicit links between distributed events and journal
-postings/plans, coverage diagnostics by financial obligation, without
-double counting an already recorded receipt or payment. Then isolated
-scenario branches (SIT-07).
+
+
+## Explicit distributed cash reconciliation (SIT-06B)
+
+The distributed calculation and the main journal remain separate
+authorities. Record actual money only once in the journal; associate
+the recorded distribution event with an existing borrower cash leg.
+The four event kinds are receipt/refund (cash:<movement ID>),
+ordinary bank payment (bank:<zero-based payment index>, principal
+plus interest), and cash refinance fee (fee:<zero-based refinance
+index>). Reimbursement of the owner's personal advance and payment
+of private interest use previously received funds, not additional
+external cash. The refinanced payoff and initial loan balance are not
+asserted cash operations. The receipt or refund's ID is immutable
+within the selected financial revision.
+
+Owner-only API:
+- GET /distributed-loans/{id}/cash-matches?revision=N&offset=0:
+  100 event rows per page, total, matched and next_offset. Status
+  matched, invalid or unmatched, with existing nonrevoked evidence.
+- GET .../{id}/cash-candidates?revision=N&event_key=KEY: up to 100
+  exact available journal legs, explicit truncated indicator.
+- POST .../{id}/cash-matches: {revision,event_key,operation_id,account_id}.
+- POST .../{id}/cash-matches/{match_id}/revoke: {revision}.
+
+Confirmation requires the current immutable calculation revision,
+the legal borrower's cash account, exact signed decimal amount,
+currency and date, and an eligible nonreversed journal operation.
+Opposing cash legs on the same borrower's other accounts, portfolio
+trade postings/links and credited savings interest are excluded.
+The user confirms economic identity; equal amounts do not cause
+automatic matching. One leg can match only one event in a revision.
+A loan row lock and a ledger operation lock serialize concurrent
+confirmations across loans; a nonrevoked historical association
+reserves that leg against use by another loan. The same loan may
+reconfirm an unchanged leg in a new revision. Repeat confirmation of
+the same active pair is idempotent. Explicitly revoke prior evidence
+before attaching a different leg or reassigning it to a different
+loan. Revocation can target historical revisions, is idempotent and
+does not erase evidence. All writes retain the existing origin/session
+checks. There is no ledger posting, financial revision change, split
+or partial match. Confirmation cannot prove a bank actually settled
+a payment; external bank statement confirmation remains independent.
+
+Ledger rows may be corrected or removed. Evidence retains the original
+date, signed amount, currency, account and operation IDs, and current
+validity is checked against the live journal. Invalid or revoked links
+are not counted. Historical evidence is not auto-carried to new
+calculation revisions. Export includes all confirmations and revocations.
+
+Balance and liquidity report for the legal borrower disclose count of
+external events, valid matches, and valid matches in the exclusively
+owned selected cash accounts. A valid match outside the boundary is
+not available cash. Warnings persist for incomplete or out-of-scope
+matches and on participant perspectives (borrower-side evidence is
+not a participant-side posting). Held money remains a liability and
+conservative reserve. Valid matches do not create an additional cash
+asset or increase journal inflow; the actual ledger aggregation remains
+the authority for cash. Timeline records continue to distinguish
+financial-model events from posted operations; confirmed association
+metadata is visible on the two representations, not an additive flow.
+
+No future contribution is automatically linked to a calendar plan.
+The borrower must still supply explicit account plans; future obligation
+coverage and flexible scenario edits remain subsequent work.

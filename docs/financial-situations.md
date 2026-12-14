@@ -531,3 +531,64 @@ results and assumptions. It does not automatically repopulate the
 editable form from older assumptions or rebase a stale calculation.
 Only explicit new previews can be saved. Existing real loan/asset
 modifications remain separate subsequent work.
+
+## Existing-product amendments (SIT-07D)
+
+The preview and saved-scenario request now also accept amendments,
+max 20, each referencing a distinct existing object_id. The
+baseline token version changes to sit-07d-v1 and incorporates
+the dated source values, object revisions and terms, ownership
+eligibility, collateral flags, bound schedule and plan matching state.
+
+Eligible source objects are active, nonarchived, solely owned by
+the selected contractual person throughout the horizon, with an
+explicit valuation on the fact date. Loan/mortgage objects require
+the dated loan model and may not be a distributed-loan contract.
+No unrecorded claim against an owner, other participant, or bank
+is inferred. The catalog is only a candidate list; validation is
+performed again by the server.
+
+- {kind:"loan",object_id,rate_changes?,prepayments?}: append rate
+  amendments and extra payments strictly after the fact date and
+  within the horizon. Uses existing contract terms and their dated
+  schedule, preserves previous recorded events, checks the observed
+  principal against the modeled outstanding principal, and rejects
+  fact dates between accrual cutoff and debit date. Accrued interest
+  is still a modeled estimate, not independently verified bank data.
+  Requires an eligible bound cash account. All linked historical
+  plans must be fully matched at the fact date. Future linked plans
+  through horizon must be entirely unpaid generated payments, exactly
+  equal by day, currency and amount to the current modeled schedule.
+  Future matched postings and recorded prepayments are rejected.
+  Only those verified future plan IDs are removed from the variant;
+  the new schedule is inserted once. Manual edit/omission of those
+  IDs in the same variant is rejected. No disbursement is generated
+  for an existing debt. Prior terms and cash facts are never rewritten.
+- {kind:"property",object_id,horizon_value?} or
+  {kind:"property",object_id,sale:{account_id,date,proceeds}}:
+  either a nonnegative same-currency horizon value with no cash
+  movement, or a full sale after fact date with explicit positive
+  net proceeds into an eligible account and zero remaining asset.
+  Sale is refused if the product is known to be collateral in the
+  selected/current situations, has outstanding linked plans, or
+  recorded future operations. Unknown encumbrances are not inferred.
+  No tax, sale price, partial sale or payoff amount is invented.
+
+The response has existing_sources, amendments, existing_effects and
+existing_totals. Deltas are relative to the unchanged product's
+conditional schedule or constant fact-date property value:
+capital_delta = cash_delta + assets_delta - debt_delta. Debt delta
+includes principal and accrued modeled interest. These are incremental
+effects, not total future net worth. New-product effects remain
+separate. Manual external flows can still duplicate economic
+assumptions if the user enters them without identity links.
+The preview does not rewrite existing contracts, valuations or
+ledger entries. Saved versions retain exact results under the
+calculation version they were created with; older versions are not
+recalculated. The UI supports one rate amendment and one extra
+payment per selected credit; API supports multiple.
+
+Explicit exclusions: distributed-loan amendments, monthly-rate,
+margin and credit-card models, shared ownership and sales of existing
+portfolio holdings require additional product-specific modeling.
+This package is not a bank reconciliation or execution service.

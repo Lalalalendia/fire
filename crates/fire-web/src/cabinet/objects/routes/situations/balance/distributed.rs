@@ -124,8 +124,7 @@ pub(super) async fn load(
         let mut reconciled = events.is_empty();
         if !events.is_empty() && borrower {
             let matched =
-                reconciliation::coverage(&mut **tx, scope.profile, row.id, row.revision, date)
-                    .await?;
+                reconciliation::coverage(tx, scope.profile, row.id, row.revision, date).await?;
             let valid = events
                 .iter()
                 .filter(|event| matched.contains_key(&event.key))

@@ -147,6 +147,49 @@ Export includes all checks, including discrepancies. Checks do not
 alter calculations, allocations, bank objects or ledger entries.
 A newer calculation revision needs its own check; old evidence remains.
 
+## Payment allocation preview (DIST-04)
+
+POST /api/v1/cabinet/distributed-loans/{id}/payment-preview accepts the
+current revision and a payment object with date, participant_funding
+([{participant_id, amount}]), owner_funding and optional owner_principal_target.
+It uses only participant receipts already available in the saved revision.
+The payment date must not precede the saved evaluation date.
+
+The proposed total is the sum of those sources. The supported bank contract
+uses interest-first settlement. Participant cash pays that participant's
+accrued interest first. The borrower funds any remaining necessary interest,
+allocated by exact outstanding minor-unit weights, then the remaining
+participant cash pays their own principal. Borrower-funded principal is
+allocated in proportion to remaining principal or entirely to a selected
+participant. Stable participant IDs break equal minor-unit remainders.
+A borrower can pay their own economic share without a self-claim.
+Borrower funding for another person creates an explicit reimbursement claim.
+
+If the bank needs interest that the specified funding cannot cover without
+using another participant's cash, the proposal is rejected. Excess above
+available participant cash, above an individual obligation or above the bank
+balance is rejected rather than silently moved to another participant.
+The full resulting cash ledger is replayed to check conservation.
+
+The response contains the original revision, proposed bank payment,
+owner advances, updated terms and calculated result. The preview does not
+write anything to the database. Only after the bank confirms the payment
+and its split should the caller explicitly save the proposed terms using
+the same expected revision. A subsequent change makes that save stale.
+No bank API call or payment initiation takes place.
+
+Example: 2,000,000 RUB at 21% ACT/365, ten days elapsed, A has transferred
+200,000 RUB and B has not contributed. The accrued interest is 11,506.85:
+A owes 5,753.43 and B owes 5,753.42. If the borrower contributes 5,753.42
+toward B's interest, A's remaining 194,246.57 pays A's principal. The
+borrower holds a 5,753.42 claim on B; B's principal is unchanged.
+The proposed bank principal is 1,805,753.43 RUB.
+
+A regular payment and an extra payment use the same allocation model.
+Payment deadlines, planned installments, late-payment costs and personal
+schedule recalculation remain separate future features. Alternative bank
+payment priority or cross-participant funding requires explicit policies.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

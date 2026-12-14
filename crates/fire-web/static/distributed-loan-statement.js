@@ -25,15 +25,18 @@ export function statementPanel(parent,state){
   const output=node("div",undefined,"stack");output.id="dist-statement-rows";
   const feedback=node("p");feedback.id="dist-statement-feedback";feedback.setAttribute("role","status");
   let next=null;
+  const rollovers=s.terms.owner.loan.refinancings??[];
+  let selected=rollovers.length;
   const available=()=>state.active()&&output.isConnected;
   const load=async(after=null)=>{
-    const query=new URLSearchParams({revision:String(s.revision)});
+    const contract=selected;
+    const query=new URLSearchParams({revision:String(s.revision),contract_index:String(contract)});
     if(after!==null)query.set("after",after);
     const page=await state.api(path+"?"+query);
     if(!available())return;
-    if(page.revision!==s.revision)throw Error("Ревизия изменилась. Обновите кредит.");
+    if(page.revision!==s.revision||page.contract_index!==contract||selected!==contract)throw Error("Ревизия или договор изменились. Обновите кредит.");
     next=page.next_cursor;
-    output.replaceChildren(node("p","Сверка с ревизией "+s.revision+"."));
+    output.replaceChildren(node("p","Договор №"+(contract+1)+" · ревизия "+s.revision+"."));
     if(!page.rows.length)output.append(node("p","Банковские операции не загружены."));
     for(const row of page.rows){
       const p=row.payment,card=node("div",undefined,"event-editor stack");
@@ -58,7 +61,7 @@ export function statementPanel(parent,state){
           state.run(async()=>{
             const value=confirm.elements.payment_index.value;
             if(value==="")throw Error("Выберите платёж вручную.");
-            await state.api(base+"/statement-matches",{revision:s.revision,external_id:p.external_id,payment_index:Number(value)});
+            await state.api(base+"/statement-matches",{revision:s.revision,contract_index:contract,external_id:p.external_id,payment_index:Number(value)});
             if(!available())return;
             await load(after);
             if(available())state.report("Совпадение подтверждено. Остатки не изменены.");
@@ -78,17 +81,25 @@ export function statementPanel(parent,state){
   const el=form(parent,"dist-statement-import","Импорт банковской выписки",el=>state.run(async()=>{
     const source=el.elements.source_ref.value.trim(),file=el.elements.file.files[0];
     const input=await readFile(file);
-    const body={revision:s.revision,source_ref:source,input};
+    const body={revision:s.revision,contract_index:selected,source_ref:source,input};
     if(new TextEncoder().encode(JSON.stringify(body)).length>maxRequest)
       throw Error("Запрос превышает 64 КиБ. Разделите выписку на меньшие файлы.");
     const result=await state.api(path,body);
     if(!available())return;
     feedback.textContent="Добавлено: "+result.inserted+" · Повторы: "+result.duplicates;
     el.reset();
+    contractField.value=String(selected);
     await load();
   }));
   el.append(node("p","Загрузите нормализованный файл UTF-8. До 200 операций за раз; идентификаторы должны быть получены из банка. Произвольные выписки банков пока не поддерживаются.","muted-copy"));
   el.append(node("code","external_id,date,principal,interest,currency"));
+  const options=Array.from({length:rollovers.length+1},(_,index)=>[
+    String(index),"Договор №"+(index+1)+" · "+(index===rollovers.length?"текущий":"завершён")
+  ]);
+  const contractField=field(el,"contract_index","Банковский договор",{options,value:String(selected)});
+  contractField.addEventListener("change",()=>{
+    selected=Number(contractField.value);output.replaceChildren();feedback.textContent="";
+  });
   field(el,"source_ref","Источник / номер выписки").maxLength=120;
   const file=field(el,"file","Файл CSV или JSON",{type:"file"});
   file.accept=".csv,.json,text/csv,application/json";

@@ -171,9 +171,17 @@ await call(url+"/cash-matches/"+matched.id+"/revoke",404,{cookie:other,body:{rev
 await post(url+"/cash-matches/"+matched.id+"/revoke",{revision:2});
 await post(url+"/cash-matches/"+matched.id+"/revoke",{revision:2});
 assert.equal((await list(2)).rows.find(row=>row.event.key==="cash:receipt-b").status,"unmatched");
-const corrected=await op("Подтверждённое поступление вместо старой записи",secondDate,[[account,20000],[income,-20000]]);
-await confirm("cash:receipt-b",corrected,account,2);
+await post("/objects/"+source+"/movements/"+secondFact+"/corrections",{revision:2,account_id:account,
+    date:secondDate,label:"Подтверждённая сумма взноса Б",amount:"20000"});
+await confirm("cash:receipt-b",secondFact,account,2);
 assert.equal((await list(2)).matched,5);
+assert.equal(Number((await balance()).totals.find(row=>row.currency==="RUB").cash),164000);
+const timeline=await get(path+"/timeline?"+new URLSearchParams({revision:1,from:opening,through:today}));
+const feeEvent=timeline.rows.find(row=>row.kind==="refinance");
+assert.equal(feeEvent.data.journal_match.operation_id,feeFact);
+assert.equal(feeEvent.data.journal_match.valid,true);
+assert.equal(timeline.rows.find(row=>row.source_id===feeFact&&row.kind==="ledger_operation")
+    .data.distributed_cash_matches[0].event_key,"fee:0");
 const exported=(await get("/export")).distributed_cash_matches;
 assert.equal(exported.length,10);
 assert.equal(exported.filter(row=>row.revoked_at!==null).length,1);

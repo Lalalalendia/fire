@@ -13,6 +13,7 @@ mod distributed_cash;
 mod distributed_loan;
 mod distributed_owner;
 mod distributed_payment;
+mod distributed_private;
 mod loan;
 mod loan_balance;
 mod loan_calendar;
@@ -57,6 +58,10 @@ pub use distributed_owner::{
 pub use distributed_payment::{
     DistributedParticipantFunding, DistributedPaymentPreview, DistributedPaymentRequest,
     preview_distributed_payment,
+};
+pub use distributed_private::{
+    DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateLot,
+    DistributedPrivateResult, DistributedPrivateTerms,
 };
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;

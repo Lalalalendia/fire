@@ -1,4 +1,5 @@
 import {formatMoney,metricGrid} from "./object-cards.js";
+import {contributionPanel} from "./distributed-loan-contributions.js";
 import {node,button,table,loanPath} from "./distributed-loan-controls.js";
 
 const statuses={
@@ -67,4 +68,5 @@ export function calendarPanel(parent,state,{accessId=null,onDenied=null}={}){
     node("p","Напоминания по сохранённым данным. Денежные операции не выполняются.","muted-copy"),
     button("Обновить календарь",()=>state.run(load)),output);
   parent.append(panel);void load();
+  contributionPanel(parent,state,{accessId,onDenied});
 }

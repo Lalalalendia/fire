@@ -107,11 +107,7 @@ pub fn calculate_distributed_owner(
             .peek()
             .is_some_and(|repayment| repayment.date < payment.date)
         {
-            reimburse(
-                &mut claims,
-                &mut reimbursed,
-                repayments.next().unwrap(),
-            )?;
+            reimburse(&mut claims, &mut reimbursed, repayments.next().unwrap())?;
         }
         for allocation in &payment.allocations {
             if allocation.participant_id == owner {
@@ -190,7 +186,9 @@ fn validate_advances(
             .allocations
             .iter()
             .find(|allocation| allocation.participant_id == advance.participant_id)
-            .ok_or(CalculationError::InvalidTerms("участник банковского платежа"))?;
+            .ok_or(CalculationError::InvalidTerms(
+                "участник банковского платежа",
+            ))?;
         let principal = advance.principal.checked(currency, "аванс тела долга")?;
         let interest = advance.interest.checked(currency, "аванс процентов")?;
         if advance.participant_id == terms.owner_id

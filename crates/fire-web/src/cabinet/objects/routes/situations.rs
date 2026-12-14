@@ -101,6 +101,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             get(timeline::list),
         )
         .route("/api/v1/cabinet/situations/{id}/balance", get(balance::get))
+        .route(
+            "/api/v1/cabinet/situations/{id}/liquidity",
+            get(balance::liquidity::get),
+        )
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }
 

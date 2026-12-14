@@ -100,6 +100,10 @@ for(const width of [375,1440]){
         await submit("#situation-balance-filter",{on:"2026-01-10",person_id:person});
         await wait("document.querySelector('#situation-balance-result').textContent.includes('Баланс на 2026-01-10')","Participant balance calculated");
         assert.ok(await run(()=>document.querySelector("#situation-balance-result strong").textContent.includes(": 0,00")));
+        await submit("#situation-liquidity-filter",{as_of:"2026-01-10",from:"2026-01-01",through:"2026-02-01",person_id:""});
+        await wait("document.querySelector('#situation-liquidity-result').textContent.includes('Ликвидность с 2026-01-10 по 2026-02-01')","Liquidity filter");
+        assert.ok(await run(()=>document.querySelector("#situation-liquidity-result").textContent.includes("Нет денежных счетов")));
+        await layout("liquidity");
         await layout("balance");
         await layout("created");
         await submit("#situation-date",{on:"2026-01-10"});

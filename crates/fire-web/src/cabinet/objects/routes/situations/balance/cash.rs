@@ -8,21 +8,20 @@ use uuid::Uuid;
 use super::{ApiError, Component, Line, Report, Share, Source, share};
 
 #[derive(sqlx::FromRow)]
-struct Account {
-    id: Uuid,
-    label: String,
-    currency: String,
-    balance: Decimal,
-    person_id: Uuid,
-    object_ids: Json<Vec<Uuid>>,
-    shares: Option<Json<Vec<Share>>>,
+pub(super) struct Account {
+    pub(super) id: Uuid,
+    pub(super) label: String,
+    pub(super) currency: String,
+    pub(super) balance: Decimal,
+    pub(super) person_id: Uuid,
+    pub(super) object_ids: Json<Vec<Uuid>>,
+    pub(super) shares: Option<Json<Vec<Share>>>,
 }
 
-pub(super) async fn load(
+pub(super) async fn accounts(
     tx: &mut Transaction<'_, Postgres>,
-    report: &mut Report,
-) -> Result<BTreeSet<Uuid>, ApiError> {
-    let scope = report.scope;
+    scope: super::Scope,
+) -> Result<Vec<Account>, ApiError> {
     let rows: Vec<Account> = sqlx::query_as(
         "WITH members AS (
             SELECT object_id FROM financial_situation_members
@@ -72,8 +71,16 @@ pub(super) async fn load(
             "Слишком много денежных счетов в ситуации.".into(),
         ));
     }
+    Ok(rows)
+}
+
+pub(super) async fn load(
+    tx: &mut Transaction<'_, Postgres>,
+    report: &mut Report,
+) -> Result<BTreeSet<Uuid>, ApiError> {
+    let scope = report.scope;
     let mut objects = BTreeSet::new();
-    for row in rows {
+    for row in accounts(tx, scope).await? {
         let currency: Currency = serde_json::from_value(serde_json::json!(row.currency))
             .map_err(|_| ApiError::Internal)?;
         let gross = Money::new(row.balance, currency);

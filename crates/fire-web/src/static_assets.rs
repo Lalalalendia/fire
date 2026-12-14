@@ -68,6 +68,7 @@ const ASSETS: &[Asset] = &[
     asset!("object-strategy-summary.js", JS, true),
     asset!("objects.js", JS, true),
     asset!("situations.js", JS, true),
+    asset!("situation-scenarios.js", JS, true),
     asset!("session-controls.js", JS, true),
     asset!("object-daily.js", JS, true),
     asset!("statement-import.js", JS, true),

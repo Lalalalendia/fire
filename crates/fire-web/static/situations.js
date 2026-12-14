@@ -1,5 +1,6 @@
 import {node,field,button,form,fields,table,pages,today} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
+import {scenarioPanel} from "./situation-scenarios.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -548,6 +549,7 @@ function details(parent,state){
   linkRows(parent,snapshot);
   balancePanel(parent,state,snapshot);
   liquidityPanel(parent,state,snapshot);
+  scenarioPanel(parent,state,snapshot);
   timelinePanel(parent,state,snapshot);
   if(!readonly)editor(parent,state,snapshot);
   else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));

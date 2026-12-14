@@ -58,6 +58,7 @@ jobs:
           node tests/objects.mjs
           node tests/distributed_loans.mjs
           node tests/distributed_statement.mjs
+          node tests/distributed_access.mjs
           node --check crates/fire-web/static/object-movements.js
           node tests/object_movements.mjs
           node tests/movement_correction_ui.mjs

@@ -181,3 +181,40 @@ assert.equal(reconciledExport.distributed_loan_bank_checks.length,3);
 assert.deepEqual(reconciledExport.operations,[]);
 assert.deepEqual((await call("/export",200,{cookie:other})).data.distributed_loan_bank_checks,[]);
 console.log("Distributed bank reconciliation, historical evidence and isolation: PASS");
+
+const withReceipt=structuredClone(changed);
+withReceipt.movements.push({id:"next-receipt-a",participant_id:a,date:"2026-01-11",
+    amount:money(100000),kind:"receipt"});
+const receiptRevision=(await call(url,200,{cookie,body:{revision:4,label:"Новый взнос",terms:withReceipt}})).data;
+assert.equal(receiptRevision.revision,5);
+const previewPath=url+"/payment-preview";
+const proposalRequest={revision:5,payment:{date:"2026-01-11",
+    participant_funding:[{participant_id:a,amount:money(100000)}],
+    owner_funding:money(100000),owner_principal_target:b}};
+await call(previewPath,401,{body:proposalRequest});
+await call(previewPath,404,{cookie:other,body:proposalRequest});
+await call(previewPath,403,{cookie,requestOrigin:"https://other.invalid",body:proposalRequest});
+await call(previewPath,409,{cookie,body:{...proposalRequest,revision:4}});
+await call(previewPath,422,{cookie,body:{...proposalRequest,payment:{
+    ...proposalRequest.payment,owner_funding:money(0)}}});
+const preview=(await call(previewPath,200,{cookie,body:proposalRequest})).data;
+assert.equal(preview.revision,5);
+const proposed=preview.proposal;
+assert.equal(Number(proposed.payment.bank_interest.amount),9780.82);
+assert.equal(Number(proposed.payment.bank_principal.amount),190219.18);
+assert.equal(Number(proposed.result.owner.loan.bank_principal.amount),1509780.82);
+assert.equal(Number(proposed.result.owner.owner_claims_total.amount),350000);
+assert.equal(Number(proposed.result.cash_held.amount),0);
+assert.equal(Number(proposed.advances.find(row=>row.participant_id===b).principal.amount),95109.59);
+assert.equal(Number(proposed.advances.find(row=>row.participant_id===b).interest.amount),4890.41);
+// Preview has no side effects; confirmation is an explicit revision save.
+const still=(await call(url,200,{cookie})).data;
+assert.equal(still.revision,5);
+assert.equal(Number(still.result.owner.loan.bank_principal.amount),1700000);
+const applied=(await call(url,200,{cookie,body:{revision:5,label:"Банк подтвердил платёж",
+    terms:proposed.terms}})).data;
+assert.equal(applied.revision,6);
+assert.deepEqual(applied.result,proposed.result);
+await call(previewPath,409,{cookie,body:proposalRequest});
+assert.deepEqual((await call("/export",200,{cookie})).data.operations,[]);
+console.log("Distributed payment preview, funding, confirmation and revision checks: PASS");

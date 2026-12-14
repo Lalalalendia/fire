@@ -1,6 +1,7 @@
 import {formatMoney,metricGrid} from "./object-cards.js";
 import {node,field,button,form,fields,today,decimal,money,cents,table,pages,loanPath} from "./distributed-loan-controls.js";
 import {paymentForm,forecastForm} from "./distributed-loan-payment.js";
+import {reviewPanel,privatePanel} from "./distributed-loan-review.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
@@ -140,7 +141,7 @@ function details(parent,state){
   const snapshot=state.snapshot,terms=snapshot.terms,result=snapshot.result,owner=result.owner,bank=owner.loan;
   const currency=bank.bank_principal.currency,date=terms.owner.loan.as_of;
   const title=node("div",undefined,"panel-heading");
-  title.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;await state.reload();})));
+  title.append(node("h2",snapshot.label),button("Обновить кредит",()=>state.run(()=>state.load(snapshot.id))),button("К списку",()=>state.run(async()=>{state.snapshot=null;await state.reload();})));
   parent.append(title,node("p","Расчёт на "+date+" · ревизия "+snapshot.revision+" · заёмщик: "+state.name(snapshot.borrower_id),"muted-copy"));
   const card=node("section",undefined,"panel parameters stack");card.id="dist-balances";
   metricGrid(card,[["Основной долг банку",formatMoney(bank.bank_principal)],
@@ -154,8 +155,8 @@ function details(parent,state){
     const personal=result.private?.participants.find(row=>row.participant_id===person.participant_id);
     const cash=result.participants.find(row=>row.participant_id===person.participant_id);
     return [state.name(person.participant_id),formatMoney(person.principal),formatMoney(person.interest),
-      formatMoney(personal?.remaining_claims??(claim?{amount:centsText(cents(claim.principal.amount)+cents(claim.interest.amount)),currency}:null)),
-      formatMoney(personal?.total_obligation??claim?.total_obligation),formatMoney(cash?.unapplied)];
+      formatMoney(personal?.remaining_claims??{amount:claim?centsText(cents(claim.principal.amount)+cents(claim.interest.amount)):"0",currency}),
+      formatMoney(personal?.total_obligation??claim?.total_obligation??{amount:centsText(cents(person.principal.amount)+cents(person.interest.amount)),currency}),formatMoney(cash?.unapplied)];
   });
   card.append(node("h3","Остатки участников"));
   table(card,["Участник","Тело банка","Проценты банка","Личный долг","Всего должен","Свободные средства"],rows);
@@ -192,7 +193,7 @@ function details(parent,state){
     field(reimburse,"interest","Возврат оплаченных за участника банковских процентов",{value:"0"});
     reimburse.append(button("Записать возмещение",null,"submit"));
   }
-  paymentForm(parent,state);forecastForm(parent,state);
+  paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);
   const history=node("section",undefined,"panel parameters stack");
   history.append(node("h3","История банковских платежей"));
   table(history,["Дата","Тело","Проценты"],terms.owner.loan.payments.map(payment=>[

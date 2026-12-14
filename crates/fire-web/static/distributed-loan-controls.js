@@ -30,7 +30,7 @@ export function form(parent,id,title,action){
 export const fields=el=>Object.fromEntries(new FormData(el));
 export const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 export function decimal(raw,places=2){
-  const value=String(raw).trim().replace(/\s/g,"").replace(",",".");
+  const value=String(raw).trim().replace(/\s/g,"").replace(",",".").replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,"");
   if(!/^\d+(\.\d+)?$/.test(value)||(value.split(".")[1]??"").length>places)
     throw Error("Проверьте сумму или точность числа.");
   return value;

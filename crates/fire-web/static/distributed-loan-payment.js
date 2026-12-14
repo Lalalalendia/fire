@@ -15,7 +15,7 @@ function paymentFields(el,ctx,state,forecast=false){
       (forecast?" · будущий взнос":" · доступно "+formatMoney(person.unapplied)),{value:"0"});
   }
   field(el,"owner_funding",forecast?"Дополнительный взнос заёмщика":"Собственные деньги заёмщика",{value:"0"});
-  field(el,"owner_principal_target","Куда направить тело личного взноса",{options:ctx.targets});
+  field(el,"owner_principal_target","Куда направить тело личного взноса",{options:ctx.targets,required:false});
 }
 function paymentRequest(v,ctx){
   return {date:v.date,owner_funding:money(v.owner_funding,ctx.currency),

@@ -131,7 +131,9 @@ fn claim_id(
     must_exist: bool,
 ) -> Result<(), ApiError> {
     if id.is_nil() || existing.contains(&id) != must_exist || !used.insert(id) {
-        return Err(invalid("Неизвестный или повторный идентификатор изменения."));
+        return Err(invalid(
+            "Неизвестный или повторный идентификатор изменения.",
+        ));
     }
     Ok(())
 }

@@ -195,8 +195,7 @@ pub(super) fn project_with_transfers(
         }
         *opening.entry(currency).or_default() += account.opening.amount;
         all_events.extend(movements.iter().cloned());
-        let (expected, downside) =
-            calculate(&[account.opening], &[], &movements, &internal, date)?;
+        let (expected, downside) = calculate(&[account.opening], &[], &movements, &internal, date)?;
         let zero = Money::new(Decimal::ZERO, currency);
         rows.push(AccountResult {
             id: account.id,

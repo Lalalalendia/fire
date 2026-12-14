@@ -91,10 +91,9 @@ function comparison(output,data){
         const detail=node("details");detail.append(node("summary",label));
         table(detail,["Участник","Основной долг банку","Проценты банку","Личные требования","Обязательство всего"],
           position.participants.bank.map(person=>{
-            const claim=position.participants.claims.find(p=>p.participant_id===person.participant_id);
-            const privateClaim=position.participants.private?.participants.find(p=>p.participant_id===person.participant_id);
-            return [data.scenario.distributed_sources?.find(s=>s.id===row.loan_id)?.participants.find(p=>p.participant_id===person.participant_id)?.label??person.participant_id,fmt(person.principal),fmt(person.interest),
-              fmt(privateClaim?.remaining_claims??claim?.principal),fmt(privateClaim?.total_obligation??claim?.total_obligation)];
+            const obligation=position.participants.obligations.find(p=>p.participant_id===person.participant_id);
+            return [data.scenario.distributed_sources?.find(s=>s.id===row.loan_id)?.people?.[person.participant_id]??person.participant_id,fmt(person.principal),fmt(person.interest),
+              fmt(obligation?.personal_claim),fmt(obligation?.total_obligation)];
           }));
         section.append(detail);
       }
@@ -352,12 +351,12 @@ function distributedEditor(parent,state,request,data,stale){
           const date=field(item,"distributed_date","Дата операций",{type:"date",value:shift(request.as_of,1)});
           date.min=shift(request.as_of,1);date.max=request.through;
           const owner=field(item,"distributed_owner","Средства заёмщика на платёж",{value:"0"});
-          const target=field(item,"distributed_target","Кому направить тело аванса",{options:[["","Пропорционально"],...source.participants.map(p=>[p.participant_id,name(p.participant_id)])],required:false});
+          const target=field(item,"distributed_target","Кому направить тело аванса",{options:[["","Пропорционально"],...source.participants.map(p=>[p.participant_id,p.label??name(p.participant_id)])],required:false});
           const people=node("div",undefined,"stack");item.append(people);
           function addPerson(){
             if(people.children.length>=source.participants.length)return;
             const person=node("div",undefined,"event-editor stack"),receiptId=crypto.randomUUID();
-            const select=field(person,"distributed_person","Участник",{options:[...empty,...source.participants.map(p=>[p.participant_id,name(p.participant_id)+" · остаток "+formatMoney(p.unapplied)])]});
+            const select=field(person,"distributed_person","Участник",{options:[...empty,...source.participants.map(p=>[p.participant_id,(p.label??name(p.participant_id))+" · остаток "+formatMoney(p.unapplied)])]});
             const receipt=field(person,"distributed_receipt","Полученный взнос",{value:"0"});
             const funding=field(person,"distributed_funding","Из средств участника в банк",{value:"0"});
             const principal=field(person,"distributed_reimburse_principal","Возврат аванса заёмщику: тело",{value:"0"});

@@ -28,6 +28,7 @@ pub(in super::super) struct Source {
     label: String,
     revision: i64,
     terms: Json<DistributedCashTerms>,
+    people: Json<BTreeMap<String, String>>,
     future_actuals: bool,
     linked_plans: Json<Vec<LinkedPlan>>,
 }
@@ -66,10 +67,10 @@ pub(super) fn catalog(context: &Context<'_>) -> Result<Vec<Value>, ApiError> {
         let result = calculate_distributed_cash(&source.terms.0)
             .map_err(|_| ApiError::Internal)?;
         let participants = result.participants.iter().map(|row| {
-            json!({"participant_id":row.participant_id,"unapplied":row.unapplied})
+            json!({"participant_id":row.participant_id,"label":source.people.0.get(&row.participant_id),"unapplied":row.unapplied})
         }).collect::<Vec<_>>();
         Ok(json!({"id":source.id,"label":source.label,"revision":source.revision,
-            "currency":result.cash_held.currency,"participants":participants,
+            "currency":result.cash_held.currency,"participants":participants,"people":source.people.0,
             "opening":replay::Position::from(&result),"future_actuals":source.future_actuals,
             "linked_plan_ids":source.linked_plans.0.iter().filter(|row|
                 row.matched_at_fact<row.amount.abs()).map(|row|row.id).collect::<Vec<_>>() }))
@@ -91,6 +92,11 @@ fn validate_plans(
     let mut ids = BTreeSet::new();
     let mut legs = replay::Legs::new();
     for id in &amendment.baseline_plan_ids {
+        if context.distributions.iter().any(|other| {
+            other.id != source.id && other.linked_plans.0.iter().any(|row| row.id == *id)
+        }) {
+            return Err(invalid("План относится к другому распределённому кредиту."));
+        }
         if !ids.insert(*id) || !claimed.insert(*id) {
             return Err(invalid("План уже использован для другого изменения кредита."));
         }

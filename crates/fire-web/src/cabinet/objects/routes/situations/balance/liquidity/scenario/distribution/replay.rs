@@ -59,6 +59,15 @@ impl Position {
             result.owner.owner_claims_total,
             |private| private.remaining_claims,
         );
+        let obligations = bank.participants.iter().map(|person| {
+            let claim = result.owner.claims.iter().find(|row| row.participant_id == person.participant_id);
+            let private = result.private.as_ref().and_then(|value| value.participants.iter()
+                .find(|row| row.participant_id == person.participant_id));
+            let personal = private.map_or_else(|| claim.map_or(Decimal::ZERO, |row| row.principal.amount + row.interest.amount),
+                |row| row.remaining_claims.amount);
+            json!({"participant_id":person.participant_id,"personal_claim":money(personal),
+                "total_obligation":money(person.principal.amount+person.interest.amount+personal)})
+        }).collect::<Vec<_>>();
         Self {
             bank_principal: bank.bank_principal,
             bank_interest: bank.bank_interest,
@@ -67,7 +76,7 @@ impl Position {
             held: result.cash_held,
             account_outflow: result.net_account_outflow,
             participants: json!({"bank":bank.participants,"claims":result.owner.claims,
-                "cash":result.participants,"private":result.private}),
+                "cash":result.participants,"private":result.private,"obligations":obligations}),
         }
     }
 

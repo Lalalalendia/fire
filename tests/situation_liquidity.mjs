@@ -163,7 +163,86 @@ assert.equal(participant.projection.accounts[0].id,personal.account);
 assert.equal(amount(currency(participant,"RUB").expected,"closing"),3900);
 assert.equal(amount(currency(participant,"RUB").expected,"reserve"),0);
 assert.deepEqual(await get("/export"),before,"Liquidity must not write any records");
+
+const scenarioUrl=url+"/scenario-preview";
+const baseRequest={revision:1,as_of:today,through:date(2),changes:[]};
+await call(scenarioUrl,401,{body:baseRequest});
+await call(scenarioUrl,404,{cookie:other,body:baseRequest});
+const baseScenario=await post(scenarioUrl,baseRequest);
+const token=baseScenario.scenario.baseline_token;
+assert.match(token,/^[a-f0-9]{64}$/);
+assert.deepEqual(baseScenario.projection,result.projection);
+assert.deepEqual(baseScenario.scenario.alternative,result.projection);
+assert.equal(baseScenario.scenario.saved,false);
+assert.equal(baseScenario.scenario.contract_effects,false);
+const req={...baseRequest,baseline_token:token};
+const compare=changes=>post(scenarioUrl,{...req,changes});
+const inflow=result.plans.find(row=>row.label==="Ожидаемое поступление").id;
+const transferChange={kind:"transfer",id:randomUUID(),from_account_id:y.account,to_account_id:x.account,
+    date:today,amount:money(1600),label:"Пополнение первого счёта"};
+const transferOnly=await compare([transferChange]);
+assert.deepEqual(transferOnly.scenario.alternative.currencies,result.projection.currencies,"Internal transfer cannot create pooled cash");
+assert.deepEqual(transferOnly.scenario.alternative.days,result.projection.days);
+const accountResult=(projection,id)=>projection.accounts.find(row=>row.id===id).result;
+assert.equal(amount(accountResult(transferOnly.scenario.alternative,x.account).expected,"closing"),3050);
+assert.equal(amount(accountResult(transferOnly.scenario.alternative,x.account).without_inflows,"closing"),1050);
+assert.equal(amount(accountResult(transferOnly.scenario.alternative,y.account).without_inflows,"closing"),-2900);
+const changes=[
+    {kind:"replace_plan",plan_id:overdue,due_on:date(1),remaining:money(900)},
+    {kind:"omit_plan",plan_id:inflow},
+    {kind:"add_flow",id:randomUUID(),account_id:y.account,date:date(1),direction:"in",amount:money(3000),label:"Другой источник поступления"},
+    {kind:"add_flow",id:randomUUID(),account_id:x.account,date:date(2),direction:"out",amount:money(100),label:"Дополнительный расход"},
+    transferChange
+];
+const alternative=await compare(changes);
+assert.deepEqual(alternative.projection,result.projection);
+assert.equal(alternative.scenario.baseline_token,token);
+assert.equal(alternative.scenario.changes.length,5);
+const variant=alternative.scenario.alternative;
+const vRub=variant.currencies.find(row=>row.expected.opening.currency==="RUB");
+assert.equal(amount(vRub.expected,"closing"),1050);
+assert.equal(amount(vRub.expected,"minimum"),1050);
+assert.equal(amount(vRub.expected,"reserve"),200);
+assert.equal(vRub.expected.first_shortfall,null);
+assert.equal(vRub.expected.first_below_reserve,null);
+assert.equal(amount(vRub.without_inflows,"closing"),-1950);
+assert.equal(vRub.without_inflows.first_shortfall,date(2));
+assert.deepEqual(variant.currencies.find(row=>row.expected.opening.currency==="USD"),dollar);
+const xVariant=accountResult(variant,x.account),yVariant=accountResult(variant,y.account);
+assert.equal(amount(xVariant.expected,"closing"),950);
+assert.equal(amount(yVariant.expected,"closing"),100);
+assert.equal(xVariant.expected.first_shortfall,null);
+assert.equal(yVariant.expected.first_shortfall,null);
+assert.equal(yVariant.without_inflows.first_shortfall,date(2));
+assert.equal(amount(xVariant.without_inflows,"closing"),950);
+assert.equal(amount(yVariant.without_inflows,"closing"),-2900);
+assert.equal(Number(alternative.scenario.alternative_plans.find(row=>row.id===overdue).remaining),900);
+assert.ok(!alternative.scenario.alternative_plans.some(row=>row.id===inflow));
+assert.equal(alternative.scenario.transfers.length,1);
+await call(scenarioUrl,409,{cookie,body:{...baseRequest,changes}});
+await call(scenarioUrl,409,{cookie,body:{...req,baseline_token:"0".repeat(64),changes}});
+for(const bad of [
+    [{...changes[0],remaining:money("1.001")}],
+    [{...changes[0],remaining:money(0)}],
+    [{...changes[0],due_on:date(-1)}],
+    [{...changes[0],due_on:date(3)}],
+    [{...changes[0],plan_id:finished}],
+    [changes[0],{kind:"omit_plan",plan_id:overdue}],
+    [{...changes[2],account_id:shared.account}],
+    [{...changes[2],account_id:outside}],
+    [{...changes[2],account_id:personal.account}],
+    [{...changes[2],amount:money(1,"USD")}],
+    [{...changes[2],amount:money(-1)}],
+    [{...changes[2],label:""}],
+    [{...transferChange,to_account_id:y.account}],
+    [{...transferChange,to_account_id:usd.account}],
+    [changes[2],{...changes[3],id:changes[2].id}],
+    Array.from({length:101},()=>({...changes[2],id:randomUUID()}))
+])await call(scenarioUrl,422,{cookie,body:{...req,changes:bad}});
+assert.deepEqual(await get("/export"),before,"Scenario preview must never mutate factual records");
+
 await post(url,{revision:1,definition:{...definition,members:definition.members.filter(row=>row.id!==x.id)}});
+await call(scenarioUrl,409,{cookie,body:{...req,changes}});
 const old=await report();
 assert.equal(old.current_revision,2);
 assert.equal(amount(currency(old,"RUB").expected,"opening"),5950);

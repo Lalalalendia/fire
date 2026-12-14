@@ -151,7 +151,11 @@ fn apply(
     let mut transfers = Vec::new();
     for change in changes {
         match change {
-            Change::ReplacePlan { plan_id, due_on, remaining } => {
+            Change::ReplacePlan {
+                plan_id,
+                due_on,
+                remaining,
+            } => {
                 claim_id(&mut used, &existing, *plan_id, true)?;
                 check_date(*due_on, context)?;
                 let plan = plans.get_mut(plan_id).ok_or(ApiError::Internal)?;
@@ -169,18 +173,43 @@ fn apply(
                 claim_id(&mut used, &existing, *plan_id, true)?;
                 plans.remove(plan_id);
             }
-            Change::AddFlow { id, account_id, date, direction, amount, label } => {
+            Change::AddFlow {
+                id,
+                account_id,
+                date,
+                direction,
+                amount,
+                label,
+            } => {
                 claim_id(&mut used, &existing, *id, false)?;
                 check_date(*date, context)?;
                 check_label(label)?;
                 check_amount(*amount, account_currency(context, *account_id)?)?;
-                plans.insert(*id, Plan {
-                    id:*id, account_id:*account_id, label:label.clone(), due_on:*date,
-                    currency:amount.currency, amount:if *direction == Flow::Out {-amount.amount} else {amount.amount},
-                    remaining:amount.amount,
-                });
+                plans.insert(
+                    *id,
+                    Plan {
+                        id: *id,
+                        account_id: *account_id,
+                        label: label.clone(),
+                        due_on: *date,
+                        currency: amount.currency,
+                        amount: if *direction == Flow::Out {
+                            -amount.amount
+                        } else {
+                            amount.amount
+                        },
+                        remaining: amount.amount,
+                    },
+                );
             }
-            Change::Transfer { id, from_account_id, to_account_id, date, amount, label } => {
+            Change::Transfer {
+                id,
+                from_account_id,
+                to_account_id,
+                date,
+                amount,
+                label,
+            } => {
                 claim_id(&mut used, &existing, *id, false)?;
                 check_date(*date, context)?;
                 check_label(label)?;
@@ -190,8 +219,12 @@ fn apply(
                 check_amount(*amount, account_currency(context, *from_account_id)?)?;
                 check_amount(*amount, account_currency(context, *to_account_id)?)?;
                 transfers.push(model::Transfer {
-                    id:*id, from_account_id:*from_account_id, to_account_id:*to_account_id,
-                    date:*date, amount:*amount, label:label.clone(),
+                    id: *id,
+                    from_account_id: *from_account_id,
+                    to_account_id: *to_account_id,
+                    date: *date,
+                    amount: *amount,
+                    label: label.clone(),
                 });
             }
         }
@@ -212,7 +245,11 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     }
     let (plans, transfers) = apply(&request.changes, context)?;
     let alternative = model::project_with_transfers(
-        context.accounts, &plans, context.reserves, context.date, &transfers,
+        context.accounts,
+        &plans,
+        context.reserves,
+        context.date,
+        &transfers,
     )?;
     Ok(json!({
         "baseline_token":context.token,"accounts":context.accounts,

@@ -15,7 +15,7 @@ pub(super) struct Account {
     pub opening: Money,
 }
 
-#[derive(Serialize, serde::Deserialize)]
+#[derive(Serialize)]
 pub(super) struct Transfer {
     pub id: Uuid,
     pub from_account_id: Uuid,
@@ -144,13 +144,22 @@ pub(super) fn project_with_transfers(
 ) -> Result<Projection, ApiError> {
     let mut transfer_events = BTreeMap::<Uuid, Vec<CashEvent>>::new();
     for transfer in transfers {
-        transfer_events.entry(transfer.from_account_id).or_default().push(event(
-            transfer.date, Money::new(-transfer.amount.amount, transfer.amount.currency),
-            transfer.label.clone(),
-        ));
-        transfer_events.entry(transfer.to_account_id).or_default().push(event(
-            transfer.date, transfer.amount, transfer.label.clone(),
-        ));
+        transfer_events
+            .entry(transfer.from_account_id)
+            .or_default()
+            .push(event(
+                transfer.date,
+                Money::new(-transfer.amount.amount, transfer.amount.currency),
+                transfer.label.clone(),
+            ));
+        transfer_events
+            .entry(transfer.to_account_id)
+            .or_default()
+            .push(event(
+                transfer.date,
+                transfer.amount,
+                transfer.label.clone(),
+            ));
     }
     let mut events = BTreeMap::<Uuid, Vec<CashEvent>>::new();
     for plan in plans {
@@ -186,7 +195,8 @@ pub(super) fn project_with_transfers(
         }
         *opening.entry(currency).or_default() += account.opening.amount;
         all_events.extend(movements.iter().cloned());
-        let (expected, downside) = calculate(&[account.opening], &[], &movements, &internal, date)?;
+        let (expected, downside) =
+            calculate(&[account.opening], &[], &movements, &internal, date)?;
         let zero = Money::new(Decimal::ZERO, currency);
         rows.push(AccountResult {
             id: account.id,

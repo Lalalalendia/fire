@@ -382,3 +382,59 @@ metadata is visible on the two representations, not an additive flow.
 No future contribution is automatically linked to a calendar plan.
 The borrower must still supply explicit account plans; future obligation
 coverage and flexible scenario edits remain subsequent work.
+
+## Alternative cash scenarios (SIT-07A)
+
+POST /api/v1/cabinet/situations/{id}/scenario-preview
+{revision,as_of,through,person_id?,baseline_token?,changes:[]}
+
+This is a read-only conditional forecast, not an operation executor.
+The first call with no changes returns the ordinary liquidity baseline
+and its scenario.baseline_token, eligible accounts, unpaid plans and an
+identical alternative. A nonempty comparison must supply that token.
+The server hashes the scoped composition revision, current revision,
+person/date/horizon, eligible cash balances, plans, fixed reserves and
+coverage diagnostics. Recalculation reads the same inputs once in a
+repeatable-read transaction; if they changed since baseline load,
+the comparison fails with 409. This is a deterministic freshness check,
+not a saved snapshot, secret or authorization credential. Current
+sources are still used for historical compositions. Both alternatives
+share the same opening balances and reserves.
+
+Up to 100 changes are accepted:
+- replace_plan: {kind,plan_id,due_on,remaining:{amount,currency}}.
+  Replace the unpaid remainder and due date only, not the already
+  executed amount; keep original account and direction.
+- omit_plan: {kind,plan_id}. Hypothetical omission, not cancellation of
+  a legal debt. No actual payment or obligation is deleted.
+- add_flow: {kind,id,account_id,date,direction:"in"|"out",
+  amount:{amount,currency},label}. New hypothetical external cash leg.
+- transfer: {kind,id,from_account_id,to_account_id,date,amount,label}.
+  Same-currency transfer between distinct eligible accounts. Both legs
+  are modeled atomically, preserved in the no-external-inflows path
+  and excluded from pooled external flows. No automatic FX, settlement
+  or borrowing is assumed. The payer's negative balance is reported
+  as a shortfall even if total cash stays positive. The usual
+  conservative outflows-before-inflows rule applies on each account.
+
+Every date must lie within the fact date and horizon (366 days max),
+each change ID may be used once; original plans must belong to this
+unpaid scoped baseline, amounts are positive exact currency decimals,
+and accounts must be eligible sole-owned cash accounts. Input cannot
+alter historical payments, accounts, membership or currencies. The
+comparison includes baseline projection, alternative projection,
+explicit alternative unpaid plans/transfers and assumption list.
+Both expected and no-external-inflows paths preserve each account's
+shortfall and currency's reserve diagnostic. No financial or scenario
+record is saved; saved=false and contract_effects=false make this
+explicit. The editor lives in the current situation view only and
+clears on navigation or baseline change. No account credentials or
+participant logins are required to model the directory member's scope.
+
+The next packages must model the actual product economics (new loans,
+rate changes, early repayments, asset purchases/sales with linked
+cash legs) and persist versioned scenario assumptions without modifying
+live records. SIT-07A deliberately does not pretend a hypothetical
+cash receipt is a newly valued asset or funded debt, or that removing
+a payment has discharged an obligation. Future scenario cash flow
+coverage inherits all limitations of SIT-06.

@@ -136,10 +136,17 @@ async fn evaluate(
             "cash_reconciliation":distribution.reconciliation
         });
         let token = scenario::token(&identity)?;
-        Some(scenario::compare(&request, &scenario::Context {
-            accounts:&accounts, plans:&plans, reserves:&reserves,
-            date:scope.date, through:query.through, token,
-        })?)
+        Some(scenario::compare(
+            &request,
+            &scenario::Context {
+                accounts: &accounts,
+                plans: &plans,
+                reserves: &reserves,
+                date: scope.date,
+                through: query.through,
+                token,
+            },
+        )?)
     } else {
         None
     };

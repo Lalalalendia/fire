@@ -136,6 +136,38 @@ for(const width of [375,1440]){
         await submit("#object-access",{mode:"login",login,password});
         await wait(visible("#situation-edit"),"Login restores overview");
         assert.equal((await api(path)).revision,2);
+        // Separate cash-only situation, using the same real cabinet.
+        const today=new Date().toISOString().slice(0,10);
+        const accountObject=randomUUID(),scenarioId=randomUUID();
+        await api("/objects",{id:accountObject,kind:"cash",label:"Счёт сценария"});
+        const cash=(await api("/objects/"+accountObject+"/cash",{revision:1,action:"create",currency:"RUB",
+            opening_balance:{date:today,amount:"1000"}})).account_id;
+        const plan=(await api("/plans",{account_id:cash,due_on:today,label:"Исходный расход",amount:"-800"})).ids[0];
+        await api("/situations",{id:scenarioId,definition:{label:"Сравнение денежных вариантов",starts_on:today,
+            members:[{kind:"object",id:accountObject,valid_from:today,valid_until:null}]}});
+        await click("#cabinet-view-situations button","Обновить");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Сравнение денежных вариантов')","Scenario situation listed");
+        await run(()=>{
+            const card=[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
+                el.querySelector("h3")?.textContent==="Сравнение денежных вариантов");
+            card.querySelector("button").click();
+        });
+        await wait(visible("#situation-scenario-base"),"Scenario editor");
+        await submit("#situation-scenario-base",{as_of:today,through:today,person_id:""});
+        await wait(visible("#situation-scenario-edit"),"Loaded scenario baseline");
+        await click("#situation-scenario-edit button","+ Добавить изменение");
+        await run(plan=>{
+            const row=document.querySelector("#situation-scenario-changes > :last-child");
+            const select=row.querySelector("[name=plan_id]");
+            select.value=plan;select.dispatchEvent(new Event("change",{bubbles:true}));
+            const amount=row.querySelector("[name=remaining]");amount.value="400";
+            amount.dispatchEvent(new Event("input",{bubbles:true}));
+        },plan);
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Изменений: 1')","Scenario comparison computed");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("600,00")));
+        assert.equal((await api("/situations/"+scenarioId)).revision,1);
+        await layout("scenario-comparison");
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
     }finally{await b.close();}

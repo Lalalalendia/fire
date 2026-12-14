@@ -349,6 +349,7 @@ const balanceBases={ledger_balance:"Остаток журнала",portfolio_mar
   participant_funds_held:"Неиспользованные средства участника"};
 const balanceWarnings={before_opening:"Нет исходного остатка на дату",stale_distributed_balance:"Распределённый кредит не обновлён на выбранную дату",
   held_cash_unreconciled:"Средства участников удерживаются, но их денежный счёт не сверён с распределённым кредитом",
+  distributed_cash_unreconciled:"Денежные операции распределённого кредита не связаны с журналом: проверьте остатки денег",
   missing_ownership:"Нет распределения собственности на дату",missing_portfolio_marks:"Нет части котировок портфеля",
   portfolio_cash_not_linked:"Нет связанного брокерского денежного счёта",stale_portfolio_valuation:"Оценка портфеля ранее выбранной даты",
   bank_valuation_disagrees:"Оценка банковского объекта расходится с распределённым расчётом",

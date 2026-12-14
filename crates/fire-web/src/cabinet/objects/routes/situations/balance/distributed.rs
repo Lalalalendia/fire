@@ -116,6 +116,14 @@ pub(super) async fn load(
         if date < scope.date {
             report.warn(&source, "stale_distributed_balance");
         }
+        if !terms.owner.loan.payments.is_empty()
+            || !terms.movements.is_empty()
+            || !terms.owner.reimbursements.is_empty()
+            || terms.owner.loan.refinancings.iter().any(|event| !event.owner_cash_fee.amount.is_zero())
+            || terms.private_terms.as_ref().is_some_and(|private| !private.interest_payments.is_empty())
+        {
+            report.warn(&source, "distributed_cash_unreconciled");
+        }
         report.push(Line {
             source: source.clone(),
             component: Component::BankDebt,

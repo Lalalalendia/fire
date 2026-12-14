@@ -51,6 +51,7 @@ for(const width of [375,1440]){
         await click("#object-hide-code");
         const person=(await api("/people",{label:"Участник без аккаунта"})).id,asset=randomUUID();
         await api("/objects",{id:asset,kind:"property",label:"Квартира"});
+        await api("/objects/"+asset+"/valuations",{valued_on:"2026-01-10",value:{amount:"8000000",currency:"RUB"}});
         await b.navigate(origin+"/cabinet?situation-fixture=1#situations",visible("#situation-edit"));
         await wait(visible("#situation-edit"),"Situation editor");
         await run(()=>{
@@ -93,6 +94,13 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#situation-timeline-result').textContent.includes('событий 5')","Timeline membership and link events");
         assert.equal(await run(()=>document.querySelectorAll('#situation-timeline-result [data-event-key]').length),5);
         assert.ok(await run(()=>document.querySelector("#situation-timeline-result").textContent.includes("Начало связи")));
+        await submit("#situation-balance-filter",{on:"2026-01-10",person_id:""});
+        await wait("document.querySelector('#situation-balance-result').textContent.includes('Баланс на 2026-01-10')","Personal balance calculated");
+        assert.ok(await run(()=>document.querySelector("#situation-balance-result").textContent.replaceAll("\u00a0"," ").includes("8 000 000,00")));
+        await submit("#situation-balance-filter",{on:"2026-01-10",person_id:person});
+        await wait("document.querySelector('#situation-balance-result').textContent.includes('Баланс на 2026-01-10')","Participant balance calculated");
+        assert.ok(await run(()=>document.querySelector("#situation-balance-result strong").textContent.includes(": 0,00")));
+        await layout("balance");
         await layout("created");
         await submit("#situation-date",{on:"2026-01-10"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");

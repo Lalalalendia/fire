@@ -5,7 +5,7 @@ use fire_core::{
     DistributedOwnerAdvance, DistributedOwnerReimbursement, DistributedOwnerTerms,
     DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateTerms,
     DistributedRatePreviewRequest, DistributedRefinanceRequest, InterestDayCount, LoanRateChange,
-    Money, calculate_distributed_cash, preview_distributed_rate, preview_distributed_refinance,
+    Money, apply_distributed_refinance, calculate_distributed_cash, preview_distributed_rate, preview_distributed_refinance,
 };
 use rust_decimal::Decimal;
 
@@ -257,4 +257,85 @@ fn refinancing_rejects_mismatched_bank_quote_currency_dates_and_rate() {
     request = refinance_request();
     request.new_annual_percent = Decimal::from(201);
     assert!(preview_distributed_refinance(&source, &request).is_err());
+}
+
+#[test]
+fn confirmed_refinance_preserves_cash_and_private_claims() {
+    let source = with_reimbursement();
+    let before = calculate_distributed_cash(&source).unwrap();
+    let transition = apply_distributed_refinance(&source, &refinance_request()).unwrap();
+    let result = &transition.result;
+    assert_eq!(result.owner.loan.bank_principal, cents(170_978_082));
+    assert_eq!(result.owner.loan.bank_interest, rub(0));
+    assert_eq!(result.owner.claims, before.owner.claims);
+    assert_eq!(result.owner.owner_paid_bank, before.owner.owner_paid_bank);
+    assert_eq!(result.owner.owner_advanced, before.owner.owner_advanced);
+    assert_eq!(result.owner.owner_refinance_fees, Some(rub(1_000)));
+    assert_eq!(result.participants, before.participants);
+    assert_eq!(result.cash_held, before.cash_held);
+    assert_eq!(
+        result.net_account_outflow.amount - before.net_account_outflow.amount,
+        Decimal::from(1_000)
+    );
+    assert_eq!(result.private.as_ref().unwrap().lots, before.private.as_ref().unwrap().lots);
+    assert_eq!(transition.terms.owner.loan.payments.len(), 1);
+    assert_eq!(transition.terms.owner.loan.refinancings.len(), 1);
+    assert_eq!(
+        result.owner.loan.participants[0].refinanced_interest,
+        Some(cents(489_041))
+    );
+    assert_eq!(result.owner.loan.participants[0].paid_principal, rub(150_000));
+}
+
+#[test]
+fn successor_accrual_and_second_refinance_preserve_original_payment_indices() {
+    let first = apply_distributed_refinance(&with_reimbursement(), &refinance_request()).unwrap();
+    let mut extended = first.terms.clone();
+    extended.owner.loan.as_of = date(21);
+    let accrued = calculate_distributed_cash(&extended).unwrap();
+    assert_eq!(accrued.owner.loan.bank_interest, cents(562_120));
+    assert_eq!(accrued.owner.loan.bank_principal, cents(170_978_082));
+    let second = apply_distributed_refinance(
+        &extended,
+        &DistributedRefinanceRequest {
+            refinance_on: date(21),
+            horizon: date(31),
+            quoted_payoff: cents(171_540_202),
+            new_annual_percent: Decimal::from(8),
+            new_day_count: InterestDayCount::ActualByCalendarYear,
+            owner_cash_fee: rub(500),
+        },
+    )
+    .unwrap();
+    assert_eq!(second.result.owner.loan.bank_principal, cents(171_540_202));
+    assert_eq!(second.result.owner.loan.bank_interest, rub(0));
+    assert_eq!(second.result.owner.owner_refinance_fees, Some(rub(1_500)));
+    assert_eq!(second.result.owner.claims, accrued.owner.claims);
+    assert_eq!(second.result.owner.owner_paid_bank, accrued.owner.owner_paid_bank);
+    assert_eq!(second.terms.owner.loan.payments.len(), 1);
+    assert_eq!(second.terms.owner.loan.refinancings.len(), 2);
+    assert_eq!(second.terms.owner.advances[0].bank_payment_index, 0);
+    assert_eq!(
+        second.result.owner.loan.participants[0].refinanced_interest,
+        Some(cents(770_101))
+    );
+}
+
+#[test]
+fn closed_contract_future_rates_are_not_inherited_and_tampered_quotes_fail() {
+    let mut source = with_reimbursement();
+    source.owner.loan.rate_changes.push(LoanRateChange {
+        effective_on: date(12),
+        annual_percent: Decimal::from(18),
+    });
+    let transition = apply_distributed_refinance(&source, &refinance_request()).unwrap();
+    assert!(transition.terms.owner.loan.rate_changes.is_empty());
+    assert_eq!(source.owner.loan.rate_changes.len(), 1);
+    let mut tampered = transition.terms.clone();
+    tampered.owner.loan.refinancings[0].quoted_payoff.amount += Decimal::new(1, 2);
+    assert!(calculate_distributed_cash(&tampered).is_err());
+    let mut tampered = transition.terms.clone();
+    tampered.owner.loan.refinancings[0].after_payment_count = 2;
+    assert!(calculate_distributed_cash(&tampered).is_err());
+    assert!(apply_distributed_refinance(&transition.terms, &refinance_request()).is_err());
 }

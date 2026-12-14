@@ -1,3 +1,5 @@
+mod products;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Json, Path, State};
@@ -24,6 +26,8 @@ pub(in super::super::super) struct Request {
     baseline_token: Option<String>,
     #[serde(default)]
     changes: Vec<Change>,
+    #[serde(default)]
+    products: Vec<products::Product>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -240,12 +244,17 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     if request.changes.len() > MAX_CHANGES {
         return Err(invalid("Не более 100 изменений в сценарии."));
     }
-    if (!request.changes.is_empty() || request.baseline_token.is_some())
+    if (!request.changes.is_empty() || !request.products.is_empty() || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
         return Err(ApiError::Conflict);
     }
-    let (plans, transfers) = apply(&request.changes, context)?;
+    let (mut plans, transfers) = apply(&request.changes, context)?;
+    let mut used: BTreeSet<_> = context.plans.iter().chain(&plans).map(|row| row.id).collect();
+    used.extend(transfers.iter().map(|row| row.id));
+    let products = products::expand(&request.products, context, &mut used)?;
+    plans.extend(products.plans);
+    plans.sort_by_key(|row| (row.due_on, row.id));
     let alternative = model::project_with_transfers(
         context.accounts,
         &plans,
@@ -257,6 +266,8 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "baseline_token":context.token,"accounts":context.accounts,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
-        "scope":"cash_only"
+        "scope":if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "product_assumptions":request.products,"products":products.products,
+        "capital_effects":products.capital_effects,"capital_basis":"incremental_new_products_only"
     }))
 }

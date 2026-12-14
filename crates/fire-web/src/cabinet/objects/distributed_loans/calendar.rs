@@ -1,3 +1,4 @@
+mod contributions;
 mod summary;
 
 use axum::Router;
@@ -20,6 +21,7 @@ struct CalendarQuery {
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(contributions::routes())
         .route(
             "/api/v1/cabinet/distributed-loans/{id}/calendar",
             get(owner),

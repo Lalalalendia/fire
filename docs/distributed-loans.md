@@ -241,6 +241,47 @@ repayment selection remain follow-up work. Bank installment arrears require
 an explicit payment calendar and are not inferred from private due dates.
 Neither bank nor private payments are initiated by the service.
 
+## Scenario comparison and participant schedules (DIST-06)
+
+POST /api/v1/cabinet/distributed-loans/{id}/forecast accepts the current
+revision and forecast: {horizon, baseline, alternative}. Both plans use the
+same saved calculation, bank contract, and end date. Each plan contains up
+to 60 steps; each step contains a payment-preview request and optional
+hypothetical receipt events dated on that payment day. Steps must be
+strictly increasing, after the saved evaluation date, and within the
+horizon. Receipts are not real transactions.
+
+The forecast uses the DIST-04 allocation policy for each payment. It
+rejects insufficient participant cash, duplicate receipt IDs, excessive
+payments, cross-participant cash usage, and invalid dates. Remaining
+balances are accrued through the horizon even when no payment is planned.
+The response includes the initial state, each dated payment, the closing
+state, per-person principal and interest balances, personal claims,
+cumulative bank payment components, and participant-funded bank payments.
+It also reports interest saved and principal reduction (baseline minus
+alternative), and additional personal claims and owner cash outflow
+(alternative minus baseline). Differences are signed. Bank interest in
+period includes both paid and unpaid interest generated after the start.
+
+For example, on a 2,000,000 RUB loan at 21% ACT/365, two participants
+each pay 30,000 on day 10. Compare that same payment with another
+300,000 funded by the owner on day 10. Through day 20, bank interest
+is 22,734.70 versus 21,008.67; bank principal is 1,951,506.85 versus
+1,651,506.85. Bank interest saved is 1,726.03, but additional owner
+cash outflow and personal claims are both 300,000.
+
+This is a deterministic projection of explicitly specified future cash
+flows, not a probability-of-default model, bank-generated amortization
+schedule, or automatic choice of an optimal prepayment. Existing private
+agreements accrue under their saved terms. Hypothetical new owner advances
+have no new private interest agreement and no repayment deadline. Future
+direct reimbursements and new private agreements are not yet modeled.
+No forecast changes a database revision, posts a ledger operation, or
+initiates a payment. Actual payments must still be confirmed and saved
+through the existing APIs. Historical balances and cumulative payment
+totals include the source snapshot; bank_interest_in_period excludes
+interest accrued before that snapshot.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

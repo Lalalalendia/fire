@@ -266,3 +266,44 @@ assert.equal(privateExport.distributed_loan_revisions.find(row=>row.loan_id===id
     .calculation_version,"dist-05");
 assert.deepEqual(privateExport.operations,[]);
 console.log("Private advances, interest, overdue dates, legacy revisions and cash conservation: PASS");
+
+const forecastPath=url+"/forecast";
+const forecastStep=ownerAmount=>({
+    payment:{
+        date:"2026-01-21",owner_funding:money(ownerAmount),
+        participant_funding:[a,b].map(participant_id=>({participant_id,amount:money(30000)}))
+    },
+    receipts:[a,b].map(participant_id=>({
+        id:"forecast-"+participant_id,participant_id,date:"2026-01-21",
+        amount:money(30000),kind:"receipt"
+    }))
+});
+const forecastBody={revision:7,forecast:{
+    horizon:"2026-01-31",
+    baseline:{steps:[forecastStep(0)]},
+    alternative:{steps:[forecastStep(100000)]}
+}};
+await call(forecastPath,401,{body:forecastBody});
+await call(forecastPath,404,{cookie:other,body:forecastBody});
+await call(forecastPath,403,{cookie,requestOrigin:"https://other.invalid",body:forecastBody});
+await call(forecastPath,409,{cookie,body:{...forecastBody,revision:6}});
+const forecastBefore=(await call(url,200,{cookie})).data;
+const comparison=(await call(forecastPath,200,{cookie,body:forecastBody})).data.comparison;
+assert.equal(Number(comparison.baseline.closing.bank_principal.amount),1458467.23);
+assert.equal(Number(comparison.alternative.closing.bank_principal.amount),1358467.23);
+assert.equal(Number(comparison.bank_interest_saved.amount),575.34);
+assert.equal(Number(comparison.bank_principal_reduced.amount),100000);
+assert.equal(Number(comparison.additional_owner_outflow.amount),100000);
+assert.equal(Number(comparison.additional_personal_claims.amount),100000);
+assert.equal(comparison.alternative.points.length,3);
+assert.equal(comparison.alternative.closing.date,"2026-01-31");
+assert.equal(comparison.alternative.closing.participants.length,2);
+assert.deepEqual((await call(url,200,{cookie})).data,forecastBefore);
+const invalidForecast=structuredClone(forecastBody);
+invalidForecast.forecast.alternative.steps[0].receipts=[];
+await call(forecastPath,422,{cookie,body:invalidForecast});
+const forecastExport=(await call("/export",200,{cookie})).data;
+assert.equal(Math.max(...forecastExport.distributed_loan_revisions
+    .filter(row=>row.loan_id===id).map(row=>row.revision)),7);
+assert.deepEqual(forecastExport.operations,[]);
+console.log("Distributed forecast comparison, dated participant schedules and read-only isolation: PASS");

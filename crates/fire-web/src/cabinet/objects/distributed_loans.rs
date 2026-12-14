@@ -1,3 +1,4 @@
+mod forecast;
 mod payment_preview;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,7 @@ const PRIVATE_CALCULATION_VERSION: &str = "dist-05";
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(payment_preview::routes())
+        .merge(forecast::routes())
         .route("/api/v1/cabinet/distributed-loans", get(list).post(create))
         .route(
             "/api/v1/cabinet/distributed-loans/{id}",

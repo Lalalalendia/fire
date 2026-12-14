@@ -359,7 +359,8 @@ textarea {
 @media (max-width: 500px) {
   #object-list { grid-template-columns: 1fr; }
   .cabinet-page > .objects-heading, .cabinet-toolbar { margin-bottom: var(--space-4); }
-  #cabinet-views a { padding-inline: var(--space-1); font-size: var(--font-label); }
+  #cabinet-views { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  #cabinet-views a { padding-inline: var(--space-1); font-size: var(--font-label); justify-content: center; text-align: center; min-width: 0; overflow-wrap: anywhere; }
   .capital-metrics { grid-template-columns: 1fr; }
   .compact-filters label { flex: 1 1 140px; }
 }

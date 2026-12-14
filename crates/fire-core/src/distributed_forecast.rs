@@ -88,7 +88,9 @@ fn bank_interest_total(result: &DistributedCashResult) -> Decimal {
             .iter()
             .map(|person| {
                 person.paid_interest.amount
-                    + person.refinanced_interest.map_or(Decimal::ZERO, |value| value.amount)
+                    + person
+                        .refinanced_interest
+                        .map_or(Decimal::ZERO, |value| value.amount)
             })
             .sum::<Decimal>()
 }

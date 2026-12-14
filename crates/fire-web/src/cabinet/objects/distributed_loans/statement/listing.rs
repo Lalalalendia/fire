@@ -2,9 +2,7 @@ use std::collections::BTreeSet;
 
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
-use fire_core::{
-    DistributedCashTerms, DistributedStatementPayment, validate_statement_id,
-};
+use fire_core::{DistributedCashTerms, DistributedStatementPayment, validate_statement_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;

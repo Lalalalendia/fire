@@ -75,8 +75,8 @@ async fn lock_current(
 }
 
 fn contract_index(terms: &DistributedCashTerms, selected: Option<i32>) -> Result<i32, ApiError> {
-    let count = i32::try_from(terms.owner.loan.refinancings.len())
-        .map_err(|_| ApiError::Internal)?;
+    let count =
+        i32::try_from(terms.owner.loan.refinancings.len()).map_err(|_| ApiError::Internal)?;
     let index = selected.unwrap_or(count);
     if !(0..=count).contains(&index) {
         return Err(ApiError::NotFound);
@@ -92,8 +92,15 @@ fn candidates(
     // contract_index has already been checked against this immutable revision.
     let index = contract as usize;
     let loan = &terms.owner.loan;
-    let start = if index == 0 { 0 } else { loan.refinancings[index - 1].after_payment_count };
-    let end = loan.refinancings.get(index).map_or(loan.payments.len(), |event| event.after_payment_count);
+    let start = if index == 0 {
+        0
+    } else {
+        loan.refinancings[index - 1].after_payment_count
+    };
+    let end = loan
+        .refinancings
+        .get(index)
+        .map_or(loan.payments.len(), |event| event.after_payment_count);
     statement_payment_candidates(loan, row)
         .into_iter()
         .filter(|payment| (start..end).contains(payment))
@@ -107,10 +114,19 @@ fn validate_contract_dates(
 ) -> Result<(), ApiError> {
     let index = contract as usize;
     let loan = &terms.owner.loan;
-    let start = if index == 0 { loan.balance_on } else { loan.refinancings[index - 1].date };
+    let start = if index == 0 {
+        loan.balance_on
+    } else {
+        loan.refinancings[index - 1].date
+    };
     let end = loan.refinancings.get(index).map(|event| event.date);
-    if rows.iter().any(|row| row.date < start || end.is_some_and(|date| row.date > date)) {
-        return Err(ApiError::Bad("Дата выписки вне выбранного банковского договора.".into()));
+    if rows
+        .iter()
+        .any(|row| row.date < start || end.is_some_and(|date| row.date > date))
+    {
+        return Err(ApiError::Bad(
+            "Дата выписки вне выбранного банковского договора.".into(),
+        ));
     }
     Ok(())
 }

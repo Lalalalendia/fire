@@ -278,14 +278,20 @@ fn confirmed_refinance_preserves_cash_and_private_claims() {
         result.net_account_outflow.amount - before.net_account_outflow.amount,
         Decimal::from(1_000)
     );
-    assert_eq!(result.private.as_ref().unwrap().lots, before.private.as_ref().unwrap().lots);
+    assert_eq!(
+        result.private.as_ref().unwrap().lots,
+        before.private.as_ref().unwrap().lots
+    );
     assert_eq!(transition.terms.owner.loan.payments.len(), 1);
     assert_eq!(transition.terms.owner.loan.refinancings.len(), 1);
     assert_eq!(
         result.owner.loan.participants[0].refinanced_interest,
         Some(cents(489_041))
     );
-    assert_eq!(result.owner.loan.participants[0].paid_principal, rub(150_000));
+    assert_eq!(
+        result.owner.loan.participants[0].paid_principal,
+        rub(150_000)
+    );
 }
 
 #[test]
@@ -312,7 +318,10 @@ fn successor_accrual_and_second_refinance_preserve_original_payment_indices() {
     assert_eq!(second.result.owner.loan.bank_interest, rub(0));
     assert_eq!(second.result.owner.owner_refinance_fees, Some(rub(1_500)));
     assert_eq!(second.result.owner.claims, accrued.owner.claims);
-    assert_eq!(second.result.owner.owner_paid_bank, accrued.owner.owner_paid_bank);
+    assert_eq!(
+        second.result.owner.owner_paid_bank,
+        accrued.owner.owner_paid_bank
+    );
     assert_eq!(second.terms.owner.loan.payments.len(), 1);
     assert_eq!(second.terms.owner.loan.refinancings.len(), 2);
     assert_eq!(second.terms.owner.advances[0].bank_payment_index, 0);

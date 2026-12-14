@@ -2,9 +2,7 @@ use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
-use fire_core::{
-    DistributedCashTerms, DistributedRefinanceRequest, apply_distributed_refinance,
-};
+use fire_core::{DistributedCashTerms, DistributedRefinanceRequest, apply_distributed_refinance};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
@@ -63,7 +61,9 @@ async fn apply(
     let profile = auth::profile(&cabinet, &headers).await?;
     let source = label(&request.source_ref)?;
     if !request.confirmed {
-        return Err(ApiError::Bad("Подтвердите завершённое рефинансирование.".into()));
+        return Err(ApiError::Bad(
+            "Подтвердите завершённое рефинансирование.".into(),
+        ));
     }
     let mut tx = cabinet.pool.begin().await?;
     let (revision, borrower, name): (i64, Uuid, String) = sqlx::query_as(
@@ -110,7 +110,9 @@ async fn apply(
     .fetch_optional(&mut *tx)
     .await?;
     if contract_person != Some(borrower) {
-        return Err(ApiError::Bad("Новый договор должен иметь того же заёмщика.".into()));
+        return Err(ApiError::Bad(
+            "Новый договор должен иметь того же заёмщика.".into(),
+        ));
     }
     let transition = apply_distributed_refinance(&terms, &request.request)
         .map_err(|error| ApiError::Bad(error.to_string()))?;

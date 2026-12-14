@@ -171,7 +171,9 @@ async fn create(
     let profile = auth::profile(&cabinet, &headers).await?;
     let name = label(&request.label)?;
     if !request.terms.owner.loan.refinancings.is_empty() {
-        return Err(ApiError::Bad("Рефинансирование требует отдельной операции.".into()));
+        return Err(ApiError::Bad(
+            "Рефинансирование требует отдельной операции.".into(),
+        ));
     }
     let result = calculate(&request.terms)?;
     let borrower = person_id(&request.terms.owner.owner_id)?;

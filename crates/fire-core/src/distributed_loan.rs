@@ -115,10 +115,9 @@ pub fn calculate_distributed_loan(
         if event.date <= start || event.date > terms.as_of {
             return Err(CalculationError::InvalidDate("дата рефинансирования"));
         }
-        let payments = terms
-            .payments
-            .get(index..event.after_payment_count)
-            .ok_or(CalculationError::InvalidTerms("граница банковских договоров"))?;
+        let payments = terms.payments.get(index..event.after_payment_count).ok_or(
+            CalculationError::InvalidTerms("граница банковских договоров"),
+        )?;
         let rates = segment_rates(terms, start, event.date, rate)?;
         state.segment(payments, &rates, basis, event.date)?;
         state.refinance(event)?;

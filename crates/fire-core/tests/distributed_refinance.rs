@@ -39,6 +39,7 @@ fn base() -> DistributedCashTerms {
                 balance_on: date(1),
                 as_of: date(11),
                 day_count: InterestDayCount::Actual365Fixed,
+                refinancings: vec![],
                 payments: vec![DistributedLoanPayment {
                     date: date(1),
                     bank_principal: rub(300_000),

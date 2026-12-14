@@ -438,3 +438,53 @@ live records. SIT-07A deliberately does not pretend a hypothetical
 cash receipt is a newly valued asset or funded debt, or that removing
 a payment has discharged an obligation. Future scenario cash flow
 coverage inherits all limitations of SIT-06.
+
+## Hypothetical product economics (SIT-07B)
+
+The scenario preview also accepts products (optional array, max 20).
+The same baseline_token is required for any nonempty product array.
+Each hypothetical product has a distinct UUID, label and eligible
+cash account. Its generated plan UUIDs are deterministically derived
+from that UUID and cannot overlap any baseline or manual scenario
+change ID. Product events enter the same cash projection exactly once.
+
+- new_loan: {kind,id,account_id,label,terms:{principal,annual_percent,
+  issued_on,first_payment,months,kind?,day_count?,rate_changes?,
+  prepayments?}}. Money objects carry amount and currency. A loan is
+  newly issued on a hypothetical date within the scenario horizon.
+  The existing dated loan calculator computes the complete contract,
+  using the unadjusted default payment calendar, actual-days interest,
+  annuity or equal principal, and interest-first prepayments. Rate
+  changes and early payments must lie in the scenario horizon; max
+  100 of each. Overpaying the outstanding principal plus interest
+  is rejected. First payment may lie beyond the scenario horizon.
+  Cash includes principal received, regular payments and early
+  payments through horizon. Report separately principal outstanding,
+  accrued unpaid interest and interest paid at horizon.
+- asset_purchase: {kind,id,account_id,label,purchase_on,cost,
+  horizon_value?,sale?:{date,proceeds}}. Either an explicit nonnegative
+  horizon value (possibly zero), or a full sale within the horizon,
+  never both. Sale cannot precede purchase. Price is all-in cost,
+  proceeds are net positive cash after any assumed fees and taxes.
+  A sold asset has zero remaining value. No tax/fee/market pricing
+  estimates are invented.
+
+The response reports generated product events, original assumptions,
+individual product effects and currency-specific capital_effects.
+Incremental product capital effect = generated signed cash flows +
+assets held at horizon - outstanding principal - accrued unpaid
+interest. It excludes unchanged live products and the economic
+interpretation of arbitrary manual cash changes. It is not a forecast
+of the full situation net worth. Each product projection assumes
+execution of all its modeled payments; negative account balances are
+a cash shortfall, not an actual overdraft or proof of feasibility.
+The no-external-inflows path intentionally excludes all incoming cash,
+including assumed loan disbursements/sale proceeds, while retaining
+outflows as a conservative liquidity stress, not a second coherent
+contract balance. No products or operations are written. No automatic
+reconciliation of manually duplicated economic assumptions. The UI
+allows one rate change and one extra payment per new loan, while API
+supports multiple. Existing contracts and existing portfolio holdings
+are not altered by this package; model modifications to them separately
+using explicit identity and outstanding obligations. Saved scenario
+versions remain subsequent work.

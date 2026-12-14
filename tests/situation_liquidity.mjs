@@ -241,6 +241,87 @@ for(const bad of [
 ])await call(scenarioUrl,422,{cookie,body:{...req,changes:bad}});
 assert.deepEqual(await get("/export"),before,"Scenario preview must never mutate factual records");
 
+const productRequest={revision:1,as_of:today,through:date(10),changes:[]};
+const productBase=await post(scenarioUrl,productRequest);
+const productReq={...productRequest,baseline_token:productBase.scenario.baseline_token};
+const loanProduct={kind:"new_loan",id:randomUUID(),account_id:y.account,label:"Кредит с досрочным взносом",terms:{
+    principal:money(36500),annual_percent:"10",issued_on:today,first_payment:date(30),months:12,
+    kind:"equal_principal",day_count:"actual_365_fixed",rate_changes:[{effective_on:date(6),annual_percent:"20"}],
+    prepayments:[{date:date(5),amount:money(1000),mode:"reduce_payment"}]}};
+const regularLoan={kind:"new_loan",id:randomUUID(),account_id:y.account,label:"Кредит с равными долями",
+    terms:{principal:money(1200),annual_percent:"0",issued_on:today,first_payment:date(1),months:3,
+        kind:"equal_principal",day_count:"actual_365_fixed"}};
+const heldAsset={kind:"asset_purchase",id:randomUUID(),account_id:y.account,label:"Оставшийся актив",
+    purchase_on:date(1),cost:money(10000),horizon_value:money(11000)};
+const soldAsset={kind:"asset_purchase",id:randomUUID(),account_id:y.account,label:"Проданный актив",
+    purchase_on:date(2),cost:money(5000),sale:{date:date(8),proceeds:money(5500)}};
+const products=[loanProduct,regularLoan,heldAsset,soldAsset];
+const productResult=await post(scenarioUrl,{...productReq,products});
+assert.deepEqual(productResult.projection,productBase.projection);
+assert.equal(productResult.scenario.scope,"cash_and_new_products");
+assert.equal(productResult.scenario.capital_basis,"incremental_new_products_only");
+assert.equal(productResult.scenario.saved,false);
+assert.equal(productResult.scenario.contract_effects,false);
+const effects=productResult.scenario.products;
+assert.equal(effects.length,4);
+// 36,500 * 10% * 5/365 = 50 interest, 950 principal repaid.
+// Remaining 35,550 * 20% * 5/365 = 97.40 accrued, rounded to kopecks.
+const centsOf=value=>Math.round(Number(value.amount)*100);
+const firstLoan=effects.find(row=>row.id===loanProduct.id);
+assert.equal(centsOf(firstLoan.cash_effect),3550000);
+assert.equal(centsOf(firstLoan.principal_at_horizon),3555000);
+assert.equal(centsOf(firstLoan.accrued_interest_at_horizon),9740);
+assert.equal(centsOf(firstLoan.details.interest_paid),5000);
+assert.equal(centsOf(firstLoan.capital_effect),-14740);
+const monthly=effects.find(row=>row.id===regularLoan.id);
+assert.equal(centsOf(monthly.cash_effect),80000);
+assert.equal(centsOf(monthly.principal_at_horizon),80000);
+assert.equal(centsOf(monthly.capital_effect),0);
+const held=effects.find(row=>row.id===heldAsset.id),sold=effects.find(row=>row.id===soldAsset.id);
+assert.equal(centsOf(held.assets_at_horizon),1100000);
+assert.equal(centsOf(held.capital_effect),100000);
+assert.equal(centsOf(sold.assets_at_horizon),0);
+assert.equal(centsOf(sold.capital_effect),50000);
+const effect=productResult.scenario.capital_effects[0];
+assert.equal(effect.currency,"RUB");
+assert.equal(centsOf(effect.cash_effect),2680000);
+assert.equal(centsOf(effect.assets_at_horizon),1100000);
+assert.equal(centsOf(effect.principal_at_horizon),3635000);
+assert.equal(centsOf(effect.accrued_interest_at_horizon),9740);
+assert.equal(centsOf(effect.capital_effect),135260);
+const generated=effects.flatMap(row=>row.generated_plan_ids);
+assert.equal(generated.length,7);
+assert.equal(new Set(generated).size,7);
+const generatedPlans=productResult.scenario.alternative_plans.filter(row=>generated.includes(row.id));
+assert.equal(generatedPlans.length,7);
+assert.equal(generatedPlans.reduce((sum,row)=>sum+Math.round(Number(row.amount)*100),0),2680000);
+const actualVariant=productResult.scenario.alternative;
+assert.equal(centsOf(currency({projection:actualVariant},"RUB").expected.closing)-
+    centsOf(currency(productBase,"RUB").expected.closing),2680000);
+assert.deepEqual(currency({projection:actualVariant},"USD"),currency(productBase,"USD"));
+assert.deepEqual((await post(scenarioUrl,{...productReq,products})).scenario,productResult.scenario,"deterministic product expansion");
+await call(scenarioUrl,409,{cookie,body:{...productRequest,products}});
+for(const bad of [
+    [{...loanProduct,account_id:shared.account}],
+    [{...loanProduct,terms:{...loanProduct.terms,principal:money(36500,"USD")}}],
+    [{...loanProduct,terms:{...loanProduct.terms,annual_percent:"201"}}],
+    [{...loanProduct,terms:{...loanProduct.terms,first_payment:today}}],
+    [{...loanProduct,terms:{...loanProduct.terms,months:0}}],
+    [{...loanProduct,terms:{...loanProduct.terms,issued_on:date(-1)}}],
+    [{...loanProduct,terms:{...loanProduct.terms,prepayments:[{date:date(5),amount:money(40000),mode:"reduce_term"}]}}],
+    [{...heldAsset,horizon_value:null}],
+    [{...heldAsset,sale:soldAsset.sale}],
+    [{...soldAsset,sale:{date:today,proceeds:money(5500)}}],
+    [{...heldAsset,horizon_value:money(-1)}],
+    [{...heldAsset,horizon_value:money(0,"USD")}],
+    [heldAsset,heldAsset],
+    [{...heldAsset,id:overdue}],
+    Array.from({length:21},()=>({...heldAsset,id:randomUUID()}))
+])await call(scenarioUrl,422,{cookie,body:{...productReq,products:bad}});
+assert.deepEqual(await get("/export"),before,"Product simulations must not write new credits, assets or cash");
+console.log("Situation product scenarios: dated interest, repayment, generated cash, assets, incremental capital, identity and isolation PASS");
+
+
 await post(url,{revision:1,definition:{...definition,members:definition.members.filter(row=>row.id!==x.id)}});
 await call(scenarioUrl,409,{cookie,body:{...req,changes}});
 const old=await report();

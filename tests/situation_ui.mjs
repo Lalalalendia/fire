@@ -168,6 +168,22 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("600,00")));
         assert.equal((await api("/situations/"+scenarioId)).revision,1);
         await layout("scenario-comparison");
+        await click("#situation-scenario-edit button","+ Добавить продукт в сценарий");
+        await run(cash=>{
+            const row=document.querySelector("#situation-scenario-products > :last-child");
+            const assign=(name,value)=>{
+                const input=row.querySelector("[name="+name+"]");
+                input.value=value;input.dispatchEvent(new Event("change",{bubbles:true}));
+            };
+            assign("product_kind","asset_purchase");
+            assign("product_account",cash);assign("product_label","Покупка в сценарии");
+            assign("product_cost","100");assign("product_value","120");
+        },cash);
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Экономика новых продуктов')","New product valuation");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
+        await layout("scenario-products");
+        assert.equal((await api("/situations/"+scenarioId)).revision,1);
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
     }finally{await b.close();}

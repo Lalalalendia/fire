@@ -226,7 +226,8 @@ fn future_refinancing_includes_pretransition_accrual_only_once() {
     request.quoted_payoff = cents(171_956_164);
     let result = preview_distributed_refinance(&source, &request).unwrap();
     assert_eq!(result.new_principal, cents(171_956_164));
-    assert_eq!(result.old_future_interest, cents(978_082));
+    // Rounded cumulative accrual: 29,342.47 - 19,561.64.
+    assert_eq!(result.old_future_interest, cents(978_083));
     assert_eq!(result.personal_claims_at_transition, cents(25_099_452));
 }
 

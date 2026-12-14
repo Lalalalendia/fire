@@ -1,4 +1,5 @@
 mod bills;
+mod distributed_loans;
 pub(super) mod calculations;
 mod margins;
 mod movements;
@@ -70,6 +71,7 @@ pub(super) fn routes() -> Router<Cabinet> {
             }),
         )
         .merge(ownership::routes())
+        .merge(distributed_loans::routes())
         .merge(movements::routes())
         .route(
             "/movement-correction.js",

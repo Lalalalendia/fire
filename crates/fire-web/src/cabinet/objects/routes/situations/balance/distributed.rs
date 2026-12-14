@@ -4,7 +4,6 @@ use chrono::NaiveDate;
 use fire_core::{DistributedCashTerms, Money, calculate_distributed_cash};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::json;
 use sqlx::{Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
@@ -249,6 +248,7 @@ pub(super) async fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn replay_prefix_never_projects_beyond_saved_date() {

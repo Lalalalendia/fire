@@ -69,11 +69,7 @@ fn event(date: NaiveDate, value: Money, label: String) -> CashEvent {
     }
 }
 
-fn position(
-    opening: Money,
-    reserve: Money,
-    result: &fire_core::Forecast,
-) -> Position {
+fn position(opening: Money, reserve: Money, result: &fire_core::Forecast) -> Position {
     let currency = opening.currency;
     Position {
         opening,
@@ -247,14 +243,27 @@ mod tests {
         let money = |amount| Money::new(Decimal::from(amount), Currency::Rub);
         let id = Uuid::from_u128(1);
         let accounts = [
-            Account { id, label:"A".into(), opening:money(100) },
-            Account { id:Uuid::from_u128(2), label:"B".into(), opening:money(1000) },
+            Account {
+                id,
+                label: "A".into(),
+                opening: money(100),
+            },
+            Account {
+                id: Uuid::from_u128(2),
+                label: "B".into(),
+                opening: money(1000),
+            },
         ];
         let plan = |amount: i64| Plan {
-            id:Uuid::new_v4(), account_id:id, label:"Payment".into(), due_on:date,
-            currency:Currency::Rub, amount:Decimal::from(amount), remaining:Decimal::from(amount.abs()),
+            id: Uuid::new_v4(),
+            account_id: id,
+            label: "Payment".into(),
+            due_on: date,
+            currency: Currency::Rub,
+            amount: Decimal::from(amount),
+            remaining: Decimal::from(amount.abs()),
         };
-        let report = project(&accounts, &[plan(200),plan(-150)], &BTreeMap::new(), date).unwrap();
+        let report = project(&accounts, &[plan(200), plan(-150)], &BTreeMap::new(), date).unwrap();
         let first = &report.accounts[0].result;
         assert_eq!(first.expected.minimum, money(-50));
         assert_eq!(first.expected.closing, money(150));

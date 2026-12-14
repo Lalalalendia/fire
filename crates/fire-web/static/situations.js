@@ -420,6 +420,105 @@ function balancePanel(parent,state,snapshot){
   el.append(button("Рассчитать баланс",null,"submit"));panel.append(output);parent.append(panel);
 }
 
+const liquidityWarnings={
+  no_eligible_cash_accounts:"Нет денежных счетов, доступных выбранному участнику",
+  shared_or_other_accounts_excluded:"Общие и чужие счета не считаются свободными деньгами",
+  plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего денежного контура",
+  contract_payments_require_explicit_plans:"Банковские обязательства требуют явных планов платежей",
+  distributed_flows_not_automatically_reconciled:"Графики взносов и расчёты распределённых кредитов не считаются платежами без привязки к журналу",
+  future_membership_not_applied:"Изменения состава после даты факта не меняют выбранный набор счетов",
+  future_ledger_entries_excluded:"Проводки после даты факта не включены автоматически в прогноз",
+  held_funds_conservative_reserve:"Неиспользованные деньги участников зарезервированы консервативно"
+};
+function liquidityPanel(parent,state,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-liquidity";
+  const output=node("div",undefined,"stack");output.id="situation-liquidity-result";
+  const el=form(panel,"situation-liquidity-filter","Фактические потоки и прогноз",el=>state.run(async()=>{
+    const v=fields(el),params=new URLSearchParams({revision:String(snapshot.revision),as_of:v.as_of,from:v.from,through:v.through});
+    if(v.person_id)params.set("person_id",v.person_id);
+    output.replaceChildren(node("p","Расчёт ликвидности…"));
+    try{
+      const data=await state.api(path(snapshot.id)+"/liquidity?"+params);
+      if(!state.active()||!panel.isConnected)return;
+      if(data.revision!==snapshot.revision)throw Error("Версия состава изменилась.");
+      output.replaceChildren(node("h4","Ликвидность с "+data.as_of+" по "+data.through),
+        node("p",data.complete?"Нет выявленных пробелов в выбранном контуре.":"Прогноз неполный: уточните планы и денежные счета."));
+      if(data.current_revision!==snapshot.revision)output.append(node("p","Исторический состав; источники актуальные."));
+      const money=value=>formatMoney(value),date=value=>value??"Нет";
+      for(const row of data.projection.currencies){
+        const e=row.expected,d=row.without_inflows,box=node("section",undefined,"panel stack");
+        box.append(node("h4",e.opening.currency),node("strong","Деньги на дату факта: "+money(e.opening)));
+        table(box,["Показатель","С поступлениями","Без поступлений"],[
+          ["Остаток к концу",money(e.closing),money(d.closing)],
+          ["Минимальный остаток",money(e.minimum),money(d.minimum)],
+          ["Первый кассовый разрыв",date(e.first_shortfall),date(d.first_shortfall)],
+          ["Первый уход ниже резерва",date(e.first_below_reserve),date(d.first_below_reserve)]
+        ]);box.append(node("p","Резерв под деньги участников: "+money(e.reserve)));output.append(box);
+      }
+      if(!data.projection.currencies.length)output.append(node("p","Нет данных о доступных денежных остатках."));
+      if(data.projection.accounts.length){
+        output.append(node("h4","Риски отдельных счетов"));
+        table(output,["Счёт","Начало","Конец с поступлениями","Конец без поступлений","Разрыв с поступлениями","Разрыв без поступлений"],
+          data.projection.accounts.map(row=>[row.label,money(row.result.expected.opening),
+            money(row.result.expected.closing),money(row.result.without_inflows.closing),
+            date(row.result.expected.first_shortfall),date(row.result.without_inflows.first_shortfall)]));
+      }
+      if(data.projection.days.length){
+        const detail=node("details");detail.append(node("summary","Прогноз по датам"));
+        table(detail,["Дата","Расходы","Поступления","Конец с поступлениями","Конец без поступлений"],data.projection.days.map(row=>[
+          row.date,money(row.outflows),money(row.expected_inflows),money(row.expected_closing),money(row.without_inflows_closing)]));
+        output.append(detail);
+      }
+      if(data.actual.length){
+        const detail=node("details");detail.append(node("summary","Фактические денежные потоки"));
+        table(detail,["Дата","Валюта","Поступления","Списания","Взаимное покрытие","Чистый поток"],data.actual.map(row=>[
+          row.date,row.currency,...["gross_in","gross_out","offset","net"].map(key=>money({amount:row[key],currency:row.currency}))]));
+        output.append(detail);
+      }
+      if(data.plans.length){
+        const detail=node("details");detail.append(node("summary","Неисполненные планы ("+data.plans.length+")"));
+        table(detail,["Срок","Назначение","План","Не исполнено","Учёт"],data.plans.map(row=>[
+          row.due_on,row.label,money({amount:row.amount,currency:row.currency}),money({amount:row.remaining,currency:row.currency}),
+          row.due_on<data.as_of&&!String(row.amount).startsWith("-")?"Просроченное поступление исключено":
+          row.due_on<data.as_of?"Просроченный расход на дату факта":"По сроку"
+        ]));output.append(detail);
+      }
+      if(data.warnings.length||data.distributed_warnings.length){
+        output.append(node("h4","Ограничения прогноза"));
+        for(const issue of data.warnings)output.append(node("p",liquidityWarnings[issue]??issue));
+        for(const issue of data.distributed_warnings)output.append(node("p",issue.source.label+": "+(balanceWarnings[issue.code]??issue.code)));
+      }
+      if(data.excluded_accounts.length){
+        output.append(node("h4","Недоступные счета"));
+        table(output,["Счёт","Остаток"],data.excluded_accounts.map(row=>[
+          row.label,money({amount:row.balance,currency:row.currency})
+        ]));
+      }
+    }catch(error){if(state.active()&&panel.isConnected)output.replaceChildren(node("p","Не удалось рассчитать ликвидность."));throw error;}
+  }));
+  panel.prepend(node("h3","Денежные потоки и ликвидность"),node("p","Фиксированный набор денежных счетов на дату факта. История — движения этих счетов, прогноз — оставшиеся явные планы. Долги и ценные бумаги не становятся деньгами автоматически; расходы проверяются раньше поступлений в тот же день. Счета и валюты не покрывают друг друга без реального перевода.","muted-copy"));
+  const asOf=snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on>today()?today():snapshot.on;
+  const shift=(day,delta)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);};
+  const date=field(el,"as_of","Дата факта",{type:"date",value:asOf});date.min=snapshot.starts_on;date.max=today();
+  const from=field(el,"from","История с",{type:"date",value:[snapshot.starts_on,shift(asOf,-30)].sort().at(-1)});
+  from.min=snapshot.starts_on;
+  const through=field(el,"through","Прогноз по",{type:"date",value:shift(asOf,90)});
+  const select=field(el,"person_id","Чьи денежные счета",{options:[["","Мои счета"]],required:false});
+  function limits(){
+    const selected=select.value;
+    select.replaceChildren(new Option("Мои счета",""));
+    for(const row of snapshot.members.filter(row=>row.kind==="person"&&row.valid_from<=date.value&&(!row.valid_until||date.value<row.valid_until)))
+      select.append(new Option(row.label,row.id));
+    select.value=[...select.options].some(option=>option.value===selected)?selected:"";
+    from.max=date.value;from.min=[snapshot.starts_on,shift(date.value,-366)].sort().at(-1);
+    through.min=date.value;through.max=shift(date.value,366);
+    if(from.value<from.min||from.value>date.value)from.value=from.min;
+    if(through.value<date.value||through.value>through.max)through.value=shift(date.value,90);
+  }
+  date.addEventListener("change",limits);limits();
+  el.append(button("Рассчитать ликвидность",null,"submit"));panel.append(output);parent.append(panel);
+}
+
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
@@ -436,6 +535,7 @@ function details(parent,state){
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
   linkRows(parent,snapshot);
   balancePanel(parent,state,snapshot);
+  liquidityPanel(parent,state,snapshot);
   timelinePanel(parent,state,snapshot);
   if(!readonly)editor(parent,state,snapshot);
   else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));

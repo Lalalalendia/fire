@@ -91,11 +91,17 @@ pub fn calculate_distributed_loan(
         if !(preceding..=terms.as_of).contains(&payment.date) {
             return Err(CalculationError::InvalidDate("даты банковских платежей"));
         }
-        let factor = rates.period(terms.day_count, preceding, payment.date).factor;
+        let factor = rates
+            .period(terms.day_count, preceding, payment.date)
+            .factor;
         expected_interest += factor.interest(expected_principal);
         accrue(&mut balances, factor)?;
-        let bank_principal = payment.bank_principal.checked(currency, "погашение тела банка")?;
-        let bank_interest = payment.bank_interest.checked(currency, "погашение процентов банка")?;
+        let bank_principal = payment
+            .bank_principal
+            .checked(currency, "погашение тела банка")?;
+        let bank_interest = payment
+            .bank_interest
+            .checked(currency, "погашение процентов банка")?;
         let total = bank_principal + bank_interest;
         check_amount(total, "банковский платёж")?;
         if total.is_zero()
@@ -103,7 +109,9 @@ pub fn calculate_distributed_loan(
             || bank_interest > expected_interest
             || (!bank_principal.is_zero() && bank_interest != expected_interest)
         {
-            return Err(CalculationError::InvalidTerms("распределение банковского платежа"));
+            return Err(CalculationError::InvalidTerms(
+                "распределение банковского платежа",
+            ));
         }
         apply_payment(&mut balances, payment)?;
         expected_principal -= bank_principal;
@@ -116,7 +124,10 @@ pub fn calculate_distributed_loan(
     expected_interest += factor.interest(expected_principal);
     accrue(&mut balances, factor)?;
     verify_totals(&balances, expected_principal, expected_interest)?;
-    check_amount(expected_principal + expected_interest, "сумма полного погашения")?;
+    check_amount(
+        expected_principal + expected_interest,
+        "сумма полного погашения",
+    )?;
 
     Ok(DistributedLoanResult {
         bank_principal: Money::new(expected_principal, currency),
@@ -125,7 +136,9 @@ pub fn calculate_distributed_loan(
     })
 }
 
-fn initialize(terms: &DistributedLoanTerms) -> Result<Vec<DistributedLoanBalance>, CalculationError> {
+fn initialize(
+    terms: &DistributedLoanTerms,
+) -> Result<Vec<DistributedLoanBalance>, CalculationError> {
     if terms.shares.is_empty() || terms.shares.len() > MAX_PARTICIPANTS {
         return Err(CalculationError::InvalidTerms("число участников кредита"));
     }
@@ -170,7 +183,10 @@ fn accrue(
     balances: &mut [DistributedLoanBalance],
     factor: InterestFactor,
 ) -> Result<(), CalculationError> {
-    let principal: Decimal = balances.iter().map(|balance| balance.principal.amount).sum();
+    let principal: Decimal = balances
+        .iter()
+        .map(|balance| balance.principal.amount)
+        .sum();
     let mut total = factor.interest(principal);
     total.rescale(2);
     let mut parts: Vec<_> = balances
@@ -201,7 +217,9 @@ fn apply_payment(
     payment: &DistributedLoanPayment,
 ) -> Result<(), CalculationError> {
     if payment.allocations.is_empty() || payment.allocations.len() > balances.len() {
-        return Err(CalculationError::InvalidTerms("распределение банковского платежа"));
+        return Err(CalculationError::InvalidTerms(
+            "распределение банковского платежа",
+        ));
     }
     let currency = payment.bank_principal.currency;
     let mut seen = BTreeSet::new();
@@ -214,27 +232,38 @@ fn apply_payment(
         if !seen.insert(index) {
             return Err(CalculationError::InvalidTerms("повтор участника платежа"));
         }
-        let principal = allocation.principal.checked(currency, "погашение тела участника")?;
-        let interest = allocation.interest.checked(currency, "погашение процентов участника")?;
+        let principal = allocation
+            .principal
+            .checked(currency, "погашение тела участника")?;
+        let interest = allocation
+            .interest
+            .checked(currency, "погашение процентов участника")?;
         let balance = &mut balances[index];
         if principal > balance.principal.amount
             || interest > balance.interest.amount
             || (principal + interest).is_zero()
         {
-            return Err(CalculationError::InvalidTerms("погашение сверх долга участника"));
+            return Err(CalculationError::InvalidTerms(
+                "погашение сверх долга участника",
+            ));
         }
         balance.principal.amount -= principal;
         balance.interest.amount -= interest;
         balance.paid_principal.amount += principal;
         balance.paid_interest.amount += interest;
-        check_amount(balance.paid_interest.amount, "уплаченные проценты участника")?;
+        check_amount(
+            balance.paid_interest.amount,
+            "уплаченные проценты участника",
+        )?;
         principal_total += principal;
         interest_total += interest;
     }
     if principal_total != payment.bank_principal.amount
         || interest_total != payment.bank_interest.amount
     {
-        return Err(CalculationError::InvalidTerms("платёж банка не равен распределению"));
+        return Err(CalculationError::InvalidTerms(
+            "платёж банка не равен распределению",
+        ));
     }
     Ok(())
 }
@@ -244,10 +273,15 @@ fn verify_totals(
     expected_principal: Decimal,
     expected_interest: Decimal,
 ) -> Result<(), CalculationError> {
-    let principal: Decimal = balances.iter().map(|balance| balance.principal.amount).sum();
+    let principal: Decimal = balances
+        .iter()
+        .map(|balance| balance.principal.amount)
+        .sum();
     let interest: Decimal = balances.iter().map(|balance| balance.interest.amount).sum();
     if principal != expected_principal || interest != expected_interest {
-        return Err(CalculationError::InvalidTerms("остатки не совпадают с долгом банка"));
+        return Err(CalculationError::InvalidTerms(
+            "остатки не совпадают с долгом банка",
+        ));
     }
     Ok(())
 }

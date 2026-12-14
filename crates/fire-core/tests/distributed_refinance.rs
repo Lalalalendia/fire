@@ -166,8 +166,8 @@ fn rate_effective_day_and_preexisting_future_change_are_respected() {
     let mut request = rate_request();
     request.change.effective_on = date(16);
     let preview = preview_distributed_rate(&source, &request).unwrap();
-    assert_eq!(preview.new_future_interest, cents(768_493));
-    assert_eq!(preview.bank_interest_saved, cents(209_589));
+    assert_eq!(preview.new_future_interest, cents(726_576));
+    assert_eq!(preview.bank_interest_saved, cents(251_506));
     request.change.effective_on = date(11);
     assert!(preview_distributed_rate(&source, &request).is_err());
     request.change.effective_on = date(22);

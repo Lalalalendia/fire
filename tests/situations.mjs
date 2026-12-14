@@ -186,7 +186,8 @@ for(const link of badLinks){
 }
 await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:[relations[0],relations[0]]}}});
 await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:[relations[0],{...relations[0],id:randomUUID()}]}}});
-await call(base,422,{cookie,body:{id:graphId,definition:{...graph,links:Array.from({length:257},()=>({...relations[0],id:randomUUID()}))}}});
+// The HTTP body budget rejects this oversized JSON before the domain count check.
+await call(base,413,{cookie,body:{id:graphId,definition:{...graph,links:Array.from({length:257},()=>({...relations[0],id:randomUUID()}))}}});
 const financialBefore=(await call("/export",200,{cookie})).data;
 await call(base,200,{cookie,body:{id:graphId,definition:graph}});
 const initialGraph=await readGraph();

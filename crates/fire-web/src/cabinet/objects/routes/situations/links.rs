@@ -48,7 +48,10 @@ fn debt(role: &str) -> bool {
 }
 
 fn liquid(role: &str) -> bool {
-    matches!(role, "cash" | "deposit" | "savings" | "portfolio" | "person")
+    matches!(
+        role,
+        "cash" | "deposit" | "savings" | "portfolio" | "person"
+    )
 }
 
 fn compatible(relation: Relation, from: &str, to: &str) -> bool {
@@ -129,7 +132,9 @@ pub(super) async fn insert(
         if !members
             .get(&from)
             .is_some_and(|member| contains(member, link))
-            || !members.get(&to).is_some_and(|member| contains(member, link))
+            || !members
+                .get(&to)
+                .is_some_and(|member| contains(member, link))
         {
             return Err(ApiError::Bad(
                 "Связь должна действовать в пределах участия обеих записей.".into(),

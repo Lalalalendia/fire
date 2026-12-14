@@ -11,7 +11,9 @@ pub(super) fn reference_date(
 ) -> Result<NaiveDate, ApiError> {
     let date = requested.unwrap_or_else(|| as_of.max(Utc::now().date_naive()));
     if !(0..=18_300).contains(&(date - as_of).num_days()) {
-        return Err(ApiError::Bad("Дата календаря вне горизонта расчёта.".into()));
+        return Err(ApiError::Bad(
+            "Дата календаря вне горизонта расчёта.".into(),
+        ));
     }
     Ok(date)
 }

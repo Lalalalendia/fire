@@ -56,6 +56,7 @@ jobs:
           node --check crates/fire-web/static/objects.js
           node --check crates/fire-web/static/object-settings.js
           node tests/objects.mjs
+          node tests/distributed_loans.mjs
           node --check crates/fire-web/static/object-movements.js
           node tests/object_movements.mjs
           node tests/movement_correction_ui.mjs

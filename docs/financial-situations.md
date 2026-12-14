@@ -246,5 +246,78 @@ capital is a partial calculation based on known data. The report uses
 current source records with a chosen composition revision, not immutable
 as-known-on snapshots. No new financial transaction is performed.
 
-Next: SIT-06 cash-flow consolidation, reconciliation of cash funding
-and bank/participant events, and projected payment liquidity.
+
+
+## Scoped cash flow and liquidity (SIT-06A)
+
+GET /api/v1/cabinet/situations/{id}/liquidity?revision=N&as_of=YYYY-MM-DD
+&from=YYYY-MM-DD&through=YYYY-MM-DD[&person_id=UUID]
+
+The history range is inclusive and at most 366 days before as_of; the
+forecast extends at most 366 days after it. The fact date is not in the
+future, and the history cannot precede the situation start. The
+perspective and version authorization are shared with the balance
+endpoint. All source reads take place in one repeatable-read transaction.
+
+Unlike economic capital, this report uses only actual cash accounts
+identified by active object bindings at as_of. Accounts are deduplicated
+by UUID, must belong to the selected ledger person, and must not have
+recorded shared ownership in the linked cash card. Other accounts are
+listed as excluded rather than counted as spendable money. The account
+set is fixed for the history and projection: historical rows describe
+these same accounts, not the changing composition at each historical
+date. Future membership changes are reported and not applied. Current
+source bindings and records are used, not as-known-on historical copies.
+
+Actual: aggregate posted cash legs by operation UUID and currency, then
+by date. Gross inflows and outflows remain visible. Offset is the amount
+of opposing selected cash legs in the same operation and currency,
+not proof of a particular type of transfer. Net is inflow minus outflow.
+These are movements across a cash boundary, not profit or income.
+Unlinked product records, security values, bank debt and nominal claims
+do not create cash. Future-dated ledger postings are not included.
+
+Projection: start from posted cash through as_of. Read outstanding plans
+on selected accounts due through the horizon, once per plan ID, deducting
+only matched operations dated on or before as_of. Fully matched plans
+are omitted. Unpaid outflows due before as_of are brought forward to the
+fact date. Past-due inflows are listed but not assumed collectible.
+Expected path includes remaining positive plans due on/after as_of;
+downside path excludes ALL expected inflows. Both include identical
+outflows, and the existing cash-flow core checks obligations before
+receipts on the same day. No probability is assigned to the paths.
+Per-account and per-currency opening, closing, minimum, first deficit
+date and first below-reserve date are reported. Currency totals are a
+pooled diagnostic only; positive cash elsewhere does not automatically
+fund an account shortfall. No automatic FX or account transfers.
+
+Unused participant money of the selected borrower is taken from the
+dated distributed-loan replay and used as a constant conservative
+currency reserve. It is not invented as additional available cash and
+not deducted from ledger balance twice. No specific account allocation
+is implied. If actual receipt was outside these accounts, the reserve
+may be conservative; a warning discloses the need for reconciliation.
+It is not a forecast of the reserve's future release.
+
+Explicit product plans on accounts outside the fixed contour, selected
+bank products, distributed credits, future membership, future ledger
+entries and excluded accounts produce coverage diagnostics. The model
+does not invent repayment schedules, dividend amounts, margin calls,
+participant receipts or savings-interest postings. Distributed
+contribution plans are NOT automatically added to account plans:
+the same expected receipt may already exist in the ledger calendar.
+No automatic movement or bank/participant reconciliation is performed.
+The report is conditional on the supplied plans; absence of a deficit
+is not proof of solvency. Cash account ownership changes and future
+product membership need separate modeling.
+
+The UI offers fact/history/horizon dates and a participant selector;
+currency and account projections, expandable actual and future dates,
+unpaid plans and warnings. Tests include partially matched plans,
+overdue receipts and payments, internal transfers, currency isolation,
+same-day funding risk, shared accounts, reserve and read-only access.
+
+Next SIT-06B: explicit links between distributed events and journal
+postings/plans, coverage diagnostics by financial obligation, without
+double counting an already recorded receipt or payment. Then isolated
+scenario branches (SIT-07).

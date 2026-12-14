@@ -68,6 +68,7 @@ jobs:
           node tests/situations.mjs
           node tests/situation_timeline.mjs
           node tests/situation_balance.mjs
+          node tests/situation_liquidity.mjs
           node tests/situation_ui.mjs
           node --check crates/fire-web/static/object-movements.js
           node tests/object_movements.mjs

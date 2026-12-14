@@ -123,6 +123,165 @@ not synchronized automatically. Participant logins, UI, stable event-level
 bank references, and migration from snapshot history to normalized payment
 records are subsequent work.
 
+## Bank statement reconciliation (DIST-03)
+
+Bank observations are independent evidence. A check compares principal and
+optionally unpaid accrued interest against the saved calculation revision on
+the same as-of date, using exact minor-unit amounts. A missing interest
+amount is unknown, not zero. A signed delta means bank minus calculation.
+Offsets between principal and interest do not cancel a mismatch. Results
+are match, principal_only, or mismatch; these describe the supplied balance
+components, not verification of the statement's authenticity.
+
+The observation may contain the next scheduled payment date and amount
+from the statement. This is informational; the full payment schedule is
+not compared yet. Fees, penalties and a bank's alternative rounding or
+accrual rules require explicit reconciliation before being incorporated.
+
+GET/POST /api/v1/cabinet/distributed-loans/{id}/revisions/{revision}/bank-checks
+lists (with optional after UUID cursor) or appends evidence to a specific
+immutable revision. A POST accepts id, source_ref and observed. Repeated
+IDs on the same revision are rejected. Only the authenticated profile
+can read or append its evidence; writes use the cabinet origin check.
+Export includes all checks, including discrepancies. Checks do not
+alter calculations, allocations, bank objects or ledger entries.
+A newer calculation revision needs its own check; old evidence remains.
+
+## Payment allocation preview (DIST-04)
+
+POST /api/v1/cabinet/distributed-loans/{id}/payment-preview accepts the
+current revision and a payment object with date, participant_funding
+([{participant_id, amount}]), owner_funding and optional owner_principal_target.
+It uses only participant receipts already available in the saved revision.
+The payment date must not precede the saved evaluation date.
+
+The proposed total is the sum of those sources. The supported bank contract
+uses interest-first settlement. Participant cash pays that participant's
+accrued interest first. The borrower funds any remaining necessary interest,
+allocated by exact outstanding minor-unit weights, then the remaining
+participant cash pays their own principal. Borrower-funded principal is
+allocated in proportion to remaining principal or entirely to a selected
+participant. Stable participant IDs break equal minor-unit remainders.
+A borrower can pay their own economic share without a self-claim.
+Borrower funding for another person creates an explicit reimbursement claim.
+
+If the bank needs interest that the specified funding cannot cover without
+using another participant's cash, the proposal is rejected. Excess above
+available participant cash, above an individual obligation or above the bank
+balance is rejected rather than silently moved to another participant.
+The full resulting cash ledger is replayed to check conservation.
+
+The response contains the original revision, proposed bank payment,
+owner advances, updated terms and calculated result. The preview does not
+write anything to the database. Only after the bank confirms the payment
+and its split should the caller explicitly save the proposed terms using
+the same expected revision. A subsequent change makes that save stale.
+No bank API call or payment initiation takes place.
+
+Example: 2,000,000 RUB at 21% ACT/365, ten days elapsed, A has transferred
+200,000 RUB and B has not contributed. The accrued interest is 11,506.85:
+A owes 5,753.43 and B owes 5,753.42. If the borrower contributes 5,753.42
+toward B's interest, A's remaining 194,246.57 pays A's principal. The
+borrower holds a 5,753.42 claim on B; B's principal is unchanged.
+The proposed bank principal is 1,805,753.43 RUB.
+
+A regular payment and an extra payment use the same allocation model.
+Payment deadlines, planned installments, late-payment costs and personal
+schedule recalculation remain separate future features. Alternative bank
+payment priority or cross-participant funding requires explicit policies.
+
+## Personal advances and interest (DIST-05)
+
+A distributed loan may include optional `private_terms`, containing
+`agreements` and `interest_payments`. Each agreement refers to an actual
+borrower-funded advance by bank payment index and participant ID. Set the
+agreed annual rate explicitly (zero is supported) and an optional final
+repayment date. Missing agreements preserve the previous interest-free
+calculation; missing due dates are reported as undated rather than current.
+
+Interest accrues only on the remaining principal personally advanced by the
+borrower. Use the existing contract day-count convention. The opening date
+is excluded; a repayment reduces the basis after accrual through that date.
+The exact weighted accrual is carried across principal changes and rounded
+to currency precision cumulatively per advance. No compounding, penalties,
+interest on advanced bank interest, or automatic copying of the bank rate.
+
+Direct principal and bank-interest reimbursements retain their existing
+meaning and apply separately to the oldest advance of the participant
+(first bank payment index). A private interest payment is a separate dated
+event referencing an advance, with a unique ID and an explicit amount.
+It is validated against accrued unpaid private interest and against the
+participant's available cash. It cannot consume another person's cash or
+reduce bank debt or the reimbursable advance twice. Same-day event ordering:
+receipt, bank payment, reimbursement, private interest payment, refund.
+
+The entire remaining advance and its unpaid private interest are overdue
+only on dates strictly after its agreed final repayment date. The result
+reports each advance, per-participant obligations, overdue and undated
+amounts, private interest paid, and the owner's net cash outflow after
+private interest. Accrued but not yet overdue private interest is included
+in the remaining claims; the field name private_interest_due denotes
+unpaid accrual rather than necessarily a past-due amount.
+
+For example, the borrower advances 150,000 RUB at 21% on January 1.
+The participant reimburses 50,000 of principal on January 6.
+On January 11, ACT/365 interest is
+(150,000 * 5 + 100,000 * 5) * 0.21 / 365 = 719.18 RUB.
+An interest payment of 300 leaves 419.18 unpaid. If the agreed final
+repayment date is January 8, 100,419.18 RUB is overdue by three days.
+A second participant's undated advance does not become overdue by inference.
+
+The cabinet stores private terms and results in immutable calculation
+revisions, tagged dist-05. Previous snapshots without the optional field
+retain the dist-01c model and remain readable. Payment preview preserves the
+private agreements. Removing the whole private section implicitly is rejected;
+explicit corrections are saved as new revisions. References currently use
+the payment index within that full revision; stable event IDs and targeted
+repayment selection remain follow-up work. Bank installment arrears require
+an explicit payment calendar and are not inferred from private due dates.
+Neither bank nor private payments are initiated by the service.
+
+## Scenario comparison and participant schedules (DIST-06)
+
+POST /api/v1/cabinet/distributed-loans/{id}/forecast accepts the current
+revision and forecast: {horizon, baseline, alternative}. Both plans use the
+same saved calculation, bank contract, and end date. Each plan contains up
+to 60 steps; each step contains a payment-preview request and optional
+hypothetical receipt events dated on that payment day. Steps must be
+strictly increasing, after the saved evaluation date, and within the
+horizon. Receipts are not real transactions.
+
+The forecast uses the DIST-04 allocation policy for each payment. It
+rejects insufficient participant cash, duplicate receipt IDs, excessive
+payments, cross-participant cash usage, and invalid dates. Remaining
+balances are accrued through the horizon even when no payment is planned.
+The response includes the initial state, each dated payment, the closing
+state, per-person principal and interest balances, personal claims,
+cumulative bank payment components, and participant-funded bank payments.
+It also reports interest saved and principal reduction (baseline minus
+alternative), and additional personal claims and owner cash outflow
+(alternative minus baseline). Differences are signed. Bank interest in
+period includes both paid and unpaid interest generated after the start.
+
+For example, on a 2,000,000 RUB loan at 21% ACT/365, two participants
+each pay 30,000 on day 10. Compare that same payment with another
+300,000 funded by the owner on day 10. Through day 20, bank interest
+is 22,734.70 versus 21,008.67; bank principal is 1,951,506.85 versus
+1,651,506.85. Bank interest saved is 1,726.03, but additional owner
+cash outflow and personal claims are both 300,000.
+
+This is a deterministic projection of explicitly specified future cash
+flows, not a probability-of-default model, bank-generated amortization
+schedule, or automatic choice of an optimal prepayment. Existing private
+agreements accrue under their saved terms. Hypothetical new owner advances
+have no new private interest agreement and no repayment deadline. Future
+direct reimbursements and new private agreements are not yet modeled.
+No forecast changes a database revision, posts a ledger operation, or
+initiates a payment. Actual payments must still be confirmed and saved
+through the existing APIs. Historical balances and cumulative payment
+totals include the source snapshot; bank_interest_in_period excludes
+interest accrued before that snapshot.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

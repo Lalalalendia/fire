@@ -8,9 +8,13 @@ mod dated_loan;
 mod dated_loan_state;
 mod day_count;
 mod deposit;
+mod distributed_bank;
 mod distributed_cash;
+mod distributed_forecast;
 mod distributed_loan;
 mod distributed_owner;
+mod distributed_payment;
+mod distributed_private;
 mod distributed_statement;
 mod loan;
 mod loan_balance;
@@ -37,9 +41,18 @@ pub use dated_loan::{
 };
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
+pub use distributed_bank::{
+    DistributedBankCheck, DistributedBankCheckStatus, DistributedBankExpected,
+    DistributedBankNextPayment, DistributedBankObservation, reconcile_distributed_bank,
+};
 pub use distributed_cash::{
     DistributedCashKind, DistributedCashMovement, DistributedCashPosition, DistributedCashResult,
     DistributedCashTerms, calculate_distributed_cash,
+};
+pub use distributed_forecast::{
+    DistributedForecastComparison, DistributedForecastParticipant, DistributedForecastPlan,
+    DistributedForecastPoint, DistributedForecastRequest, DistributedForecastScenario,
+    DistributedForecastStep, compare_distributed_forecasts,
 };
 pub use distributed_loan::{
     DistributedLoanAllocation, DistributedLoanBalance, DistributedLoanPayment,
@@ -48,6 +61,14 @@ pub use distributed_loan::{
 pub use distributed_owner::{
     DistributedOwnerAdvance, DistributedOwnerClaim, DistributedOwnerReimbursement,
     DistributedOwnerResult, DistributedOwnerTerms, calculate_distributed_owner,
+};
+pub use distributed_payment::{
+    DistributedParticipantFunding, DistributedPaymentPreview, DistributedPaymentRequest,
+    preview_distributed_payment,
+};
+pub use distributed_private::{
+    DistributedPrivateAgreement, DistributedPrivateInterestPayment, DistributedPrivateLot,
+    DistributedPrivateParticipant, DistributedPrivateResult, DistributedPrivateTerms,
 };
 pub use distributed_statement::{
     DistributedStatementPayment, MAX_STATEMENT_ROWS, statement_payment_candidates,

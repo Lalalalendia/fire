@@ -35,6 +35,7 @@ struct ConfirmRequest {
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(super::reconciliation::routes())
         .route(
             "/api/v1/cabinet/distributed-loans/{id}/statement-payments",
             get(listing::list).post(import),

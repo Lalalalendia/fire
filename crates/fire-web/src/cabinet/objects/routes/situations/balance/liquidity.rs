@@ -66,8 +66,10 @@ pub(in super::super) async fn get(
                 && shares.0[0].share_bps == 10_000
         });
         if row.person_id != scope.person || !sole {
-            excluded.push(json!({"id":row.id,"label":row.label,"currency":row.currency,
-                "balance":row.balance,"reason":"not_exclusively_owned"}));
+            excluded.push(
+                json!({"id":row.id,"label":row.label,"currency":row.currency,
+                "balance":row.balance,"reason":"not_exclusively_owned"}),
+            );
             continue;
         }
         let currency: Currency =

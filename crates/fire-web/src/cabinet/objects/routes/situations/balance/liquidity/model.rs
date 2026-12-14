@@ -142,7 +142,10 @@ pub(super) fn project(
     for account in accounts {
         let currency = account.opening.currency;
         let movements = events.remove(&account.id).unwrap_or_default();
-        if movements.iter().any(|movement| movement.amount.currency != currency) {
+        if movements
+            .iter()
+            .any(|movement| movement.amount.currency != currency)
+        {
             return Err(ApiError::Internal);
         }
         *opening.entry(currency).or_default() += account.opening.amount;

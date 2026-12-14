@@ -121,7 +121,9 @@ pub fn calculate_distributed_cash(
             || !ids.insert(movement.id.as_str())
             || !positions.contains_key(movement.participant_id.as_str())
         {
-            return Err(CalculationError::InvalidTerms("денежное движение участника"));
+            return Err(CalculationError::InvalidTerms(
+                "денежное движение участника",
+            ));
         }
         if !(loan.balance_on..=loan.as_of).contains(&movement.date) {
             return Err(CalculationError::InvalidDate("дата движения средств"));
@@ -131,7 +133,9 @@ pub fn calculate_distributed_cash(
             .checked(currency, "движение средств участника")?
             .is_zero()
         {
-            return Err(CalculationError::InvalidAmount("движение средств участника"));
+            return Err(CalculationError::InvalidAmount(
+                "движение средств участника",
+            ));
         }
         let order = match movement.kind {
             DistributedCashKind::Receipt => 0,

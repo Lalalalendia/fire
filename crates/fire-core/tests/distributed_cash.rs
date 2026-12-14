@@ -2,8 +2,8 @@ use chrono::NaiveDate;
 use fire_core::{
     Currency, DistributedCashKind, DistributedCashMovement, DistributedCashTerms,
     DistributedLoanAllocation, DistributedLoanPayment, DistributedLoanShare, DistributedLoanTerms,
-    DistributedOwnerAdvance, DistributedOwnerReimbursement, DistributedOwnerTerms, InterestDayCount,
-    Money, calculate_distributed_cash,
+    DistributedOwnerAdvance, DistributedOwnerReimbursement, DistributedOwnerTerms,
+    InterestDayCount, Money, calculate_distributed_cash,
 };
 use rust_decimal::Decimal;
 
@@ -179,13 +179,9 @@ fn duplicate_receipt_and_refund_above_cash_are_rejected() {
     input.movements.push(input.movements[0].clone());
     assert!(calculate_distributed_cash(&input).is_err());
     let mut input = mixed_payment();
-    input.movements.push(movement(
-        "refund",
-        "A",
-        4,
-        1,
-        DistributedCashKind::Refund,
-    ));
+    input
+        .movements
+        .push(movement("refund", "A", 4, 1, DistributedCashKind::Refund));
     assert!(calculate_distributed_cash(&input).is_err());
 }
 

@@ -592,3 +592,69 @@ Explicit exclusions: distributed-loan amendments, monthly-rate,
 margin and credit-card models, shared ownership and sales of existing
 portfolio holdings require additional product-specific modeling.
 This package is not a bank reconciliation or execution service.
+
+## Distributed-loan alternatives (SIT-07E)
+
+The scenario preview and saved request accept distributed_amendments,
+max 10 distinct loans. The baseline token now uses sit-07e-v1 and
+includes the exact current distributed terms, revision, eligible source
+and associated bank plans. A source must be in the composition
+through the horizon, belong to the selected legal borrower, and have
+a saved as_of exactly equal to the fact date. No recipient login is
+needed. The comparison rejects known future actual postings and
+unreconciled historical/partly matched linked bank plans.
+
+Each amendment: {loan_id,account_id,baseline_plan_ids,baseline,alternative}.
+The selected cash account must be in the eligible sole-owned monetary
+scope and match the loan currency. Each graph contains up to 60
+strictly increasing dates after fact date, through horizon:
+{date,receipts:[],payment:null or DistributedPaymentRequest,
+reimbursements:[]}. Receipts use the existing typed cash movement
+format with unique ID, participant, date, amount and kind=receipt.
+Payments use the existing preview allocator, with explicit participant
+funding from that person's unapplied funds, owner's funds and optional
+owner principal target. Reimbursements specify principal and previously
+advanced bank interest; they use already received participant money.
+The existing distributed calculation validates every step and the
+closing snapshot, including private agreements from the original terms.
+No future private rate agreements, private-interest settlement,
+refund, refinancing or bank-rate edits are added by this package.
+
+Baseline external receipts and bank payments must match the selected
+unpaid plans exactly, by date, gross amount, sign, account and currency.
+Do not net a receipt against a same-day payment. All known linked bank
+plans due in the horizon must be included, and any past linked payment
+must be fully matched at fact date. IDs may be used only once; manual
+plan omissions/replacements in the same variant conflict. Selected
+plans are removed only from the alternative, and replaced by
+deterministic generated receipt/payment legs. An internal reimbursement
+does not create another ledger receipt. An independent signed cash
+identity checks that generated receipts minus bank payments equal
+the change of the underlying net account outflow. Manual plan
+association identifies the intended event; unrelated unlinked plans
+cannot be identified automatically, and the user must avoid duplicates.
+
+Results: individual bank principal/accrued interest, personal advances,
+nominal participant receivables, participant-held cash liability,
+account outflow and exact participant obligations for both graphs and
+each date. The result includes cash, bank debt, receivable, held
+liability and nominal capital deltas. Capital delta = cash delta +
+receivables delta - bank debt delta - held liability delta. This is
+not the fair value or recoverability of unsecured claims.
+
+The ordinary top-level liquidity baseline is unchanged. For these
+amendments, scenario.distributed_baseline and scenario.alternative
+compare the two graphs with their own conservative reserve: opening
+reserve plus each loan's peak increase in participant-held cash, including
+the peak after receipts and before application. This is a fixed
+upper-bound reserve applied across the whole horizon, not a time-varying
+cash restriction or proof that all scheduled payments are feasible.
+The no-external-inflows path is a cash stress test, not a second
+coherent contract replay. Existing incomplete-data warnings remain.
+Saved historical results include exact assumptions and participant
+labels, without updating actual terms, plans, balances or journal.
+
+The browser editor exposes both schedules, selected plans and participant
+receipts, funding and reimbursements. Remaining work includes margin
+and securities-specific risk models, cross-product collateral dynamics,
+and integrated stress/acceptance of the full situation.

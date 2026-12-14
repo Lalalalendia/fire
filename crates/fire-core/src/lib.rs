@@ -10,6 +10,7 @@ mod day_count;
 mod deposit;
 mod distributed_bank;
 mod distributed_cash;
+mod distributed_contributions;
 mod distributed_forecast;
 mod distributed_loan;
 mod distributed_owner;
@@ -48,6 +49,11 @@ pub use distributed_bank::{
 pub use distributed_cash::{
     DistributedCashKind, DistributedCashMovement, DistributedCashPosition, DistributedCashResult,
     DistributedCashTerms, calculate_distributed_cash,
+};
+pub use distributed_contributions::{
+    ContributionStatus, DistributedContribution, DistributedContributionPerson,
+    DistributedContributionPlan, DistributedContributionReport, DistributedContributionRow,
+    calculate_contribution_plan,
 };
 pub use distributed_forecast::{
     DistributedForecastComparison, DistributedForecastParticipant, DistributedForecastPlan,

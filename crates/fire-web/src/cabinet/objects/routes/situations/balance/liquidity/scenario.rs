@@ -1,4 +1,5 @@
 mod products;
+mod saved;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +17,7 @@ use super::{ApiError, Cabinet, LiquidityQuery, data::Plan, evaluate, model};
 
 const MAX_CHANGES: usize = 100;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(in super::super::super) struct Request {
     revision: i64,
@@ -68,13 +69,31 @@ pub(super) struct Context<'a> {
     pub token: String,
 }
 
-pub(in super::super::super) async fn preview(
+pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
+    axum::Router::new()
+        .route(
+            "/api/v1/cabinet/situations/{id}/scenario-preview",
+            axum::routing::post(preview),
+        )
+        .merge(saved::routes())
+}
+
+async fn preview(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(request): Json<Request>,
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
+    calculate_preview(cabinet, headers, id, request).await
+}
+
+async fn calculate_preview(
+    cabinet: Cabinet,
+    headers: HeaderMap,
+    id: Uuid,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
     let query = LiquidityQuery {
         revision: request.revision,
         as_of: request.as_of,

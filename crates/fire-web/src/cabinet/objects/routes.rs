@@ -1,10 +1,12 @@
+mod credit_routes;
+mod situations;
+
 use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 
 use super::{
-    Cabinet, bills, create, distributed_bank, distributed_loans, list, load, margins, movements,
-    ownership, schedules, update,
+    Cabinet, bills, create, list, load, margins, movements, ownership, schedules, update,
 };
 
 pub(super) fn routes() -> Router<Cabinet> {
@@ -127,8 +129,8 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
-        .merge(distributed_loans::routes())
-        .merge(distributed_bank::routes())
+        .merge(credit_routes::routes())
+        .merge(situations::routes())
         .merge(movements::routes())
         .route(
             "/movement-correction.js",

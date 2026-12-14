@@ -50,24 +50,57 @@ impl Position {
         let bank = &result.owner.loan;
         let currency = bank.bank_principal.currency;
         let money = |amount| Money::new(amount, currency);
-        let claims: Decimal = result.owner.claims.iter().map(|claim| {
-            result.private.as_ref().and_then(|private| {
-                private.participants.iter().find(|row| row.participant_id == claim.participant_id)
-            }).map_or(claim.total_obligation, |row| row.total_obligation).amount
-        }).sum();
-        let personal = result.private.as_ref().map_or(
-            result.owner.owner_claims_total,
-            |private| private.remaining_claims,
-        );
-        let obligations = bank.participants.iter().map(|person| {
-            let claim = result.owner.claims.iter().find(|row| row.participant_id == person.participant_id);
-            let private = result.private.as_ref().and_then(|value| value.participants.iter()
-                .find(|row| row.participant_id == person.participant_id));
-            let personal = private.map_or_else(|| claim.map_or(Decimal::ZERO, |row| row.principal.amount + row.interest.amount),
-                |row| row.remaining_claims.amount);
-            json!({"participant_id":person.participant_id,"personal_claim":money(personal),
+        let claims: Decimal = result
+            .owner
+            .claims
+            .iter()
+            .map(|claim| {
+                result
+                    .private
+                    .as_ref()
+                    .and_then(|private| {
+                        private
+                            .participants
+                            .iter()
+                            .find(|row| row.participant_id == claim.participant_id)
+                    })
+                    .map_or(claim.total_obligation, |row| row.total_obligation)
+                    .amount
+            })
+            .sum();
+        let personal = result
+            .private
+            .as_ref()
+            .map_or(result.owner.owner_claims_total, |private| {
+                private.remaining_claims
+            });
+        let obligations = bank
+            .participants
+            .iter()
+            .map(|person| {
+                let claim = result
+                    .owner
+                    .claims
+                    .iter()
+                    .find(|row| row.participant_id == person.participant_id);
+                let private = result.private.as_ref().and_then(|value| {
+                    value
+                        .participants
+                        .iter()
+                        .find(|row| row.participant_id == person.participant_id)
+                });
+                let personal = private.map_or_else(
+                    || {
+                        claim.map_or(Decimal::ZERO, |row| {
+                            row.principal.amount + row.interest.amount
+                        })
+                    },
+                    |row| row.remaining_claims.amount,
+                );
+                json!({"participant_id":person.participant_id,"personal_claim":money(personal),
                 "total_obligation":money(person.principal.amount+person.interest.amount+personal)})
-        }).collect::<Vec<_>>();
+            })
+            .collect::<Vec<_>>();
         Self {
             bank_principal: bank.bank_principal,
             bank_interest: bank.bank_interest,
@@ -90,15 +123,24 @@ fn calculate(terms: &DistributedCashTerms) -> Result<DistributedCashResult, ApiE
 }
 
 fn check_step(step: &Step, previous: NaiveDate, horizon: NaiveDate) -> Result<(), ApiError> {
-    if step.date <= previous || step.date > horizon || step.receipts.len() > 100
+    if step.date <= previous
+        || step.date > horizon
+        || step.receipts.len() > 100
         || step.reimbursements.len() > 100
         || (step.receipts.is_empty() && step.payment.is_none() && step.reimbursements.is_empty())
-        || step.receipts.iter().any(|row| row.date != step.date
-            || !matches!(row.kind, DistributedCashKind::Receipt))
+        || step
+            .receipts
+            .iter()
+            .any(|row| row.date != step.date || !matches!(row.kind, DistributedCashKind::Receipt))
         || step.reimbursements.iter().any(|row| row.date != step.date)
-        || step.payment.as_ref().is_some_and(|payment| payment.date != step.date)
+        || step
+            .payment
+            .as_ref()
+            .is_some_and(|payment| payment.date != step.date)
     {
-        return Err(invalid("Проверьте даты и состав прогнозных операций распределённого кредита."));
+        return Err(invalid(
+            "Проверьте даты и состав прогнозных операций распределённого кредита.",
+        ));
     }
     Ok(())
 }
@@ -131,21 +173,32 @@ pub(super) fn run(
         if let Some(request) = &step.payment {
             let preview = preview_distributed_payment(&terms, request)
                 .map_err(|error| invalid(&error.to_string()))?;
-            bank_payment = preview.payment.bank_principal.amount + preview.payment.bank_interest.amount;
+            bank_payment =
+                preview.payment.bank_principal.amount + preview.payment.bank_interest.amount;
             legs.insert((step.date, false), bank_payment);
             terms = preview.terms;
         }
-        terms.owner.reimbursements.extend(step.reimbursements.iter().cloned());
+        terms
+            .owner
+            .reimbursements
+            .extend(step.reimbursements.iter().cloned());
         let result = calculate(&terms)?;
         peak = peak.max(result.cash_held.amount);
-        points.push(json!({"date":step.date,"received":Money::new(received,currency),
-            "bank_payment":Money::new(bank_payment,currency),"position":Position::from(&result)}));
+        points.push(
+            json!({"date":step.date,"received":Money::new(received,currency),
+            "bank_payment":Money::new(bank_payment,currency),"position":Position::from(&result)}),
+        );
     }
     terms.owner.loan.as_of = horizon;
     let result = calculate(&terms)?;
-    let signed: Decimal = legs.iter().map(|((_, incoming), amount)| {
-        if *incoming { *amount } else { -*amount }
-    }).sum();
+    let signed: Decimal = legs
+        .iter()
+        .map(
+            |((_, incoming), amount)| {
+                if *incoming { *amount } else { -*amount }
+            },
+        )
+        .sum();
     if signed != initial.net_account_outflow.amount - result.net_account_outflow.amount {
         return Err(ApiError::Internal);
     }
@@ -159,7 +212,11 @@ pub(super) fn run(
 }
 
 pub(super) fn signed(legs: &Legs) -> Decimal {
-    legs.iter().map(|((_, incoming), amount)| {
-        if *incoming { *amount } else { -*amount }
-    }).sum()
+    legs.iter()
+        .map(
+            |((_, incoming), amount)| {
+                if *incoming { *amount } else { -*amount }
+            },
+        )
+        .sum()
 }

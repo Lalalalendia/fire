@@ -316,12 +316,18 @@ pub(crate) fn calculate_private(
     let mut participants = Vec::with_capacity(owner.claims.len());
     for claim in &owner.claims {
         let totals = people.remove(claim.participant_id.as_str()).unwrap_or_default();
-        if totals.principal != claim.principal.amount || totals.bank_interest != claim.interest.amount {
-            return Err(CalculationError::InvalidTerms("остаток личных авансов участника"));
+        if totals.principal != claim.principal.amount
+            || totals.bank_interest != claim.interest.amount
+        {
+            return Err(CalculationError::InvalidTerms(
+                "остаток личных авансов участника",
+            ));
         }
         participants.push(DistributedPrivateParticipant {
             participant_id: claim.participant_id.clone(),
-            remaining_claims: money(totals.principal + totals.bank_interest + totals.private_interest),
+            remaining_claims: money(
+                totals.principal + totals.bank_interest + totals.private_interest,
+            ),
             private_interest_due: money(totals.private_interest),
             private_interest_paid: money(totals.paid),
             overdue: money(totals.overdue),

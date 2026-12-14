@@ -5,6 +5,7 @@ import {reviewPanel,privatePanel} from "./distributed-loan-review.js";
 import {statementPanel} from "./distributed-loan-statement.js";
 import {ownerAccessPanel,sharedPanel,loadShared} from "./distributed-loan-sharing.js";
 import {calendarPanel} from "./distributed-loan-calendar.js";
+import {contractPanel} from "./distributed-loan-contract.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
@@ -196,7 +197,7 @@ function details(parent,state){
     field(reimburse,"interest","Возврат оплаченных за участника банковских процентов",{value:"0"});
     reimburse.append(button("Записать возмещение",null,"submit"));
   }
-  ownerAccessPanel(parent,state);paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);statementPanel(parent,state);
+  ownerAccessPanel(parent,state);paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);contractPanel(parent,state);reviewPanel(parent,state);statementPanel(parent,state);
   const history=node("section",undefined,"panel parameters stack");
   history.append(node("h3","История банковских платежей"));
   table(history,["Дата","Тело","Проценты"],terms.owner.loan.payments.map(payment=>[

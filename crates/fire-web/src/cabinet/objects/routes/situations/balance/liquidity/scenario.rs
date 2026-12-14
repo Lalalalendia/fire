@@ -250,7 +250,12 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         return Err(ApiError::Conflict);
     }
     let (mut plans, transfers) = apply(&request.changes, context)?;
-    let mut used: BTreeSet<_> = context.plans.iter().chain(&plans).map(|row| row.id).collect();
+    let mut used: BTreeSet<_> = context
+        .plans
+        .iter()
+        .chain(&plans)
+        .map(|row| row.id)
+        .collect();
     used.extend(transfers.iter().map(|row| row.id));
     let products = products::expand(&request.products, context, &mut used)?;
     plans.extend(products.plans);

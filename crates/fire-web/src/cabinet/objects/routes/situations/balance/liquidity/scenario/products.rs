@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ApiError, Context, Plan, account_currency, check_amount, check_date, check_label, invalid};
+use super::{
+    ApiError, Context, Plan, account_currency, check_amount, check_date, check_label, invalid,
+};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -170,7 +172,11 @@ fn loan(
     .map_err(|error| invalid(&error.to_string()))?;
     builder.push(input.issued_on, input.principal.amount, "выдача кредита");
     let mut interest_paid = Decimal::ZERO;
-    for row in schedule.payments.iter().filter(|row| row.payment.date <= context.through) {
+    for row in schedule
+        .payments
+        .iter()
+        .filter(|row| row.payment.date <= context.through)
+    {
         builder.push(row.payment.date, -row.payment.payment.amount, "плановый платёж");
         interest_paid += row.payment.interest.amount;
     }
@@ -249,23 +255,42 @@ pub(super) fn expand(
     if products.len() > 20 {
         return Err(invalid("Не более 20 гипотетических продуктов."));
     }
-    let mut result = ResultSet { plans: Vec::new(), products: Vec::new(), capital_effects: Vec::new() };
+    let mut result = ResultSet {
+        plans: Vec::new(),
+        products: Vec::new(),
+        capital_effects: Vec::new(),
+    };
     let mut totals = BTreeMap::<Currency, Capital>::new();
     for product in products {
         let (id, account_id, label) = match product {
-            Product::NewLoan { id, account_id, label, .. }
-            | Product::AssetPurchase { id, account_id, label, .. } => (*id, *account_id, label),
+            Product::NewLoan {
+                id, account_id, label, ..
+            }
+            | Product::AssetPurchase {
+                id, account_id, label, ..
+            } => (*id, *account_id, label),
         };
         if id.is_nil() || !used.insert(id) {
             return Err(invalid("Повторный идентификатор гипотетического продукта."));
         }
         check_label(label)?;
         let currency = account_currency(context, account_id)?;
-        let builder = FlowBuilder { id, account_id, label, currency, flows: Vec::new() };
+        let builder = FlowBuilder {
+            id,
+            account_id,
+            label,
+            currency,
+            flows: Vec::new(),
+        };
         let row = match product {
             Product::NewLoan { terms, .. } => loan(terms, context, builder)?,
-            Product::AssetPurchase { purchase_on, cost, horizon_value, sale, .. } =>
-                asset(*purchase_on, *cost, *horizon_value, sale.as_ref(), context, builder)?,
+            Product::AssetPurchase {
+                purchase_on,
+                cost,
+                horizon_value,
+                sale,
+                ..
+            } => asset(*purchase_on, *cost, *horizon_value, sale.as_ref(), context, builder)?,
         };
         for plan in &row.flows {
             if !used.insert(plan.id) {
@@ -280,11 +305,14 @@ pub(super) fn expand(
         result.products.push(row.summary());
         result.plans.extend(row.flows);
     }
-    result.capital_effects = totals.into_iter().map(|(currency,total)| {
-        let money = |amount| Money::new(amount,currency);
-        json!({"currency":currency,"cash_effect":money(total.cash),"assets_at_horizon":money(total.assets),
-            "principal_at_horizon":money(total.principal),"accrued_interest_at_horizon":money(total.interest),
-            "capital_effect":money(total.cash+total.assets-total.principal-total.interest)})
-    }).collect();
+    result.capital_effects = totals
+        .into_iter()
+        .map(|(currency, total)| {
+            let money = |amount| Money::new(amount, currency);
+            json!({"currency":currency,"cash_effect":money(total.cash),"assets_at_horizon":money(total.assets),
+                "principal_at_horizon":money(total.principal),"accrued_interest_at_horizon":money(total.interest),
+                "capital_effect":money(total.cash+total.assets-total.principal-total.interest)})
+        })
+        .collect();
     Ok(result)
 }

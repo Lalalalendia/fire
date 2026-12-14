@@ -40,6 +40,9 @@ pub struct DistributedForecastParticipant {
     pub bank_principal: Money,
     pub bank_interest: Money,
     pub personal_claim: Money,
+    pub bank_principal_paid_total: Money,
+    pub bank_interest_paid_total: Money,
+    pub participant_funded_bank_total: Money,
     pub total_obligation: Money,
 }
 
@@ -126,6 +129,16 @@ fn point(
                 bank_principal: person.principal,
                 bank_interest: person.interest,
                 personal_claim: money(personal),
+                bank_principal_paid_total: person.paid_principal,
+                bank_interest_paid_total: person.paid_interest,
+                participant_funded_bank_total: result
+                    .participants
+                    .iter()
+                    .find(|cash| cash.participant_id == person.participant_id)
+                    .map_or_else(
+                        || money(person.paid_principal.amount + person.paid_interest.amount),
+                        |cash| cash.applied_to_bank,
+                    ),
                 total_obligation: money(
                     person.principal.amount + person.interest.amount + personal,
                 ),

@@ -59,7 +59,7 @@ struct RawPlan {
     remaining: Decimal,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Plan {
     pub id: Uuid,
     pub account_id: Uuid,

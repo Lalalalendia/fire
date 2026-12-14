@@ -1,5 +1,6 @@
 mod data;
 mod model;
+pub(in super::super) mod scenario;
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 use super::{ApiError, Cabinet, Report, Scope, auth, authorize, cash, distributed};
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 pub(in super::super) struct LiquidityQuery {
     revision: i64,
     as_of: NaiveDate,
@@ -28,6 +29,16 @@ pub(in super::super) async fn get(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(query): Query<LiquidityQuery>,
+) -> Result<Json<Value>, ApiError> {
+    evaluate(cabinet, headers, id, query, None).await
+}
+
+async fn evaluate(
+    cabinet: Cabinet,
+    headers: HeaderMap,
+    id: Uuid,
+    query: LiquidityQuery,
+    scenario: Option<scenario::Request>,
 ) -> Result<Json<Value>, ApiError> {
     let profile = auth::profile(&cabinet, &headers).await?;
     if query.as_of > Utc::now().date_naive()
@@ -115,6 +126,23 @@ pub(in super::super) async fn get(
     }
     tx.commit().await?;
     let projection = model::project(&accounts, &plans, &reserves, scope.date)?;
+    let comparison = if let Some(request) = scenario {
+        let identity = json!({
+            "version":"sit-07a-v1","profile":scope.profile,"situation":scope.situation,
+            "revision":scope.revision,"current_revision":current,"person":scope.person,
+            "as_of":scope.date,"through":query.through,"accounts":accounts,
+            "plans":plans,"reserves":reserves,"diagnostics":diagnostics,
+            "warnings":warnings,"distributed_warnings":distribution.warnings,
+            "cash_reconciliation":distribution.reconciliation
+        });
+        let token = scenario::token(&identity)?;
+        Some(scenario::compare(&request, &scenario::Context {
+            accounts:&accounts, plans:&plans, reserves:&reserves,
+            date:scope.date, through:query.through, token,
+        })?)
+    } else {
+        None
+    };
     Ok(Json(json!({
         "revision":scope.revision,"current_revision":current,"person_id":scope.person,
         "as_of":scope.date,"from":query.from,"through":query.through,
@@ -123,6 +151,7 @@ pub(in super::super) async fn get(
         "warnings":warnings,"distributed_warnings":distribution.warnings,
         "excluded_accounts":excluded,"diagnostics":diagnostics,
         "cash_reconciliation":distribution.reconciliation,
-        "actual":actual,"plans":plans,"projection":projection
+        "actual":actual,"plans":plans,"projection":projection,
+        "scenario":comparison
     })))
 }

@@ -105,6 +105,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/situations/{id}/liquidity",
             get(balance::liquidity::get),
         )
+        .route(
+            "/api/v1/cabinet/situations/{id}/scenario-preview",
+            axum::routing::post(balance::liquidity::scenario::preview),
+        )
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }
 

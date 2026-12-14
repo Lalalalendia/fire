@@ -1,0 +1,223 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::extract::{Json, Path, State};
+use axum::http::HeaderMap;
+use chrono::NaiveDate;
+use fire_core::{Currency, Flow, Money};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use super::{ApiError, Cabinet, LiquidityQuery, data::Plan, evaluate, model};
+
+const MAX_CHANGES: usize = 100;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in super::super::super) struct Request {
+    revision: i64,
+    as_of: NaiveDate,
+    through: NaiveDate,
+    person_id: Option<Uuid>,
+    baseline_token: Option<String>,
+    #[serde(default)]
+    changes: Vec<Change>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Change {
+    ReplacePlan {
+        plan_id: Uuid,
+        due_on: NaiveDate,
+        remaining: Money,
+    },
+    OmitPlan {
+        plan_id: Uuid,
+    },
+    AddFlow {
+        id: Uuid,
+        account_id: Uuid,
+        date: NaiveDate,
+        direction: Flow,
+        amount: Money,
+        label: String,
+    },
+    Transfer {
+        id: Uuid,
+        from_account_id: Uuid,
+        to_account_id: Uuid,
+        date: NaiveDate,
+        amount: Money,
+        label: String,
+    },
+}
+
+pub(super) struct Context<'a> {
+    pub accounts: &'a [model::Account],
+    pub plans: &'a [Plan],
+    pub reserves: &'a BTreeMap<Currency, Decimal>,
+    pub date: NaiveDate,
+    pub through: NaiveDate,
+    pub token: String,
+}
+
+pub(in super::super::super) async fn preview(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<Request>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let query = LiquidityQuery {
+        revision: request.revision,
+        as_of: request.as_of,
+        from: request.as_of,
+        through: request.through,
+        person_id: request.person_id,
+    };
+    evaluate(cabinet, headers, id, query, Some(request)).await
+}
+
+pub(super) fn token(value: &Value) -> Result<String, ApiError> {
+    let bytes = serde_json::to_vec(value).map_err(|_| ApiError::Internal)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn invalid(message: &str) -> ApiError {
+    ApiError::Bad(message.into())
+}
+
+fn check_amount(value: Money, currency: Currency) -> Result<(), ApiError> {
+    if value.currency != currency
+        || value.amount <= Decimal::ZERO
+        || value.amount > Decimal::from(1_000_000_000_000u64)
+        || value.amount.normalize().scale() > 2
+    {
+        return Err(invalid("Проверьте сумму и валюту изменения."));
+    }
+    Ok(())
+}
+
+fn check_date(date: NaiveDate, context: &Context<'_>) -> Result<(), ApiError> {
+    if !(context.date..=context.through).contains(&date) {
+        return Err(invalid("Дата изменения вне горизонта сценария."));
+    }
+    Ok(())
+}
+
+fn check_label(label: &str) -> Result<(), ApiError> {
+    if label.trim().is_empty() || label.chars().count() > 120 || label.contains('\0') {
+        return Err(invalid("Проверьте название события сценария."));
+    }
+    Ok(())
+}
+
+fn account_currency(context: &Context<'_>, id: Uuid) -> Result<Currency, ApiError> {
+    context
+        .accounts
+        .iter()
+        .find(|account| account.id == id)
+        .map(|account| account.opening.currency)
+        .ok_or_else(|| invalid("Счёт не входит в доступный денежный контур."))
+}
+
+fn claim_id(
+    used: &mut BTreeSet<Uuid>,
+    existing: &BTreeSet<Uuid>,
+    id: Uuid,
+    must_exist: bool,
+) -> Result<(), ApiError> {
+    if id.is_nil() || existing.contains(&id) != must_exist || !used.insert(id) {
+        return Err(invalid("Неизвестный или повторный идентификатор изменения."));
+    }
+    Ok(())
+}
+
+fn apply(
+    changes: &[Change],
+    context: &Context<'_>,
+) -> Result<(Vec<Plan>, Vec<model::Transfer>), ApiError> {
+    let existing: BTreeSet<_> = context.plans.iter().map(|plan| plan.id).collect();
+    let mut used = BTreeSet::new();
+    let mut plans: BTreeMap<_, _> = context
+        .plans
+        .iter()
+        .cloned()
+        .map(|plan| (plan.id, plan))
+        .collect();
+    let mut transfers = Vec::new();
+    for change in changes {
+        match change {
+            Change::ReplacePlan { plan_id, due_on, remaining } => {
+                claim_id(&mut used, &existing, *plan_id, true)?;
+                check_date(*due_on, context)?;
+                let plan = plans.get_mut(plan_id).ok_or(ApiError::Internal)?;
+                check_amount(*remaining, plan.currency)?;
+                // Replace only the unpaid amount, preserve the account and direction.
+                plan.due_on = *due_on;
+                plan.remaining = remaining.amount;
+                plan.amount = if plan.amount.is_sign_negative() {
+                    -remaining.amount
+                } else {
+                    remaining.amount
+                };
+            }
+            Change::OmitPlan { plan_id } => {
+                claim_id(&mut used, &existing, *plan_id, true)?;
+                plans.remove(plan_id);
+            }
+            Change::AddFlow { id, account_id, date, direction, amount, label } => {
+                claim_id(&mut used, &existing, *id, false)?;
+                check_date(*date, context)?;
+                check_label(label)?;
+                check_amount(*amount, account_currency(context, *account_id)?)?;
+                plans.insert(*id, Plan {
+                    id:*id, account_id:*account_id, label:label.clone(), due_on:*date,
+                    currency:amount.currency, amount:if *direction == Flow::Out {-amount.amount} else {amount.amount},
+                    remaining:amount.amount,
+                });
+            }
+            Change::Transfer { id, from_account_id, to_account_id, date, amount, label } => {
+                claim_id(&mut used, &existing, *id, false)?;
+                check_date(*date, context)?;
+                check_label(label)?;
+                if from_account_id == to_account_id {
+                    return Err(invalid("Выберите два разных счёта."));
+                }
+                check_amount(*amount, account_currency(context, *from_account_id)?)?;
+                check_amount(*amount, account_currency(context, *to_account_id)?)?;
+                transfers.push(model::Transfer {
+                    id:*id, from_account_id:*from_account_id, to_account_id:*to_account_id,
+                    date:*date, amount:*amount, label:label.clone(),
+                });
+            }
+        }
+    }
+    let mut plans: Vec<_> = plans.into_values().collect();
+    plans.sort_by_key(|plan| (plan.due_on, plan.id));
+    Ok((plans, transfers))
+}
+
+pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value, ApiError> {
+    if request.changes.len() > MAX_CHANGES {
+        return Err(invalid("Не более 100 изменений в сценарии."));
+    }
+    if (!request.changes.is_empty() || request.baseline_token.is_some())
+        && request.baseline_token.as_deref() != Some(context.token.as_str())
+    {
+        return Err(ApiError::Conflict);
+    }
+    let (plans, transfers) = apply(&request.changes, context)?;
+    let alternative = model::project_with_transfers(
+        context.accounts, &plans, context.reserves, context.date, &transfers,
+    )?;
+    Ok(json!({
+        "baseline_token":context.token,"accounts":context.accounts,
+        "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
+        "alternative":alternative,"saved":false,"contract_effects":false,
+        "scope":"cash_only"
+    }))
+}

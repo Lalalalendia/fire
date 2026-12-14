@@ -188,7 +188,7 @@ async fn confirm(
     let contract = contract_index(&terms, request.contract_index)?;
     let row: Option<DbJson<DistributedStatementPayment>> = sqlx::query_scalar(
         "SELECT payload FROM distributed_statement_payments
-         WHERE profile_id=$1 AND loan_id=$2 AND external_id=$3",
+         WHERE profile_id=$1 AND loan_id=$2 AND contract_index=$3 AND external_id=$4",
     )
     .bind(profile)
     .bind(id)

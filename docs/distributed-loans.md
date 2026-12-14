@@ -84,6 +84,45 @@ This layer requires explicit attribution for actual bank payments. Direct
 participant-to-bank transfers, other funding sources, opening cash balances,
 intraday ordering and immutable database references require later work.
 
+## Persistent cabinet storage (DIST-02)
+
+A distributed loan references one existing active loan or mortgage object.
+The opening legal borrower must match its historical contract person on the
+opening date. The borrower and all economic participants must be active
+people from the authenticated profile. The borrower need not have an
+economic share. There is at most one distributed loan per bank object.
+
+All operations are validated by the DIST-01 calculation before saving. The
+database stores an append-only history of complete calculation snapshots:
+the input, result, label, and explicit calculation version. Each write
+checks the expected revision under a row lock; a failed write preserves
+the previous version. Opening borrower, principal, shares, rate, date
+and day-count convention are immutable. Subsequent history corrections
+are separate new snapshots, not modifications of the old revisions.
+
+Authenticated API under /api/v1/cabinet/distributed-loans:
+
+- GET / — list with optional after UUID cursor.
+- POST / — create from id, bank_object_id, label and terms.
+- GET /{id} — current revision, input and result.
+- POST /{id} — save expected revision, label and terms.
+- GET /{id}/revisions — history metadata with optional after revision cursor.
+- GET /{id}/revisions/{revision} — historical snapshot.
+
+Each participant and object reference is profile-scoped. Mutating requests
+use the cabinet's origin checks. Export includes loan links, participants
+and every revision. Historical revisions stay readable when the linked
+bank object is later archived.
+
+The loan link is a reference, not bank-statement reconciliation. Saving
+these calculations does not create ledger entries or plans, alter bank
+object settings, or add claims to the capital summary. Bank amounts still
+require verification against statements. The borrower is validated at
+creation; later changes to the bank object's contractual ownership are
+not synchronized automatically. Participant logins, UI, stable event-level
+bank references, and migration from snapshot history to normalized payment
+records are subsequent work.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

@@ -94,7 +94,9 @@ pub fn preview_distributed_payment(
             .ok_or(CalculationError::InvalidTerms("участник платежа"))?;
         if amount.is_zero()
             || amount > available
-            || funding.insert(entry.participant_id.as_str(), amount).is_some()
+            || funding
+                .insert(entry.participant_id.as_str(), amount)
+                .is_some()
         {
             return Err(CalculationError::InvalidTerms("взнос участника"));
         }
@@ -158,7 +160,9 @@ pub fn preview_distributed_payment(
     terms.owner.advances.extend(advances.iter().cloned());
     let result = calculate_distributed_cash(&terms)?;
     if result.owner.owner_paid_bank.amount - before.owner.owner_paid_bank.amount != owner_funding {
-        return Err(CalculationError::InvalidTerms("источник банковского платежа"));
+        return Err(CalculationError::InvalidTerms(
+            "источник банковского платежа",
+        ));
     }
 
     Ok(DistributedPaymentPreview {
@@ -194,7 +198,9 @@ fn allocate(
         row.owner_interest = amount;
         row.paid_interest += amount;
         if row.cash > row.principal {
-            return Err(CalculationError::InvalidAmount("взнос сверх долга участника"));
+            return Err(CalculationError::InvalidAmount(
+                "взнос сверх долга участника",
+            ));
         }
         row.paid_principal = row.cash;
     }
@@ -229,10 +235,7 @@ fn minor_units(mut amount: Decimal) -> i128 {
 
 /// Largest-remainder allocation by exact outstanding minor units.
 /// Input order is the stable participant-ID order of the validated loan.
-fn proportional(
-    amount: Decimal,
-    weights: &[Decimal],
-) -> Result<Vec<Decimal>, CalculationError> {
+fn proportional(amount: Decimal, weights: &[Decimal]) -> Result<Vec<Decimal>, CalculationError> {
     let amount = minor_units(amount);
     let total: i128 = weights.iter().copied().map(minor_units).sum();
     if amount < 0 || amount > total {

@@ -4,9 +4,7 @@ use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
-use fire_core::{
-    DistributedCashResult, DistributedCashTerms, Money, calculate_distributed_cash,
-};
+use fire_core::{DistributedCashResult, DistributedCashTerms, Money, calculate_distributed_cash};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, types::Json as DbJson};
@@ -19,10 +17,7 @@ const CALCULATION_VERSION: &str = "dist-01c";
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
-        .route(
-            "/api/v1/cabinet/distributed-loans",
-            get(list).post(create),
-        )
+        .route("/api/v1/cabinet/distributed-loans", get(list).post(create))
         .route(
             "/api/v1/cabinet/distributed-loans/{id}",
             get(load).post(update),

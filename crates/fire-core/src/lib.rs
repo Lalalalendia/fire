@@ -12,6 +12,7 @@ mod distributed_bank;
 mod distributed_cash;
 mod distributed_loan;
 mod distributed_owner;
+mod distributed_payment;
 mod loan;
 mod loan_balance;
 mod loan_calendar;
@@ -52,6 +53,10 @@ pub use distributed_loan::{
 pub use distributed_owner::{
     DistributedOwnerAdvance, DistributedOwnerClaim, DistributedOwnerReimbursement,
     DistributedOwnerResult, DistributedOwnerTerms, calculate_distributed_owner,
+};
+pub use distributed_payment::{
+    DistributedParticipantFunding, DistributedPaymentPreview, DistributedPaymentRequest,
+    preview_distributed_payment,
 };
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;

@@ -4,6 +4,7 @@ import {paymentForm,forecastForm} from "./distributed-loan-payment.js";
 import {reviewPanel,privatePanel} from "./distributed-loan-review.js";
 import {statementPanel} from "./distributed-loan-statement.js";
 import {ownerAccessPanel,sharedPanel,loadShared} from "./distributed-loan-sharing.js";
+import {calendarPanel} from "./distributed-loan-calendar.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
@@ -162,7 +163,7 @@ function details(parent,state){
   });
   card.append(node("h3","Остатки участников"));
   table(card,["Участник","Тело банка","Проценты банка","Личный долг","Всего должен","Свободные средства"],rows);
-  parent.append(card);
+  parent.append(card);calendarPanel(parent,state);
   const advance=form(parent,"dist-date","Дата расчёта",el=>state.run(async()=>{
     const next=structuredClone(terms);next.owner.loan.as_of=fields(el).date;await state.save(next);
   }));

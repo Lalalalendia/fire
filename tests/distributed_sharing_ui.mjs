@@ -105,6 +105,8 @@ try{
     await l.login(owner);
     await l.click("#cabinet-view-distributed button","Открыть кредит");
     await l.wait(visible("#dist-invite"),"Owner invitation form");
+    await l.wait(contains("#dist-calendar","Личные обязательства"),"Owner obligation calendar");
+    assert.ok(await l.run(()=>document.querySelector("#dist-calendar").textContent.includes("Ближайший банковский платёж")));
     await l.submit("#dist-invite",{participant_id:a,recipient_login:aUser.login,share_label:"Моя доля А"});
     await l.wait(visible("#dist-invite-code"),"One-time invitation");
     const code=await l.run(()=>document.querySelector("#dist-invite-code").value);
@@ -129,6 +131,9 @@ try{
     }
     assert.equal(await p.run(()=>document.querySelector("#dist-accept input").value), "");
     assert.equal(await p.run(()=>document.querySelector("#dist-payment")===null),true);
+    await p.wait(contains("#dist-shared-calendar","Личные обязательства"),"Participant obligation calendar");
+    assert.ok(await p.run(()=>document.querySelector("#dist-shared-calendar").textContent.includes("Просрочено на дату расчёта")));
+    assert.equal(await p.run(()=>document.querySelector("#dist-shared-calendar").textContent.includes("Ближайший банковский платёж")),false);
     await p.layout("375-distributed-participant");
     await p.run(()=>{location.hash="settings";});
     await participant.wait("document.querySelector('#cabinet-view-distributed').children.length===0","Leaving view clears financial details");

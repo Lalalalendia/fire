@@ -1,3 +1,4 @@
+mod calendar;
 mod forecast;
 mod payment_preview;
 mod sharing;
@@ -25,6 +26,7 @@ pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(payment_preview::routes())
         .merge(forecast::routes())
+        .merge(calendar::routes())
         .merge(statement::routes())
         .merge(sharing::routes())
         .route("/api/v1/cabinet/distributed-loans", get(list).post(create))

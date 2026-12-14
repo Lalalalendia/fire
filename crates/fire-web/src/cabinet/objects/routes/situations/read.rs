@@ -97,6 +97,12 @@ async fn snapshot(
                 LEFT JOIN distributed_loans d ON d.profile_id=m.profile_id AND d.id=m.distributed_loan_id
                 LEFT JOIN financial_margin_links ml ON ml.profile_id=m.profile_id AND ml.margin_id=m.object_id
                 WHERE m.profile_id=r.profile_id AND m.situation_id=r.situation_id AND m.revision=r.revision
+            ),'[]'::jsonb),'links',coalesce((
+                SELECT jsonb_agg((to_jsonb(l)-'profile_id'-'situation_id'-'revision') ||
+                    jsonb_build_object('active_on_date',l.valid_from<=$4 AND
+                        (l.valid_until IS NULL OR $4<l.valid_until)) ORDER BY l.id)
+                FROM financial_situation_links l
+                WHERE l.profile_id=r.profile_id AND l.situation_id=r.situation_id AND l.revision=r.revision
             ),'[]'::jsonb))
          FROM financial_situations s JOIN financial_situation_revisions r
            ON r.profile_id=s.profile_id AND r.situation_id=s.id

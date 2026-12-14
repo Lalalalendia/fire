@@ -1,4 +1,5 @@
 mod catalog;
+mod links;
 mod read;
 
 use std::collections::BTreeSet;
@@ -52,6 +53,7 @@ struct Definition {
     #[serde(default)]
     archived: bool,
     members: Vec<Member>,
+    links: Option<Vec<links::Link>>,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +124,7 @@ async fn insert_revision(
     id: Uuid,
     revision: i64,
     definition: &Definition,
+    links: &[links::Link],
 ) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO financial_situation_revisions
@@ -152,7 +155,7 @@ async fn insert_revision(
     .bind(sqlx::types::Json(&definition.members))
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    links::insert(tx, profile, id, revision, &definition.members, links).await
 }
 
 async fn create(
@@ -169,7 +172,15 @@ async fn create(
         .bind(request.id)
         .execute(&mut *tx)
         .await?;
-    insert_revision(&mut tx, profile, request.id, 1, &request.definition).await?;
+    insert_revision(
+        &mut tx,
+        profile,
+        request.id,
+        1,
+        &request.definition,
+        request.definition.links.as_deref().unwrap_or_default(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({"id":request.id,"revision":1})))
 }
@@ -197,7 +208,14 @@ async fn change(
         return Err(ApiError::Conflict);
     }
     let next = revision.checked_add(1).ok_or(ApiError::Internal)?;
-    insert_revision(&mut tx, profile, id, next, &request.definition).await?;
+    let inherited;
+    let links = if let Some(links) = &request.definition.links {
+        links.as_slice()
+    } else {
+        inherited = links::previous(&mut tx, profile, id, revision).await?;
+        &inherited
+    };
+    insert_revision(&mut tx, profile, id, next, &request.definition, links).await?;
     sqlx::query(
         "UPDATE financial_situations SET revision=$3,updated_at=now()
          WHERE profile_id=$1 AND id=$2",

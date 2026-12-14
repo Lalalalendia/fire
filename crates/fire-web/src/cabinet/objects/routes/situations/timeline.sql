@@ -106,6 +106,14 @@ WITH members AS (
                 FROM portfolio_trade_postings p WHERE p.profile_id=$1
                   AND (p.operation_id=op.id OR p.reversal_operation_id=op.id)
             ),'[]'::jsonb),
+            'distributed_cash_matches',coalesce((
+                SELECT jsonb_agg(jsonb_build_object('loan_id',m.loan_id,'revision',m.revision,
+                    'event_key',m.event_key,'account_id',m.account_id) ORDER BY m.loan_id,m.event_key)
+                FROM distributed_cash_match_status m JOIN distributed d ON d.loan_id=m.loan_id
+                  AND d.revision=m.revision
+                WHERE m.profile_id=$1 AND m.operation_id=op.id AND m.valid
+                  AND d.valid_from<=op.happened_on AND (d.valid_until IS NULL OR op.happened_on<d.valid_until)
+            ),'[]'::jsonb),
             'portfolio_links',coalesce((
                 SELECT jsonb_agg(jsonb_build_object('portfolio_id',p.portfolio_id,'trade',p.trade)
                     ORDER BY p.portfolio_id,p.trade_index)
@@ -212,7 +220,17 @@ WITH members AS (
 ), distributed_events AS (
     SELECT x.date,'distributed:'||d.loan_id||':'||d.revision||':'||x.key AS key,
         x.category,x.kind,'distributed_loan'::text AS source,d.loan_id::text AS source_id,
-        d.revision AS source_revision,d.label,x.data
+        d.revision AS source_revision,d.label,x.data || jsonb_build_object('journal_match',(
+            SELECT jsonb_build_object('operation_id',m.operation_id,'account_id',m.account_id,
+                'valid',m.valid,'match_id',m.id)
+            FROM distributed_cash_match_status m
+            WHERE m.profile_id=$1 AND m.loan_id=d.loan_id AND m.revision=d.revision
+              AND m.revoked_at IS NULL AND m.event_key=CASE
+                WHEN x.kind='bank_payment' THEN 'bank:'||split_part(x.key,':',2)
+                WHEN x.kind='refinance' THEN 'fee:'||split_part(x.key,':',2)
+                WHEN x.kind IN ('participant_receipt','participant_refund') THEN x.key
+              END
+        ))
     FROM distributed d CROSS JOIN LATERAL (
         SELECT (d.loan->>'balance_on')::date AS date,'opening'::text AS key,'snapshot'::text AS category,
             'distributed_opening'::text AS kind,

@@ -349,7 +349,9 @@ const balanceBases={ledger_balance:"Остаток журнала",portfolio_mar
   participant_funds_held:"Неиспользованные средства участника"};
 const balanceWarnings={before_opening:"Нет исходного остатка на дату",stale_distributed_balance:"Распределённый кредит не обновлён на выбранную дату",
   held_cash_unreconciled:"Средства участников удерживаются, но их денежный счёт не сверён с распределённым кредитом",
-  distributed_cash_unreconciled:"Денежные операции распределённого кредита не связаны с журналом: проверьте остатки денег",
+  distributed_cash_unreconciled:"Есть несверенные денежные операции распределённого кредита",
+  distributed_cash_outside_scope:"Сверенные операции кредита относятся к счетам вне доступного денежного контура",
+  participant_cash_not_reconciled:"Сверка подтверждает счёт заёмщика, а не движение денег на счетах участника",
   missing_ownership:"Нет распределения собственности на дату",missing_portfolio_marks:"Нет части котировок портфеля",
   portfolio_cash_not_linked:"Нет связанного брокерского денежного счёта",stale_portfolio_valuation:"Оценка портфеля ранее выбранной даты",
   bank_valuation_disagrees:"Оценка банковского объекта расходится с распределённым расчётом",
@@ -359,6 +361,14 @@ const balanceWarnings={before_opening:"Нет исходного остатка 
   missing_valuation:"Нет подтверждённого остатка или оценки"};
 const balanceExclusions={cash_account_deduplicated:"Денежный счёт учтён один раз",bank_contract_deduplicated:"Банковский договор учтён через распределённый кредит",
   not_a_balance_product:"Не является остатком актива или долга"};
+function reconciliationSummary(output,data){
+  if(!data.cash_reconciliation?.length)return;
+  output.append(node("h4","Сверка денежных операций кредитов"));
+  table(output,["Кредит","Событий","Сверено с журналом","На счетах в ситуации"],data.cash_reconciliation.map(row=>[
+    row.label,String(row.events),String(row.matched),String(row.in_scope)
+  ]));
+}
+
 function balancePanel(parent,state,snapshot){
   const panel=node("section",undefined,"panel parameters stack");panel.id="situation-balance";
   const output=node("div",undefined,"stack");output.id="situation-balance-result";
@@ -394,6 +404,7 @@ function balancePanel(parent,state,snapshot){
             balanceComponents[row.component],row.valued_on+" · "+balanceBases[row.basis],formatMoney(row.gross),
             formatMoney(row.included),row.economic_bank_debt?formatMoney(row.economic_bank_debt):"—"]));
       }
+      reconciliationSummary(output,data);
       if(data.warnings.length){
         output.append(node("h4","Что требует уточнения"));
         for(const issue of data.warnings)output.append(node("p",issue.source.label+": "+(balanceWarnings[issue.code]??issue.code)));
@@ -425,7 +436,7 @@ const liquidityWarnings={
   shared_or_other_accounts_excluded:"Общие и чужие счета не считаются свободными деньгами",
   plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего денежного контура",
   contract_payments_require_explicit_plans:"Банковские обязательства требуют явных планов платежей",
-  distributed_flows_not_automatically_reconciled:"Графики взносов и расчёты распределённых кредитов не считаются платежами без привязки к журналу",
+  distributed_plans_require_explicit_account_plans:"Будущие взносы и банковские платежи требуют явных планов на денежных счетах",
   future_membership_not_applied:"Изменения состава после даты факта не меняют выбранный набор счетов",
   future_ledger_entries_excluded:"Проводки после даты факта не включены автоматически в прогноз",
   held_funds_conservative_reserve:"Неиспользованные деньги участников зарезервированы консервативно"
@@ -483,6 +494,7 @@ function liquidityPanel(parent,state,snapshot){
           row.due_on<data.as_of?"Просроченный расход на дату факта":"По сроку"
         ]));output.append(detail);
       }
+      reconciliationSummary(output,data);
       if(data.warnings.length||data.distributed_warnings.length){
         output.append(node("h4","Ограничения прогноза"));
         for(const issue of data.warnings)output.append(node("p",liquidityWarnings[issue]??issue));

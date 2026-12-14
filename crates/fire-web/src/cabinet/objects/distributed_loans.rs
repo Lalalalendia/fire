@@ -1,6 +1,7 @@
 mod calendar;
 mod forecast;
 mod payment_preview;
+pub(super) mod reconciliation;
 mod sharing;
 mod statement;
 

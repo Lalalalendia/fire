@@ -1,6 +1,90 @@
 import {formatMoney,metricGrid} from "./object-cards.js";
 import {node,field,button,form,fields,money,decimal,table,pages,loanPath} from "./distributed-loan-controls.js";
 
+function reconciliationPanel(parent,state){
+  const snapshot=state.snapshot,base=loanPath(snapshot.id);
+  const panel=node("section",undefined,"panel parameters stack");panel.id="dist-cash-reconciliation";
+  const output=node("div",undefined,"stack");output.id="dist-cash-matches";
+  const revision=field(panel,"revision","Ревизия сверки",{options:[[String(snapshot.revision),"Текущая · "+snapshot.revision]],value:String(snapshot.revision)});
+  const alive=()=>state.active()&&panel.isConnected;
+  const kinds={receipt:"Взнос участника",refund:"Возврат участнику",bank_payment:"Оплата банку",refinance_fee:"Комиссия рефинансирования"};
+  const statuses={matched:"Сверено",invalid:"Проводка изменилась или недоступна",unmatched:"Не сверено"};
+  const load=async(offset=0)=>{
+    const selected=Number(revision.value);
+    const query=new URLSearchParams({revision:String(selected),offset:String(offset)});
+    const result=await state.api(base+"/cash-matches?"+query);
+    if(!alive())return;
+    if(result.revision!==selected||Number(revision.value)!==selected)throw Error("Ревизия изменилась.");
+    output.replaceChildren(node("p","Сверено "+result.matched+" из "+result.total+" внешних денежных событий · ревизия "+selected));
+    if(!result.rows.length)output.append(node("p","Денежных событий для сверки нет."));
+    for(const row of result.rows){
+      const event=row.event,card=node("div",undefined,"event-editor stack");
+      card.dataset.cashEvent=event.key;
+      card.append(node("strong",kinds[event.kind]??event.kind),
+        node("p",event.date+" · "+formatMoney(event.amount)+(event.participant_id?" · "+state.name(event.participant_id):"")));
+      const status=node("p",statuses[row.status]);status.dataset.cashStatus=row.status;card.append(status);
+      if(row.match){
+        const m=row.match;
+        card.append(node("p",(m.account_label??m.account_id)+" · "+(m.operation_label??m.operation_id)));
+        const revoke=node("form",undefined,"stack");revoke.method="post";
+        const label=node("label","Подтверждаю отзыв связи (проводка останется)","inline-field"),check=node("input");
+        check.type="checkbox";check.name="confirmed";check.required=true;label.prepend(check);
+        revoke.append(label,button("Отозвать сверку",null,"submit"));
+        revoke.addEventListener("submit",e=>{
+          e.preventDefault();state.run(async()=>{
+            if(!check.checked)throw Error("Подтвердите отзыв.");
+            await state.api(base+"/cash-matches/"+m.id+"/revoke",{revision:selected});
+            if(alive())await load(offset);
+          });
+        });card.append(revoke);
+      }else if(selected===snapshot.revision){
+        const candidates=node("div",undefined,"stack");
+        card.append(button("Найти операции журнала",()=>state.run(async()=>{
+          const params=new URLSearchParams({revision:String(selected),event_key:event.key});
+          const data=await state.api(base+"/cash-candidates?"+params);
+          if(!alive()||!card.isConnected)return;
+          candidates.replaceChildren();
+          if(!data.rows.length){candidates.append(node("p","Точного свободного совпадения нет. Сначала запишите фактическую операцию в журнале."));return;}
+          if(data.truncated)candidates.append(node("p","Показаны первые 100 совпадений; проверьте точную операцию."));
+          const confirm=node("form",undefined,"stack");confirm.method="post";confirm.dataset.cashConfirm="";
+          field(confirm,"candidate","Проводка / денежный счёт",{options:[["","Выберите вручную"],...data.rows.map((r,i)=>[
+            String(i),r.happened_on+" · "+r.operation_label+" · "+r.account_label+" · "+formatMoney(r)
+          ])]});
+          const label=node("label","Подтверждаю, что это одно и то же денежное событие","inline-field"),check=node("input");
+          check.type="checkbox";check.name="confirmed";check.required=true;label.prepend(check);
+          confirm.append(label,button("Подтвердить сверку",null,"submit"));
+          confirm.addEventListener("submit",e=>{
+            e.preventDefault();state.run(async()=>{
+              const v=fields(confirm),chosen=v.candidate===""?null:data.rows[Number(v.candidate)];
+              if(!chosen||!check.checked)throw Error("Выберите и подтвердите операцию.");
+              await state.api(base+"/cash-matches",{revision:selected,event_key:event.key,
+                operation_id:chosen.operation_id,account_id:chosen.account_id});
+              if(alive())await load(offset);
+            });
+          });candidates.append(confirm);
+        })),candidates);
+      }
+      output.append(card);
+    }
+    const nav=node("div",undefined,"panel-heading");
+    if(offset)nav.append(button("К началу сверки",()=>state.run(()=>load(0))));
+    if(result.next_offset!==null)nav.append(button("Следующие события",()=>state.run(()=>load(result.next_offset))));
+    if(nav.children.length)output.append(nav);
+  };
+  panel.prepend(node("h3","Сверка денежных операций с журналом"),node("p","Сопоставляйте уже записанные операции заёмщика. Сверка не меняет ни остаток, ни кредит. Возмещения личных авансов и уплата внутренних процентов распределяют ранее полученные деньги, поэтому не требуют второй проводки. Новая ревизия требует повторного подтверждения.","muted-copy"));
+  revision.addEventListener("change",()=>output.replaceChildren());
+  panel.append(button("Загрузить ревизии сверки",()=>state.run(async()=>{
+    const rows=await pages(state.api,base+"/revisions","revisions");
+    if(!alive())return;
+    const value=revision.value;
+    revision.replaceChildren(new Option("Текущая · "+snapshot.revision,String(snapshot.revision)));
+    for(const row of rows.filter(row=>row.revision!==snapshot.revision))
+      revision.append(new Option("Историческая · "+row.revision,String(row.revision)));
+    revision.value=value;output.replaceChildren();
+  })),button("Показать сверку денежных операций",()=>state.run(()=>load())),output);
+  parent.append(panel);
+}
+
 export function reviewPanel(parent,state){
   const s=state.snapshot,loan=s.terms.owner.loan,currency=loan.principal.currency;
   const path=loanPath(s.id)+"/revisions/"+s.revision+"/bank-checks";
@@ -35,6 +119,7 @@ export function reviewPanel(parent,state){
     const rows=await pages(state.api,path,"checks");if(state.active()&&result.isConnected)render(rows);
   })));
   el.parentElement.append(result);
+  reconciliationPanel(parent,state);
   const section=node("section",undefined,"panel parameters stack"),history=node("div",undefined,"stack");
   section.append(node("h3","История изменений"),node("p","Предыдущие ревизии доступны только для просмотра.","muted-copy"),
     button("Загрузить ревизии",()=>state.run(async()=>{

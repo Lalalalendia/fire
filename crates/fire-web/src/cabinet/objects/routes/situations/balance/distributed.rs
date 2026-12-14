@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use fire_core::{DistributedCashTerms, Money, calculate_distributed_cash};
@@ -6,6 +6,8 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use sqlx::{Postgres, Transaction, types::Json};
 use uuid::Uuid;
+
+use crate::cabinet::objects::distributed_loans::reconciliation;
 
 use super::{ApiError, Component, Line, Report, Source};
 
@@ -64,6 +66,7 @@ fn at(mut terms: DistributedCashTerms, on: NaiveDate) -> DistributedCashTerms {
 pub(super) async fn load(
     tx: &mut Transaction<'_, Postgres>,
     report: &mut Report,
+    accounts: &BTreeSet<Uuid>,
 ) -> Result<BTreeMap<Uuid, Coverage>, ApiError> {
     let scope = report.scope;
     let rows: Vec<Loan> = sqlx::query_as(
@@ -117,21 +120,36 @@ pub(super) async fn load(
         if date < scope.date {
             report.warn(&source, "stale_distributed_balance");
         }
-        if !terms.owner.loan.payments.is_empty()
-            || !terms.movements.is_empty()
-            || !terms.owner.reimbursements.is_empty()
-            || terms
-                .owner
-                .loan
-                .refinancings
+        let events = reconciliation::events(&terms);
+        let mut reconciled = events.is_empty();
+        if !events.is_empty() && borrower {
+            let matched =
+                reconciliation::coverage(tx, scope.profile, row.id, row.revision, date).await?;
+            let valid = events
                 .iter()
-                .any(|event| !event.owner_cash_fee.amount.is_zero())
-            || terms
-                .private_terms
-                .as_ref()
-                .is_some_and(|private| !private.interest_payments.is_empty())
-        {
-            report.warn(&source, "distributed_cash_unreconciled");
+                .filter(|event| matched.contains_key(&event.key))
+                .count();
+            let in_scope = events
+                .iter()
+                .filter(|event| {
+                    matched
+                        .get(&event.key)
+                        .is_some_and(|id| accounts.contains(id))
+                })
+                .count();
+            report.reconciliation.push(serde_json::json!({
+                "loan_id":row.id,"label":source.label,"revision":row.revision,"through":date,
+                "events":events.len(),"matched":valid,"in_scope":in_scope
+            }));
+            if valid != events.len() {
+                report.warn(&source, "distributed_cash_unreconciled");
+            }
+            if in_scope != valid {
+                report.warn(&source, "distributed_cash_outside_scope");
+            }
+            reconciled = in_scope == events.len();
+        } else if !events.is_empty() {
+            report.warn(&source, "participant_cash_not_reconciled");
         }
         report.push(Line {
             source: source.clone(),
@@ -220,9 +238,10 @@ pub(super) async fn load(
                 economic_bank_debt: None,
                 counterparty_id: None,
             })?;
-            // No cash-account ID is present in distributed terms. Do not
-            // synthesize a second cash asset or assume reconciliation.
-            report.warn(&source, "held_cash_unreconciled");
+            // A confirmed receipt remains in the journal, never a new asset.
+            if !reconciled {
+                report.warn(&source, "held_cash_unreconciled");
+            }
         } else if !borrower
             && let Some(position) = result
                 .participants

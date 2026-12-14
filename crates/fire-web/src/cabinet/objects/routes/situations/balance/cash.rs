@@ -18,6 +18,17 @@ pub(super) struct Account {
     pub(super) shares: Option<Json<Vec<Share>>>,
 }
 
+impl Account {
+    pub(super) fn exclusive(&self, person: Uuid) -> bool {
+        self.person_id == person
+            && self.shares.as_ref().is_none_or(|shares| {
+                shares.0.len() == 1
+                    && shares.0[0].person_id == person
+                    && shares.0[0].share_bps == 10_000
+            })
+    }
+}
+
 pub(super) async fn accounts(
     tx: &mut Transaction<'_, Postgres>,
     scope: super::Scope,
@@ -77,10 +88,14 @@ pub(super) async fn accounts(
 pub(super) async fn load(
     tx: &mut Transaction<'_, Postgres>,
     report: &mut Report,
-) -> Result<BTreeSet<Uuid>, ApiError> {
+) -> Result<(BTreeSet<Uuid>, BTreeSet<Uuid>), ApiError> {
     let scope = report.scope;
     let mut objects = BTreeSet::new();
+    let mut exclusive = BTreeSet::new();
     for row in accounts(tx, scope).await? {
+        if row.exclusive(scope.person) {
+            exclusive.insert(row.id);
+        }
         let currency: Currency = serde_json::from_value(serde_json::json!(row.currency))
             .map_err(|_| ApiError::Internal)?;
         let gross = Money::new(row.balance, currency);
@@ -123,5 +138,5 @@ pub(super) async fn load(
             counterparty_id: None,
         })?;
     }
-    Ok(objects)
+    Ok((objects, exclusive))
 }

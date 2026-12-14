@@ -218,3 +218,51 @@ assert.deepEqual(applied.result,proposed.result);
 await call(previewPath,409,{cookie,body:proposalRequest});
 assert.deepEqual((await call("/export",200,{cookie})).data.operations,[]);
 console.log("Distributed payment preview, funding, confirmation and revision checks: PASS");
+
+const privateTerms=structuredClone(proposed.terms);
+privateTerms.private_terms={
+    agreements:[{bank_payment_index:0,participant_id:a,due_on:"2026-01-08",annual_percent:"21"}],
+    interest_payments:[{id:"private-interest-a",bank_payment_index:0,participant_id:a,
+        date:"2026-01-11",amount:money(300)}]
+};
+privateTerms.movements.push({id:"private-receipt-a",participant_id:a,date:"2026-01-11",
+    amount:money(300),kind:"receipt"});
+const privateWrite={revision:6,label:"Личные авансы и проценты",terms:privateTerms};
+const savedPrivate=(await call(url,200,{cookie,body:privateWrite})).data;
+assert.equal(savedPrivate.revision,7);
+assert.equal(Number(savedPrivate.result.owner.loan.bank_principal.amount),1509780.82);
+assert.equal(Number(savedPrivate.result.owner.owner_claims_total.amount),350000);
+assert.equal(Number(savedPrivate.result.private.private_interest_due.amount),419.18);
+assert.equal(Number(savedPrivate.result.private.private_interest_paid.amount),300);
+assert.equal(Number(savedPrivate.result.private.remaining_claims.amount),350419.18);
+assert.equal(Number(savedPrivate.result.private.overdue.amount),100419.18);
+assert.equal(Number(savedPrivate.result.private.undated_claims.amount),250000);
+assert.equal(Number(savedPrivate.result.private.owner_net_cash_outflow_after_interest.amount),349700);
+assert.equal(Number(savedPrivate.result.cash_held.amount),0);
+assert.equal((await call(url,200,{cookie})).data.calculation_version,"dist-05");
+const privateList=(await call(base,200,{cookie})).data.loans.find(row=>row.id===id);
+assert.equal(Number(privateList.private_overdue.amount),100419.18);
+assert.equal(Number(privateList.private_claims_total.amount),350419.18);
+assert.equal((await call(url+"/revisions/6",200,{cookie})).data.calculation_version,"dist-01c");
+assert.equal((await call(url+"/revisions/6",200,{cookie})).data.result.private,undefined);
+
+const missing=structuredClone(privateTerms);
+delete missing.private_terms;
+await call(url,422,{cookie,body:{revision:7,label:"Неявное удаление",terms:missing}});
+const excess=structuredClone(privateTerms);
+excess.private_terms.interest_payments[0].amount=money(720);
+await call(url,422,{cookie,body:{revision:7,label:"Лишние проценты",terms:excess}});
+assert.equal((await call(url,200,{cookie})).data.revision,7);
+
+const nextPreview=(await call(previewPath,200,{cookie,body:{revision:7,payment:{
+    date:"2026-01-11",owner_funding:money(100),owner_principal_target:a}
+}})).data.proposal;
+assert.equal(Number(nextPreview.result.private.private_interest_due.amount),419.18);
+assert.equal(Number(nextPreview.result.private.remaining_claims.amount),350519.18);
+assert.equal(nextPreview.terms.private_terms.agreements.length,1);
+assert.deepEqual(nextPreview.terms.private_terms.interest_payments,privateTerms.private_terms.interest_payments);
+const privateExport=(await call("/export",200,{cookie})).data;
+assert.equal(privateExport.distributed_loan_revisions.find(row=>row.loan_id===id&&row.revision===7)
+    .calculation_version,"dist-05");
+assert.deepEqual(privateExport.operations,[]);
+console.log("Private advances, interest, overdue dates, legacy revisions and cash conservation: PASS");

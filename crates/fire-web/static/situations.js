@@ -342,6 +342,83 @@ function timelinePanel(parent,state,snapshot){
   el.append(button("Показать хронологию",null,"submit"));panel.append(output);parent.append(panel);
 }
 
+const balanceComponents={cash:"Деньги",asset:"Неденежный актив",bank_debt:"Банковский долг",receivable:"Требование к человеку",
+  personal_debt:"Долг человеку",held_liability:"Средства участников к возврату / распределению"};
+const balanceBases={ledger_balance:"Остаток журнала",portfolio_marks:"Котировки портфеля",manual_valuation:"Введённая оценка",
+  opening_balance:"Начальный остаток",distributed_replay:"Расчёт распределённого кредита",nominal_claim:"Номинальное требование",
+  participant_funds_held:"Неиспользованные средства участника"};
+const balanceWarnings={before_opening:"Нет исходного остатка на дату",stale_distributed_balance:"Распределённый кредит не обновлён на выбранную дату",
+  held_cash_unreconciled:"Средства участников удерживаются, но их денежный счёт не сверён с распределённым кредитом",
+  missing_ownership:"Нет распределения собственности на дату",missing_portfolio_marks:"Нет части котировок портфеля",
+  portfolio_cash_not_linked:"Нет связанного брокерского денежного счёта",stale_portfolio_valuation:"Оценка портфеля ранее выбранной даты",
+  bank_valuation_disagrees:"Оценка банковского объекта расходится с распределённым расчётом",
+  source_archived:"Источник архивирован, но входит в выбранный состав",distributed_loan_not_in_scope:"Связанный распределённый кредит не включён в расчёт",
+  margin_debt_not_in_scope:"Маржинальное обязательство портфеля не включено в состав",cash_account_missing:"Нет привязанного счёта на дату",
+  uncredited_savings_interest_excluded:"Незачисленные проценты накопительного счёта не включены",stale_valuation:"Оценка ранее выбранной даты",
+  missing_valuation:"Нет подтверждённого остатка или оценки"};
+const balanceExclusions={cash_account_deduplicated:"Денежный счёт учтён один раз",bank_contract_deduplicated:"Банковский договор учтён через распределённый кредит",
+  not_a_balance_product:"Не является остатком актива или долга"};
+function balancePanel(parent,state,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-balance";
+  const output=node("div",undefined,"stack");output.id="situation-balance-result";
+  const memberPeople=snapshot.members.filter(row=>row.kind==="person");
+  const names=new Map(memberPeople.map(row=>[row.id,row.label]));
+  const el=form(panel,"situation-balance-filter","Дата и участник",el=>state.run(async()=>{
+    const v=fields(el),params=new URLSearchParams({revision:String(snapshot.revision),on:v.on});
+    if(v.person_id)params.set("person_id",v.person_id);
+    output.replaceChildren(node("p","Расчёт баланса…"));
+    try{
+      const data=await state.api(path(snapshot.id)+"/balance?"+params);
+      if(!state.active()||!panel.isConnected)return;
+      if(data.revision!==snapshot.revision)throw Error("Версия состава изменилась.");
+      output.replaceChildren(node("h4","Баланс на "+data.on),node("p",data.complete?
+        "Нет выявленных пробелов в выбранных источниках.":"Неполный расчёт: есть устаревшие, отсутствующие или несверенные данные."));
+      if(data.current_revision!==snapshot.revision)output.append(node("p","Исторический состав; данные источников актуальные."));
+      for(const total of data.totals){
+        const box=node("section",undefined,"panel stack");
+        const amount=key=>formatMoney({amount:total[key],currency:total.currency});
+        box.append(node("h4",total.currency),node("strong","Расчётный капитал по учтённым данным: "+amount("net")));
+        table(box,["Показатель","Сумма"],[
+          ["Деньги (сальдо)",amount("cash")],["Неденежные активы",amount("assets")],
+          ["Номинальные требования к людям",amount("receivables")],["Юридические банковские долги",amount("bank_debt")],
+          ["Долги перед людьми",amount("personal_debt")],["Обязательства по удержанным деньгам",amount("held_liability")],
+          ["Экономическая доля в банковских долгах (справочно)",amount("economic_bank_debt")]
+        ]);output.append(box);
+      }
+      if(!data.totals.length)output.append(node("p","Нет числовых данных для расчёта."));
+      if(data.lines.length){
+        output.append(node("h4","Из чего состоит баланс"));
+        table(output,["Запись","Компонент","Дата / основание","Общая сумма","Учтено для участника","Экономическая доля долга"],
+          data.lines.map(row=>[row.source.label+(row.counterparty_id&&names.has(row.counterparty_id)?" · "+names.get(row.counterparty_id):""),
+            balanceComponents[row.component],row.valued_on+" · "+balanceBases[row.basis],formatMoney(row.gross),
+            formatMoney(row.included),row.economic_bank_debt?formatMoney(row.economic_bank_debt):"—"]));
+      }
+      if(data.warnings.length){
+        output.append(node("h4","Что требует уточнения"));
+        for(const issue of data.warnings)output.append(node("p",issue.source.label+": "+(balanceWarnings[issue.code]??issue.code)));
+      }
+      if(data.excluded.length){
+        const details=node("details");details.append(node("summary","Исключения и устранение двойного учёта"));
+        for(const issue of data.excluded)details.append(node("p",issue.source.label+": "+(balanceExclusions[issue.code]??issue.code)));
+        output.append(details);
+      }
+    }catch(error){if(state.active()&&panel.isConnected)output.replaceChildren(node("p","Не удалось рассчитать баланс."));throw error;}
+  }));
+  panel.prepend(node("h3","Сводный баланс"),node("p","Личный капитал: доли активов и деньги плюс номинальные требования, минус юридические долги и другие обязательства. Экономическая доля банковского долга приведена отдельно. Валюты не складываются; требования к людям не равны ликвидным деньгам.","muted-copy"));
+  const date=field(el,"on","Дата",{type:"date",value:snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on});
+  date.min=snapshot.starts_on;date.max=today();
+  const select=field(el,"person_id","Чей баланс",{options:[["","Мой баланс"]],required:false});
+  function people(){
+    const selected=select.value;
+    select.replaceChildren(new Option("Мой баланс",""));
+    for(const row of memberPeople.filter(row=>row.valid_from<=date.value&&(!row.valid_until||date.value<row.valid_until)))
+      select.append(new Option(row.label,row.id));
+    select.value=[...select.options].some(option=>option.value===selected)?selected:"";
+  }
+  date.addEventListener("change",people);people();
+  el.append(button("Рассчитать баланс",null,"submit"));panel.append(output);parent.append(panel);
+}
+
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
@@ -357,6 +434,7 @@ function details(parent,state){
   const membership=node("section",undefined,"panel parameters stack");membership.id="situation-members";
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
   linkRows(parent,snapshot);
+  balancePanel(parent,state,snapshot);
   timelinePanel(parent,state,snapshot);
   if(!readonly)editor(parent,state,snapshot);
   else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));

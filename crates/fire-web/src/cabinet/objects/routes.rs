@@ -82,6 +82,15 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
+        .route(
+            "/distributed-loan-statement.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/distributed-loan-statement.js"),
+                )
+            }),
+        )
         .merge(distributed_loans::routes())
         .merge(distributed_bank::routes())
         .merge(movements::routes())

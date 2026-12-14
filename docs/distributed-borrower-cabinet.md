@@ -49,6 +49,16 @@ bank split, no-write forecast, historical revisions, session cleanup and
 reopening the persisted credit. Existing people and bank objects are
 seeded as fixtures only.
 
-Statement CSV/JSON import and matching UI (DIST-08B) depends separately on
-DIST-07. Participant login, full multi-period schedules, notifications,
-refinancing and correction workflow remain future work.
+The statement panel (DIST-08B) accepts a normalized UTF-8 CSV or a JSON
+array of DIST-07 payment rows with money amounts represented as strings.
+The browser enforces the 64 KiB HTTP request limit including JSON overhead;
+the server enforces the 200-row limit and validates IDs and exact components.
+Each imported operation is displayed with its source and matching status.
+An explicit selection and confirmation are required even for one candidate.
+Confirmation is tied to the current revision; paging uses the same revision.
+A new revision requires a new match; prior bank evidence is retained.
+Import and matching never create or change financial events.
+
+Participant login, full multi-period schedules, notifications,
+refinancing, bank-specific statement adapters and correction workflow
+remain future work.

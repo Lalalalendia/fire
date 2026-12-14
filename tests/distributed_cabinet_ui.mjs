@@ -62,7 +62,7 @@ for(const width of [375,1440]){
     const a=(await api("/people",{label:"Участник А"})).id,bPerson=(await api("/people",{label:"Участник Б"})).id;
     const bank=randomUUID();
     await api("/objects",{id:bank,kind:"loan",label:"Тестовый кредит банка"});
-    await b.navigate(origin+"/cabinet#distributed",visible("#dist-create"));
+    await b.navigate(origin+"/cabinet?dist-fixture=1#distributed",visible("#dist-create"));
     await waitForm("#dist-create");
     await clickText("#dist-create button","+ Добавить участника");
     await run((a,b)=>{
@@ -106,6 +106,32 @@ for(const width of [375,1440]){
     assert.equal(Number(snapshot.result.owner.owner_claims_total.amount),300000);
     assert.equal(Number(snapshot.result.cash_held.amount),0);
 
+    // Upload through the real file input; no statement API writes in this fixture.
+    const csv="external_id,date,principal,interest,currency\r\nui-payment,2026-01-11,348493.15,11506.85,RUB\r\nui-unmatched,2026-01-12,5000,0,RUB\r\n";
+    const upload=async()=>{
+      await run(csv=>{
+        const dt=new DataTransfer();
+        dt.items.add(new File([csv],"statement.csv",{type:"text/csv"}));
+        const input=document.querySelector("#dist-statement-import input[type=file]");
+        input.files=dt.files;
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+      },csv);
+      await submit("#dist-statement-import",{source_ref:"Январская выписка"});
+    };
+    await upload();
+    await b.wait("document.querySelector('#dist-statement-feedback').textContent.includes('Добавлено: 2') && "+idle,"Import two statement rows");
+    assert.equal((await api(path)).revision,4);
+    await upload();
+    await b.wait("document.querySelector('#dist-statement-feedback').textContent.includes('Повторы: 2') && "+idle,"Idempotent file import");
+    const candidate='[data-statement-id="ui-payment"]';
+    assert.equal(await run(selector=>document.querySelector(selector+" [data-statement-status]").dataset.statementStatus,candidate),"candidate");
+    await submit(candidate+" form",{payment_index:"0"});
+    await b.wait("document.querySelector('[data-statement-id=ui-payment] [data-statement-status]')?.dataset.statementStatus==='matched' && "+idle,"Explicit bank match");
+    assert.equal((await api(path)).revision,4);
+    assert.equal((await api(path+"/statement-payments?revision=4")).rows.find(row=>row.payment.external_id==="ui-payment").matched_payment_index,0);
+    assert.equal(await run(()=>document.querySelector('[data-statement-id=ui-unmatched] [data-statement-status]').dataset.statementStatus),"unmatched");
+    await checkLayout("02-statement");
+
     await submit("#dist-receipt",{participant_id:a,kind:"receipt",date:"2026-01-11",amount:"50000"});
     await revision(5);
     await submit("#dist-reimburse",{participant_id:a,date:"2026-01-11",principal:"50000",interest:"0"});
@@ -113,6 +139,9 @@ for(const width of [375,1440]){
     snapshot=await api(path);
     assert.equal(Number(snapshot.result.owner.loan.bank_principal.amount),1651506.85);
     assert.equal(Number(snapshot.result.owner.owner_claims_total.amount),250000);
+    await clickText("#dist-statement-import button","Показать банковские операции");
+    await b.wait("document.querySelector('[data-statement-id=ui-payment] [data-statement-status]')?.dataset.statementStatus==='candidate' && "+idle,"New revision requires new confirmation");
+    assert.equal((await api(path+"/statement-payments?revision=4")).rows.find(row=>row.payment.external_id==="ui-payment").status,"matched");
     await submit("#dist-bank-check",{source_ref:"Подтверждённый банковский остаток",principal:"1651506.85",
       interest:"0",next_date:"",next_amount:""});
     await b.wait("document.querySelector('#dist-check-result')?.textContent.includes('Совпадает') && "+idle,"Bank statement match");

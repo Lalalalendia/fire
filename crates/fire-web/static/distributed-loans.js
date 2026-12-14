@@ -2,6 +2,7 @@ import {formatMoney,metricGrid} from "./object-cards.js";
 import {node,field,button,form,fields,today,decimal,money,cents,table,pages,loanPath} from "./distributed-loan-controls.js";
 import {paymentForm,forecastForm} from "./distributed-loan-payment.js";
 import {reviewPanel,privatePanel} from "./distributed-loan-review.js";
+import {statementPanel} from "./distributed-loan-statement.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
@@ -193,7 +194,7 @@ function details(parent,state){
     field(reimburse,"interest","Возврат оплаченных за участника банковских процентов",{value:"0"});
     reimburse.append(button("Записать возмещение",null,"submit"));
   }
-  paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);
+  paymentForm(parent,state);privatePanel(parent,state);forecastForm(parent,state);reviewPanel(parent,state);statementPanel(parent,state);
   const history=node("section",undefined,"panel parameters stack");
   history.append(node("h3","История банковских платежей"));
   table(history,["Дата","Тело","Проценты"],terms.owner.loan.payments.map(payment=>[

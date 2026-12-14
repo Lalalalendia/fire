@@ -8,6 +8,7 @@ mod dated_loan;
 mod dated_loan_state;
 mod day_count;
 mod deposit;
+mod distributed_cash;
 mod distributed_loan;
 mod distributed_owner;
 mod loan;
@@ -35,6 +36,10 @@ pub use dated_loan::{
 };
 pub use day_count::InterestDayCount;
 pub use deposit::{DepositTerms, DepositValue, InterestPayment, value_deposit};
+pub use distributed_cash::{
+    DistributedCashKind, DistributedCashMovement, DistributedCashPosition, DistributedCashResult,
+    DistributedCashTerms, calculate_distributed_cash,
+};
 pub use distributed_loan::{
     DistributedLoanAllocation, DistributedLoanBalance, DistributedLoanPayment,
     DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms, calculate_distributed_loan,

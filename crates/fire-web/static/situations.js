@@ -82,22 +82,98 @@ function overview(parent,state){
   if(!state.list.length)parent.append(node("p","Ситуаций пока нет."));
   editor(parent,state,null);
 }
+const relations={collateral:"Обеспечивает залогом",finances:"Финансирует",allocates_to:"Распределён между участниками: доля",
+  repays:"Направляет средства на погашение",transfer:"Перевод средств",refinances:"Рефинансирует"};
+const key=(kind,id)=>kind+":"+id;
+function linkEditor(parent,members,initial,defaultStart,report){
+  parent.append(node("h4","Экономические связи"),
+    node("p","Укажите направление и период связи. Даты должны входить в периоды обеих записей. Связь описывает экономическую схему, но не регистрирует платёж и не изменяет остатки.","muted-copy"));
+  const rows=node("div",undefined,"stack");rows.id="situation-link-rows";parent.append(rows);
+  const choices=()=>members().filter(row=>row.id);
+  function refresh(){
+    const available=choices();
+    for(const select of rows.querySelectorAll("[data-link-endpoint]")){
+      const value=select.value;
+      select.replaceChildren(new Option("Выберите запись",""));
+      for(const row of available)
+        select.append(new Option(row.name+" · "+kinds[row.kind],key(row.kind,row.id)));
+      if(value&&!available.some(row=>key(row.kind,row.id)===value))
+        select.append(new Option("Запись исключена из состава",value));
+      select.value=value;
+      select.setCustomValidity(value&&!available.some(row=>key(row.kind,row.id)===value)?
+        "Выберите запись, присутствующую в составе.":"");
+    }
+  }
+  function add(link={}){
+    if(rows.children.length>=256){report("Не более 256 связей.",true);return;}
+    const row=node("div",undefined,"event-editor stack");row.dataset.linkId=link.id??crypto.randomUUID();
+    const grid=node("div",undefined,"grid");row.append(grid);
+    const relation=field(grid,"","Тип связи",{options:Object.entries(relations),value:link.kind??"finances"});
+    relation.dataset.linkKind="";relation.removeAttribute("name");
+    function endpoint(role,value){
+      const select=field(grid,"",role==="from"?"Откуда / источник":"Куда / получатель",
+        {options:[["","Выберите запись"],...choices().map(row=>[key(row.kind,row.id),row.name+" · "+kinds[row.kind]])],value});
+      select.dataset.linkEndpoint=role;select.removeAttribute("name");
+      if(value&&!select.value){select.append(new Option("Запись исключена из состава",value));select.value=value;}
+      select.addEventListener("change",()=>{refresh();});return select;
+    }
+    const from=endpoint("from",link.from_kind?key(link.from_kind,link.from_id):"");
+    const to=endpoint("to",link.to_kind?key(link.to_kind,link.to_id):"");
+    const start=field(grid,"","Действует с",{type:"date",value:link.valid_from??defaultStart()});
+    start.dataset.linkFrom="";start.removeAttribute("name");
+    const end=field(grid,"","Действует до (не включая дату)",{type:"date",value:link.valid_until??"",required:false});
+    end.dataset.linkUntil="";end.removeAttribute("name");
+    const note=field(row,"","Комментарий",{value:link.note??"",required:false});
+    note.dataset.linkNote="";note.removeAttribute("name");note.maxLength=500;
+    if(!link.id){
+      const align=()=>{
+        const a=choices().find(row=>key(row.kind,row.id)===from.value);
+        const b=choices().find(row=>key(row.kind,row.id)===to.value);
+        if(!a||!b)return;
+        const minimum=[a.valid_from,b.valid_from].sort().at(-1);
+        const maximum=[a.valid_until,b.valid_until].filter(Boolean).sort()[0];
+        if(!start.value||start.value<minimum)start.value=minimum;
+        if(maximum&&(!end.value||end.value>maximum))end.value=maximum;
+      };
+      from.addEventListener("change",align);to.addEventListener("change",align);
+    }
+    row.append(button("Убрать связь",()=>row.remove()));rows.append(row);refresh();
+  }
+  for(const link of initial)add(link);
+  parent.append(button("+ Добавить экономическую связь",()=>add()));
+  return {refresh,read:()=>[...rows.children].map(row=>{
+    const [from_kind,from_id]=row.querySelector('[data-link-endpoint="from"]').value.split(":");
+    const [to_kind,to_id]=row.querySelector('[data-link-endpoint="to"]').value.split(":");
+    return {id:row.dataset.linkId,kind:row.querySelector("[data-link-kind]").value,
+      from_kind,from_id,to_kind,to_id,valid_from:row.querySelector("[data-link-from]").value,
+      valid_until:row.querySelector("[data-link-until]").value||null,note:row.querySelector("[data-link-note]").value};
+  })};
+}
+function linkRows(parent,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-links";
+  const names=new Map(snapshot.members.map(row=>[key(row.kind,row.id),sourceName(row)]));
+  const links=snapshot.links??[];
+  panel.append(node("h3","Экономические связи"),
+    node("p","Действуют на "+snapshot.on+": "+links.filter(row=>row.active_on_date).length+" из "+links.length));
+  if(!links.length)panel.append(node("p","Связи пока не заданы."));
+  else table(panel,["Источник","Связь","Получатель","Период","На дату","Комментарий"],links.map(row=>[
+    names.get(key(row.from_kind,row.from_id)),relations[row.kind],names.get(key(row.to_kind,row.to_id)),
+    row.valid_from+" — "+(row.valid_until??"без окончания"),row.active_on_date?"Действует":"Не действует",row.note
+  ]));
+  panel.append(node("p","Это схема отношений, не список фактических денежных операций.","muted-copy"));parent.append(panel);
+}
+
 function editor(parent,state,snapshot){
   const draftId=snapshot?.id??crypto.randomUUID();
   const el=form(parent,"situation-edit",snapshot?"Редактировать состав":"Новая ситуация",el=>state.run(async()=>{
     const v=fields(el);
-    const members=[...rows.children].map(row=>({
-      kind:row.querySelector('[data-member-kind]').value,
-      id:row.querySelector('[data-member-id]').value,
-      valid_from:row.querySelector('[data-member-from]').value,
-      valid_until:row.querySelector('[data-member-until]').value||null
-    }));
+    const members=readMembers().map(({name,...row})=>row);
     if(members.some(row=>!row.id||row.valid_from<v.starts_on||
       (row.valid_until&&row.valid_until<=row.valid_from)))throw Error("Проверьте участников и периоды.");
     if(new Set(members.map(row=>row.kind+":"+row.id)).size!==members.length)
       throw Error("Один объект или человек указан несколько раз.");
     const definition={label:v.label.trim(),description:v.description.trim(),starts_on:v.starts_on,
-      archived:Boolean(el.elements.archived?.checked),members};
+      archived:Boolean(el.elements.archived?.checked),members,links:linkFields.read()};
     const id=draftId;
     try{
       if(snapshot)await state.api(path(id),{revision:snapshot.revision,definition});
@@ -123,6 +199,15 @@ function editor(parent,state,snapshot){
   el.append(node("h4","Состав ситуации"),
     node("p","Добавляйте существующие записи. Люди из справочника не обязаны иметь аккаунт FIRE. Дата исключения — первый день, когда запись уже не входит в ситуацию.","muted-copy"));
   const rows=node("div",undefined,"stack");rows.id="situation-member-rows";el.append(rows);
+  const readMembers=()=>[...rows.children].map(row=>{
+    const target=row.querySelector("[data-member-id]");
+    return {kind:row.querySelector("[data-member-kind]").value,id:target.value,
+      name:target.selectedOptions[0]?.textContent??"",
+      valid_from:row.querySelector("[data-member-from]").value,
+      valid_until:row.querySelector("[data-member-until]").value||null};
+  });
+  let refreshLinks=()=>{};
+  rows.addEventListener("change",()=>refreshLinks());
   const add=({kind="object",id="",valid_from=start.value,valid_until=null}={})=>{
     if(rows.children.length>=128){state.report("Не более 128 записей в одной ситуации.",true);return;}
     const row=node("div",undefined,"event-editor stack");
@@ -143,10 +228,12 @@ function editor(parent,state,snapshot){
     from.dataset.memberFrom="";from.removeAttribute("name");
     const until=field(grid,"","Исключено с (необязательно)",{type:"date",value:valid_until??"",required:false});
     until.dataset.memberUntil="";until.removeAttribute("name");
-    row.append(button("Убрать из состава",()=>row.remove()));rows.append(row);
+    row.append(button("Убрать из состава",()=>{row.remove();refreshLinks();}));rows.append(row);refreshLinks();
   };
   for(const member of snapshot?.members??[])add(member);
   el.append(button("+ Добавить продукт или человека",()=>add()));
+  const linkFields=linkEditor(el,readMembers,snapshot?.links??[],()=>start.value,state.report);
+  refreshLinks=linkFields.refresh;
   const shortcuts=node("div",undefined,"panel-heading");
   for(const [text,href] of [["Создать финансовый объект","#objects"],["Добавить человека","#settings"],["Создать распределённый кредит","#distributed"]]){
     const link=node("a",text);link.href=href;shortcuts.append(link);
@@ -181,6 +268,7 @@ function details(parent,state){
   selectDate.append(button("Показать состав",null,"submit"),button("Обновить текущую версию",()=>state.run(()=>state.reload())));
   const membership=node("section",undefined,"panel parameters stack");membership.id="situation-members";
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
+  linkRows(parent,snapshot);
   if(!readonly)editor(parent,state,snapshot);
   else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));
   const history=node("section",undefined,"panel parameters stack"),output=node("div",undefined,"stack");

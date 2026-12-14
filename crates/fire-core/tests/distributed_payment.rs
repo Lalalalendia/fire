@@ -43,6 +43,7 @@ fn base() -> DistributedCashTerms {
             reimbursements: vec![],
         },
         movements: vec![],
+        private_terms: None,
     }
 }
 

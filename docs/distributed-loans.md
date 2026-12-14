@@ -190,6 +190,57 @@ Payment deadlines, planned installments, late-payment costs and personal
 schedule recalculation remain separate future features. Alternative bank
 payment priority or cross-participant funding requires explicit policies.
 
+## Personal advances and interest (DIST-05)
+
+A distributed loan may include optional `private_terms`, containing
+`agreements` and `interest_payments`. Each agreement refers to an actual
+borrower-funded advance by bank payment index and participant ID. Set the
+agreed annual rate explicitly (zero is supported) and an optional final
+repayment date. Missing agreements preserve the previous interest-free
+calculation; missing due dates are reported as undated rather than current.
+
+Interest accrues only on the remaining principal personally advanced by the
+borrower. Use the existing contract day-count convention. The opening date
+is excluded; a repayment reduces the basis after accrual through that date.
+The exact weighted accrual is carried across principal changes and rounded
+to currency precision cumulatively per advance. No compounding, penalties,
+interest on advanced bank interest, or automatic copying of the bank rate.
+
+Direct principal and bank-interest reimbursements retain their existing
+meaning and apply separately to the oldest advance of the participant
+(first bank payment index). A private interest payment is a separate dated
+event referencing an advance, with a unique ID and an explicit amount.
+It is validated against accrued unpaid private interest and against the
+participant's available cash. It cannot consume another person's cash or
+reduce bank debt or the reimbursable advance twice. Same-day event ordering:
+receipt, bank payment, reimbursement, private interest payment, refund.
+
+The entire remaining advance and its unpaid private interest are overdue
+only on dates strictly after its agreed final repayment date. The result
+reports each advance, per-participant obligations, overdue and undated
+amounts, private interest paid, and the owner's net cash outflow after
+private interest. Accrued but not yet overdue private interest is included
+in the remaining claims; the field name private_interest_due denotes
+unpaid accrual rather than necessarily a past-due amount.
+
+For example, the borrower advances 150,000 RUB at 21% on January 1.
+The participant reimburses 50,000 of principal on January 6.
+On January 11, ACT/365 interest is
+(150,000 * 5 + 100,000 * 5) * 0.21 / 365 = 719.18 RUB.
+An interest payment of 300 leaves 419.18 unpaid. If the agreed final
+repayment date is January 8, 100,419.18 RUB is overdue by three days.
+A second participant's undated advance does not become overdue by inference.
+
+The cabinet stores private terms and results in immutable calculation
+revisions, tagged dist-05. Previous snapshots without the optional field
+retain the dist-01c model and remain readable. Payment preview preserves the
+private agreements. Removing the whole private section implicitly is rejected;
+explicit corrections are saved as new revisions. References currently use
+the payment index within that full revision; stable event IDs and targeted
+repayment selection remain follow-up work. Bank installment arrears require
+an explicit payment calendar and are not inferred from private due dates.
+Neither bank nor private payments are initiated by the service.
+
 ## Next stages
 
 - DIST-02: persistent bank loan and participant links, revisions and access.

@@ -15,7 +15,8 @@ use uuid::Uuid;
 use super::super::{ApiError, Cabinet, auth, label};
 use super::people;
 
-const CALCULATION_VERSION: &str = "dist-01c";
+const BASE_CALCULATION_VERSION: &str = "dist-01c";
+const PRIVATE_CALCULATION_VERSION: &str = "dist-05";
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
@@ -116,7 +117,11 @@ async fn insert_revision(
     .bind(id)
     .bind(revision)
     .bind(snapshot.label)
-    .bind(CALCULATION_VERSION)
+    .bind(if snapshot.terms.private_terms.is_some() {
+        PRIVATE_CALCULATION_VERSION
+    } else {
+        BASE_CALCULATION_VERSION
+    })
     .bind(DbJson(snapshot.terms))
     .bind(DbJson(snapshot.result))
     .execute(conn)
@@ -246,6 +251,11 @@ async fn update(
             "Начальные доли, условия и заёмщик сохранённого кредита неизменяемы.".into(),
         ));
     }
+    if old.0.private_terms.is_some() && request.terms.private_terms.is_none() {
+        return Err(ApiError::Bad(
+            "Внутренние соглашения нельзя удалить неявно.".into(),
+        ));
+    }
     let revision = current.checked_add(1).ok_or(ApiError::Internal)?;
     insert_revision(
         &mut tx,
@@ -283,7 +293,10 @@ async fn list(
         "SELECT to_jsonb(l)-'profile_id' || jsonb_build_object(
             'as_of',r.terms#>>'{owner,loan,as_of}',
             'bank_principal',r.result#>'{owner,loan,bank_principal}',
-            'owner_claims_total',r.result#>'{owner,owner_claims_total}')
+            'owner_claims_total',r.result#>'{owner,owner_claims_total}',
+            'private_claims_total',r.result#>'{private,remaining_claims}',
+            'private_overdue',r.result#>'{private,overdue}',
+            'private_undated_claims',r.result#>'{private,undated_claims}')
          FROM distributed_loans l JOIN distributed_loan_revisions r
            ON r.profile_id=l.profile_id AND r.loan_id=l.id AND r.revision=l.revision
          WHERE l.profile_id=$1 AND ($2::uuid IS NULL OR l.id>$2)

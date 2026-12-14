@@ -1,6 +1,7 @@
 mod catalog;
 mod links;
 mod read;
+mod timeline;
 
 use std::collections::BTreeSet;
 
@@ -93,6 +94,10 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route(
             "/api/v1/cabinet/situations/{id}/revisions/{revision}",
             get(read::historical),
+        )
+        .route(
+            "/api/v1/cabinet/situations/{id}/timeline",
+            get(timeline::list),
         )
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }

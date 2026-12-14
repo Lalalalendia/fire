@@ -53,7 +53,6 @@ invitation is needed. There are no situation-level sharing permissions.
 
 ## Next stages
 
-SIT-04: unify actual source events into a chronological read model.
 SIT-05: consolidate assets, liabilities, receivables and cash with
 deduplication and data quality flags, separating legal versus economic
 ownership. SIT-06: cash flow and liquidity. SIT-07: isolated scenario
@@ -102,6 +101,79 @@ history of links. The cabinet editor offers directed endpoints selected
 from the current membership, date boundaries and notes; historical
 versions show the same relationships read-only. Source names remain live.
 
-Next: SIT-04 unified timeline with source event identities, actual versus
-planned classification, provenance and deduplication. No automatic
-execution or situation balance is implemented in SIT-03.
+No automatic execution or situation balance is implemented in SIT-03.
+
+## Unified situation timeline (SIT-04)
+
+GET /api/v1/cabinet/situations/{id}/timeline?revision=N&from=YYYY-MM-DD&through=YYYY-MM-DD
+returns a chronological projection over the selected composition revision.
+Range is inclusive, at most 3660 days; optional category selects ledger,
+recorded, planned, snapshot, contract, structure or evidence. Pages have
+up to 100 rows and next_cursor={date,key}; pass both after_date and
+after_key to fetch the next page. Sort by date and unique deterministic
+source key (C collation); same-day order is not intraday execution order.
+Each page reads one repeatable-read transaction. Across requests source
+records can change, so restart the timeline after financial edits.
+
+Sources:
+- Ledger operations discovered by explicit object movements, cash account
+  bindings, portfolio postings and legacy links, reversals, savings
+  interest classifications, and matched product/account plans. The
+  operation UUID is the identity: exactly one row regardless of how
+  many selected objects reference it. Preserve all balanced entries,
+  associated member IDs and portfolio trade metadata.
+- Planned movements deduplicated by plan UUID, with current remaining
+  amount. No plan is a confirmed payment simply because its date passed.
+- Portfolio input trades and marks, with input revision and index.
+  A trade with an included explicitly linked ledger operation is not
+  duplicated. A linked trade whose operation is outside the projection
+  is evidence; unlinked trades through input.as_of are recorded in the
+  product, not ledger postings; later trades are planned.
+- Object valuation and dated ownership, opening balance, recorded or
+  planned extra loan payments, rate changes, manual minimum payments,
+  margin balance and tariff observations. Initial principal is a
+  balance snapshot, not an asserted cash disbursement. Ordinary loan
+  model events overlapping an included distributed bank contract are
+  marked related_distributed_contract rather than arbitrarily equated.
+- Distributed loan opening and saved balance, recorded receipts/refunds,
+  bank payment allocations (owner advances and current revision's
+  explicit statement matches nested as evidence), personal reimbursement,
+  paid internal interest, rate changes, refinance and latest contribution
+  schedule. Receipts and subsequent bank allocation are distinct stages,
+  not additive income. Refinancing is a contract replacement, not a
+  cash-funded advance. Only selected distributed records are expanded.
+- Structural membership and link start/end dates.
+
+Financial events belong to the selected product's membership interval;
+people alone do not bring in unrelated account activity. A selected
+distributed loan carries its complete participant allocation, even if a
+person is not separately listed. Structural end events are visible at the
+exclusive boundary itself. Full journal entries may reference other
+accounts in the same owner's profile for reconciliation. No cross-profile
+access, writes or automatic posting.
+
+Response identifies source, source_id, source_revision (when available),
+kind, category, date, key, label and structured data, current_revision,
+source_history=current_sources and additive=false. Money amounts are
+not summed by the timeline: ledger, product records, cash receipt,
+allocation and snapshots can describe overlapping economics. Explicit
+shared identifiers are deduplicated; no fuzzy date/amount matching or
+fabricated reconciliation between unlinked sources. Historical composition
+is preserved, but most underlying products currently keep only current
+source data. This is not a historical as-known-on snapshot. No daily
+interest events or automatically calculated annuity installments are
+invented; configured schedules must be explicitly generated/recorded.
+No independent standalone bank transaction import or tenant-paid bill
+projection in this first package.
+
+The cabinet shows date/category filters, paged event cards with monetary
+details and expandable source data. Historical versions use the selected
+membership revision and disclose live financial sources. Reading is
+side-effect free. Tests combine linked portfolio trades, two references
+to one journal operation, unlinked trade, margin, valuation boundaries,
+distribution, statement evidence, planned contributions, refinancing,
+pagination, history and profile isolation.
+
+Next: SIT-05 authoritative consolidated balance with explicit valuation
+dates, legal vs economic ownership, deduplicated underlying obligations
+and missing-source/overlap diagnostics.

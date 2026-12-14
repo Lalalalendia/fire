@@ -1,3 +1,4 @@
+pub(super) mod existing;
 mod products;
 mod saved;
 
@@ -29,6 +30,8 @@ pub(in super::super::super) struct Request {
     changes: Vec<Change>,
     #[serde(default)]
     products: Vec<products::Product>,
+    #[serde(default)]
+    amendments: Vec<existing::Amendment>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -67,6 +70,7 @@ pub(super) struct Context<'a> {
     pub date: NaiveDate,
     pub through: NaiveDate,
     pub token: String,
+    pub existing: &'a [existing::Source],
 }
 
 pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
@@ -265,6 +269,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     }
     if (!request.changes.is_empty()
         || !request.products.is_empty()
+        || !request.amendments.is_empty()
         || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
@@ -280,6 +285,13 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     used.extend(transfers.iter().map(|row| row.id));
     let products = products::expand(&request.products, context, &mut used)?;
     plans.extend(products.plans);
+    let (existing_effects, existing_totals) = existing::apply(
+        &request.amendments,
+        &request.changes,
+        context,
+        &mut plans,
+        &mut used,
+    )?;
     plans.sort_by_key(|row| (row.due_on, row.id));
     let alternative = model::project_with_transfers(
         context.accounts,
@@ -292,7 +304,9 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "baseline_token":context.token,"accounts":context.accounts,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
-        "scope":if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "scope":if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "existing_sources":existing::catalog(context),"amendments":request.amendments,
+        "existing_effects":existing_effects,"existing_totals":existing_totals,
         "product_assumptions":request.products,"products":products.products,
         "capital_effects":products.capital_effects,"capital_basis":"incremental_new_products_only"
     }))

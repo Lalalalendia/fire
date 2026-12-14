@@ -138,13 +138,15 @@ for(const width of [375,1440]){
         assert.equal((await api(path)).revision,2);
         // Separate cash-only situation, using the same real cabinet.
         const today=new Date().toISOString().slice(0,10);
-        const accountObject=randomUUID(),scenarioId=randomUUID();
+        const accountObject=randomUUID(),scenarioId=randomUUID(),existingProperty=randomUUID();
         await api("/objects",{id:accountObject,kind:"cash",label:"Счёт сценария"});
         const cash=(await api("/objects/"+accountObject+"/cash",{revision:1,action:"create",currency:"RUB",
             opening_balance:{date:today,amount:"1000"}})).account_id;
         const plan=(await api("/plans",{account_id:cash,due_on:today,label:"Исходный расход",amount:"-800"})).ids[0];
+        await api("/objects",{id:existingProperty,kind:"property",label:"Существующая недвижимость"});
+        await api("/objects/"+existingProperty+"/valuations",{valued_on:today,value:{amount:"1000",currency:"RUB"}});
         await api("/situations",{id:scenarioId,definition:{label:"Сравнение денежных вариантов",starts_on:today,
-            members:[{kind:"object",id:accountObject,valid_from:today,valid_until:null}]}});
+            members:[accountObject,existingProperty].map(id=>({kind:"object",id,valid_from:today,valid_until:null}))}});
         await click("#cabinet-view-situations button","Обновить");
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Сравнение денежных вариантов')","Scenario situation listed");
         await run(()=>{
@@ -210,6 +212,18 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>document.querySelector("#situation-saved-detail").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
         assert.equal((await api(savedUrl+"/"+named.id)).revision,2);
         await layout("scenario-history");
+        await click("#situation-scenario-edit button","+ Изменить существующий продукт");
+        await run(id=>{
+            const row=document.querySelector("#situation-scenario-amendments > :last-child");
+            const select=row.querySelector("[name=amend_object]");
+            select.value=id;select.dispatchEvent(new Event("change",{bubbles:true}));
+            const amount=row.querySelector("[name=amend_value]");amount.value="1250";
+            amount.dispatchEvent(new Event("input",{bubbles:true}));
+        },existingProperty);
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Экономика изменений существующих продуктов')","Existing product result");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Эффект изменений существующих продуктов (RUB): 250,00")));
+        await layout("existing-product");
         assert.equal((await api("/situations/"+scenarioId)).revision,1);
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");

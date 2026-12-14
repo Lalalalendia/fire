@@ -50,6 +50,29 @@ function comparison(output,data){
       output.append(detail);
     }
   }
+  if(data.scenario.existing_effects?.length){
+    output.append(node("h4","Экономика изменений существующих продуктов"),node("p","Разница относительно базового графика и исходной оценки, а не полный капитал ситуации.","muted-copy"));
+    table(output,["Продукт","Изменение денег","Изменение активов","Изменение долга","Изменение капитала"],
+      data.scenario.existing_effects.map(row=>[row.label,fmt(row.cash_delta),fmt(row.assets_delta),fmt(row.debt_delta),fmt(row.capital_delta)]));
+    for(const row of data.scenario.existing_totals)output.append(node("strong","Эффект изменений существующих продуктов ("+row.currency+"): "+fmt(row.capital_delta)));
+    for(const row of data.scenario.existing_effects.filter(item=>item.details.kind==="loan")){
+      const d=row.details,detail=node("details");detail.append(node("summary",row.label+" · сравнение графиков"));
+      table(detail,["Показатель","База","Вариант"],[
+        ["Основной долг к горизонту",fmt(d.baseline_principal),fmt(d.alternative_principal)],
+        ["Начисленные проценты",fmt(d.baseline_accrued_interest),fmt(d.alternative_accrued_interest)],
+        ["Денежные платежи",fmt(d.baseline_cash),fmt(d.alternative_cash)]
+      ]);
+      for(const [label,schedule] of [["Базовые платежи",d.baseline_schedule],["Изменённые платежи",d.alternative_schedule]]){
+        detail.append(node("h4",label));
+        table(detail,["Дата","Платёж","Тело","Проценты"],schedule.payments.filter(item=>item.date>data.as_of&&item.date<=data.through)
+          .map(item=>[item.date,fmt(item.payment),fmt(item.principal),fmt(item.interest)]));
+        if(schedule.prepayments.some(item=>item.date>data.as_of&&item.date<=data.through))
+          table(detail,["Досрочная дата","Взнос","Тело","Проценты"],schedule.prepayments.filter(item=>item.date>data.as_of&&item.date<=data.through)
+            .map(item=>[item.date,fmt(item.amount),fmt(item.paid_principal),fmt(item.paid_interest)]));
+      }
+      output.append(detail);
+    }
+  }
   if(data.scenario.transfers.length){
     output.append(node("p","Переводы между своими счетами сохраняют общий остаток. Если счёт-источник уходит в минус, такой вариант требует дополнительного финансирования."));
   }
@@ -192,6 +215,77 @@ async function saveControls(parent,state,data,request,saved){
     button("Сохранить вариант",null,"submit"));
 }
 
+function existingEditor(parent,request,data,stale){
+  const accounts=data.scenario.accounts;
+  const future=request.through>request.as_of;
+  const sources=(data.scenario.existing_sources??[]).filter(row=>!row.future_actuals&&
+    (row.kind==="property"||(future&&row.loan_account_eligible)));
+  const byId=new Map(sources.map(row=>[row.id,row]));
+  const rows=node("div",undefined,"stack");rows.id="situation-scenario-amendments";
+  const choices=[...empty,...sources.map(row=>[row.id,row.label+" · "+formatMoney(row.value)])];
+  function add(){
+    if(rows.children.length>=20)return;
+    const row=node("div",undefined,"event-editor stack");
+    const object=field(row,"amend_object","Существующий продукт",{options:choices});
+    const detail=node("div",undefined,"stack");row.append(detail);
+    const dateField=(name,title,optional=false)=>{
+      const date=field(detail,name,title,{type:"date",value:optional?"":shift(request.as_of,1),required:!optional});
+      date.min=shift(request.as_of,1);date.max=request.through;return date;
+    };
+    function build(){
+      detail.replaceChildren();
+      const source=byId.get(object.value);
+      if(!source){
+        row.read=()=>{throw Error("Выберите существующий продукт.");};return;
+      }
+      const currency=source.value.currency,object_id=source.id;
+      if(source.kind!=="property"){
+        const rateDate=dateField("amend_rate_date","Изменение ставки с",true);
+        const rate=field(detail,"amend_rate","Новая годовая ставка, %",{required:false});
+        const earlyDate=dateField("amend_early_date","Дата досрочного взноса",true);
+        const amount=field(detail,"amend_early_amount","Досрочная сумма",{required:false});
+        const mode=field(detail,"amend_early_mode","Режим досрочного погашения",{options:[
+          ["reduce_payment","Снизить платёж"],["reduce_term","Сократить срок"]],value:"reduce_payment"});
+        detail.append(node("p","Сервер проверит исходный основной долг и заменит только неисполненные автоматические планы этого кредита.","muted-copy"));
+        row.read=()=>{
+          if(Boolean(rateDate.value)!==Boolean(rate.value.trim())||Boolean(earlyDate.value)!==Boolean(amount.value.trim()))
+            throw Error("Укажите дату и ставку или сумму досрочного взноса.");
+          if(!rateDate.value&&!earlyDate.value)throw Error("Добавьте изменение кредита.");
+          return {kind:"loan",object_id,rate_changes:rateDate.value?[{effective_on:rateDate.value,annual_percent:decimal(rate.value,8)}]:[],
+            prepayments:earlyDate.value?[{date:earlyDate.value,amount:money(amount.value,currency),mode:mode.value}]:[]};
+        };
+      }else{
+        const eligible=accounts.filter(account=>account.opening.currency===currency);
+        const canSell=future&&!source.sale_blocked&&eligible.length>0;
+        const mode=field(detail,"amend_property_mode","Изменение недвижимости",{options:[
+          ["revalue","Переоценить"],...(canSell?[["sell","Продать полностью"]]:[])],value:"revalue"});
+        const body=node("div",undefined,"stack");detail.append(body);
+        function disposition(){
+          body.replaceChildren();
+          const selling=mode.value==="sell";
+          const amount=field(body,"amend_value",selling?"Чистая выручка":"Стоимость к горизонту",{value:source.value.amount});
+          const account=selling?field(body,"amend_account","Счёт получения денег",{options:[...empty,...eligible.map(item=>[item.id,item.label])]}):null;
+          const date=selling?field(body,"amend_sale_date","Дата продажи",{type:"date",value:request.through}):null;
+          if(date){date.min=shift(request.as_of,1);date.max=request.through;}
+          row.read=()=>({kind:"property",object_id,horizon_value:selling?null:money(amount.value,currency),
+            sale:selling?{account_id:account.value,date:date.value,proceeds:money(amount.value,currency)}:null});
+        }
+        mode.addEventListener("change",disposition);disposition();
+        if(source.sale_blocked)detail.append(node("p","Продажа заблокирована: залог, связанные планы или будущие операции.","muted-copy"));
+      }
+    }
+    object.addEventListener("change",build);build();
+    row.append(button("Убрать изменение продукта",()=>{row.remove();stale();}));
+    rows.append(row);stale();
+  }
+  rows.addEventListener("input",stale);rows.addEventListener("change",stale);
+  parent.append(node("h4","Изменения существующих продуктов"),
+    node("p","Доступны собственные кредиты с датированным графиком и недвижимость с оценкой на дату факта. Распределённые кредиты и общая собственность пока не изменяются.","muted-copy"),rows);
+  if(sources.length)parent.append(button("+ Изменить существующий продукт",add));
+  else parent.append(node("p","Нет подходящих продуктов. Проверьте оценки, состав и привязку графика."));
+  return rows;
+}
+
 function edits(parent,state,data,request,endpoint,output,saved){
   const accounts=data.scenario.accounts,plans=data.plans;
   const byAccount=new Map(accounts.map(row=>[row.id,row]));
@@ -202,16 +296,17 @@ function edits(parent,state,data,request,endpoint,output,saved){
   const token=data.scenario.baseline_token;
   const alive=()=>state.active()&&parent.isConnected;
   const rows=node("div",undefined,"stack");rows.id="situation-scenario-changes";
-  let productRows;
+  let productRows,amendmentRows;
   const el=form(parent,"situation-scenario-edit","Изменения только в варианте",el=>state.run(async()=>{
     const changes=[...rows.children].map(row=>row.read());
     const products=[...productRows.children].map(row=>row.read());
+    const amendments=[...amendmentRows.children].map(row=>row.read());
     output.replaceChildren(node("p","Сравнение вариантов…"));
     try{
-      const answer=await state.api(endpoint,{...request,baseline_token:token,changes,products});
+      const answer=await state.api(endpoint,{...request,baseline_token:token,changes,products,amendments});
       if(!alive())return;
       comparison(output,answer);
-      await saveControls(output,state,answer,{...request,changes,products},saved);
+      await saveControls(output,state,answer,{...request,changes,products,amendments},saved);
     }catch(error){
       if(alive())output.replaceChildren(node("p","Сравнение не выполнено. Если исходные данные изменились, загрузите базу заново."));
       throw error;
@@ -270,8 +365,9 @@ function edits(parent,state,data,request,endpoint,output,saved){
   if(accounts.length||plans.length)el.append(button("+ Добавить изменение",add));
   else el.append(node("p","Для альтернативы добавьте собственные денежные счета в ситуацию."));
   productRows=productEditor(el,request,accounts,stale);
+  amendmentRows=existingEditor(el,request,data,stale);
   el.append(button("Сравнить сценарии",null,"submit"),button("Очистить вариант",()=>{
-    rows.replaceChildren();productRows.replaceChildren();comparison(output,data);
+    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();comparison(output,data);
   }));
 }
 
@@ -297,7 +393,7 @@ export function scenarioPanel(parent,state,snapshot){
       throw error;
     }
   }));
-  panel.prepend(node("h3","Альтернативные сценарии"),node("p","Сравните разные будущие денежные потоки из одного исходного состояния. Добавляйте условные кредиты и новые активы с денежными платежами. Уже существующие продукты не изменяются.","muted-copy"));
+  panel.prepend(node("h3","Альтернативные сценарии"),node("p","Сравните разные будущие денежные потоки из одного исходного состояния. Добавляйте условные кредиты и новые активы с денежными платежами. Изменяйте условия существующих продуктов в модели, не меняя фактические договоры.","muted-copy"));
   const asOf=[snapshot.starts_on,[snapshot.on,today()].sort()[0]].sort().at(-1);
   const date=field(el,"as_of","Дата исходного состояния",{type:"date",value:asOf});
   date.min=snapshot.starts_on;date.max=today();

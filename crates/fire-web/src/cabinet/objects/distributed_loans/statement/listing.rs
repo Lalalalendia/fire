@@ -3,19 +3,19 @@ use std::collections::BTreeSet;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use fire_core::{
-    DistributedCashTerms, DistributedStatementPayment, statement_payment_candidates,
-    validate_statement_id,
+    DistributedCashTerms, DistributedStatementPayment, validate_statement_id,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, auth};
+use super::{ApiError, Cabinet, auth, candidates, contract_index};
 
 #[derive(Deserialize)]
 pub(super) struct Page {
     revision: Option<i64>,
+    contract_index: Option<i32>,
     after: Option<String>,
 }
 
@@ -46,6 +46,7 @@ pub(super) async fn list(
     .fetch_optional(&mut *tx)
     .await?;
     let (revision, DbJson(terms)) = snapshot.ok_or(ApiError::NotFound)?;
+    let contract = contract_index(&terms, page.contract_index)?;
     let occupied: BTreeSet<i32> = sqlx::query_scalar(
         "SELECT payment_index FROM distributed_statement_matches
          WHERE profile_id=$1 AND loan_id=$2 AND revision=$3",
@@ -62,14 +63,15 @@ pub(super) async fn list(
              FROM distributed_statement_payments p
              LEFT JOIN distributed_statement_matches m
                ON m.profile_id=p.profile_id AND m.loan_id=p.loan_id
-              AND m.external_id=p.external_id AND m.revision=$3
-             WHERE p.profile_id=$1 AND p.loan_id=$2
-               AND ($4::text IS NULL OR p.external_id>$4)
+              AND m.external_id=p.external_id AND m.revision=$3 AND m.contract_index=p.contract_index
+             WHERE p.profile_id=$1 AND p.loan_id=$2 AND p.contract_index=$4
+               AND ($5::text IS NULL OR p.external_id>$5)
              ORDER BY p.external_id LIMIT 101",
     )
     .bind(profile)
     .bind(id)
     .bind(revision)
+    .bind(contract)
     .bind(page.after)
     .fetch_all(&mut *tx)
     .await?;
@@ -83,7 +85,7 @@ pub(super) async fn list(
     let rows: Vec<_> = rows
         .into_iter()
         .map(|(source_ref, DbJson(row), matched)| {
-            let candidates = statement_payment_candidates(&terms.owner.loan, &row);
+            let candidates = candidates(&terms, contract, &row);
             let available: Vec<_> = candidates
                 .iter()
                 .copied()
@@ -108,6 +110,6 @@ pub(super) async fn list(
         })
         .collect();
     Ok(Json(
-        json!({"revision":revision,"rows":rows,"next_cursor":next}),
+        json!({"revision":revision,"contract_index":contract,"rows":rows,"next_cursor":next}),
     ))
 }

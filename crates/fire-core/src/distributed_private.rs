@@ -199,7 +199,9 @@ pub(crate) fn calculate_private(
             || !ids.insert(payment.id.as_str())
             || !lot.recorded
         {
-            return Err(CalculationError::InvalidTerms("платёж внутренних процентов"));
+            return Err(CalculationError::InvalidTerms(
+                "платёж внутренних процентов",
+            ));
         }
         if !(lot.opened..=loan.as_of).contains(&payment.date) {
             return Err(CalculationError::InvalidDate("платёж внутренних процентов"));
@@ -209,7 +211,9 @@ pub(crate) fn calculate_private(
             .checked(currency, "платёж внутренних процентов")?
             .is_zero()
         {
-            return Err(CalculationError::InvalidAmount("платёж внутренних процентов"));
+            return Err(CalculationError::InvalidAmount(
+                "платёж внутренних процентов",
+            ));
         }
         events.push((payment.date, 1, Event::Interest(index)));
     }
@@ -315,7 +319,9 @@ pub(crate) fn calculate_private(
     }
     let mut participants = Vec::with_capacity(owner.claims.len());
     for claim in &owner.claims {
-        let totals = people.remove(claim.participant_id.as_str()).unwrap_or_default();
+        let totals = people
+            .remove(claim.participant_id.as_str())
+            .unwrap_or_default();
         if totals.principal != claim.principal.amount
             || totals.bank_interest != claim.interest.amount
         {
@@ -336,7 +342,9 @@ pub(crate) fn calculate_private(
         });
     }
     if !people.is_empty() {
-        return Err(CalculationError::InvalidTerms("неизвестный участник аванса"));
+        return Err(CalculationError::InvalidTerms(
+            "неизвестный участник аванса",
+        ));
     }
     Ok(DistributedPrivateResult {
         lots: results,

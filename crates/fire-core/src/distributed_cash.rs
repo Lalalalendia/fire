@@ -245,9 +245,11 @@ pub fn calculate_distributed_cash(
             unapplied: money(position.available),
         });
     }
-    let personal_outflow = private.as_ref().map_or(owner.owner_net_cash_outflow.amount, |value| {
-        value.owner_net_cash_outflow_after_interest.amount
-    });
+    let personal_outflow = private
+        .as_ref()
+        .map_or(owner.owner_net_cash_outflow.amount, |value| {
+            value.owner_net_cash_outflow_after_interest.amount
+        });
     let outflow = personal_outflow - held;
     Ok(DistributedCashResult {
         owner,

@@ -2,8 +2,9 @@ use chrono::NaiveDate;
 use fire_core::{
     Currency, DistributedCashKind, DistributedCashMovement, DistributedCashTerms,
     DistributedForecastPlan, DistributedForecastRequest, DistributedForecastStep,
-    DistributedLoanShare, DistributedLoanTerms, DistributedOwnerTerms, DistributedParticipantFunding,
-    DistributedPaymentRequest, InterestDayCount, Money, compare_distributed_forecasts,
+    DistributedLoanShare, DistributedLoanTerms, DistributedOwnerTerms,
+    DistributedParticipantFunding, DistributedPaymentRequest, InterestDayCount, Money,
+    compare_distributed_forecasts,
 };
 use rust_decimal::Decimal;
 

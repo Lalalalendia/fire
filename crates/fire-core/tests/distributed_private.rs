@@ -116,14 +116,25 @@ fn overdue_private_debt_is_distinct_from_bank_and_undated_claims() {
 #[test]
 fn principal_repayment_reduces_interest_and_private_payment_consumes_cash() {
     let mut terms = base();
-    terms.movements = vec![receipt("principal", 6, rub(50_000)), receipt("interest", 11, rub(300))];
-    terms.owner.reimbursements.push(DistributedOwnerReimbursement {
-        date: date(6),
-        participant_id: "A".into(),
-        principal: rub(50_000),
-        interest: rub(0),
-    });
-    terms.private_terms.as_mut().unwrap().interest_payments.push(interest_payment(rub(300)));
+    terms.movements = vec![
+        receipt("principal", 6, rub(50_000)),
+        receipt("interest", 11, rub(300)),
+    ];
+    terms
+        .owner
+        .reimbursements
+        .push(DistributedOwnerReimbursement {
+            date: date(6),
+            participant_id: "A".into(),
+            principal: rub(50_000),
+            interest: rub(0),
+        });
+    terms
+        .private_terms
+        .as_mut()
+        .unwrap()
+        .interest_payments
+        .push(interest_payment(rub(300)));
     let result = calculate_distributed_cash(&terms).unwrap();
     assert_eq!(result.owner.loan.bank_principal, rub(1_700_000));
     assert_eq!(result.owner.owner_claims_total, rub(250_000));
@@ -156,7 +167,12 @@ fn unknown_deadline_is_not_overdue_and_due_date_is_inclusive() {
 #[test]
 fn rejects_private_payment_without_cash_or_above_accrued_interest() {
     let mut terms = base();
-    terms.private_terms.as_mut().unwrap().interest_payments.push(interest_payment(rub(100)));
+    terms
+        .private_terms
+        .as_mut()
+        .unwrap()
+        .interest_payments
+        .push(interest_payment(rub(100)));
     assert!(calculate_distributed_cash(&terms).is_err());
     terms.movements.push(receipt("receipt", 11, rub(1_000)));
     assert!(calculate_distributed_cash(&terms).is_ok());
@@ -171,7 +187,12 @@ fn rejects_private_payment_without_cash_or_above_accrued_interest() {
 fn rejects_duplicate_or_unknown_agreements_and_invalid_deadlines() {
     let mut terms = base();
     let agreement = terms.private_terms.as_ref().unwrap().agreements[0].clone();
-    terms.private_terms.as_mut().unwrap().agreements.push(agreement);
+    terms
+        .private_terms
+        .as_mut()
+        .unwrap()
+        .agreements
+        .push(agreement);
     assert!(calculate_distributed_cash(&terms).is_err());
     let mut terms = base();
     terms.private_terms.as_mut().unwrap().agreements[0].bank_payment_index = 99;
@@ -205,19 +226,27 @@ fn earlier_advance_is_repaid_first_without_retroactive_accrual() {
         principal: rub(100_000),
         interest: rub(0),
     });
-    terms.private_terms.as_mut().unwrap().agreements.push(DistributedPrivateAgreement {
-        bank_payment_index: 1,
-        participant_id: "A".into(),
-        due_on: Some(date(20)),
-        annual_percent: Decimal::from(10),
-    });
+    terms
+        .private_terms
+        .as_mut()
+        .unwrap()
+        .agreements
+        .push(DistributedPrivateAgreement {
+            bank_payment_index: 1,
+            participant_id: "A".into(),
+            due_on: Some(date(20)),
+            annual_percent: Decimal::from(10),
+        });
     terms.movements.push(receipt("receipt", 7, rub(180_000)));
-    terms.owner.reimbursements.push(DistributedOwnerReimbursement {
-        date: date(7),
-        participant_id: "A".into(),
-        principal: rub(180_000),
-        interest: rub(0),
-    });
+    terms
+        .owner
+        .reimbursements
+        .push(DistributedOwnerReimbursement {
+            date: date(7),
+            participant_id: "A".into(),
+            principal: rub(180_000),
+            interest: rub(0),
+        });
     let result = calculate_distributed_cash(&terms).unwrap().private.unwrap();
     assert_eq!(result.lots[0].principal, rub(0));
     assert_eq!(result.lots[0].private_interest_due, cents(51_781));
@@ -239,5 +268,9 @@ fn old_json_without_private_terms_keeps_previous_model() {
     assert_eq!(result.owner.owner_claims_total, rub(300_000));
     let json = serde_json::to_value(&result).unwrap();
     assert!(json.get("private").is_none());
-    assert!(json["participants"][0].get("private_interest_paid").is_none());
+    assert!(
+        json["participants"][0]
+            .get("private_interest_paid")
+            .is_none()
+    );
 }

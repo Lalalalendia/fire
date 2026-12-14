@@ -36,11 +36,19 @@ pub(super) async fn list(
         || range.category.as_deref().is_some_and(|value| {
             !matches!(
                 value,
-                "ledger" | "recorded" | "planned" | "snapshot" | "contract" | "structure" | "evidence"
+                "ledger"
+                    | "recorded"
+                    | "planned"
+                    | "snapshot"
+                    | "contract"
+                    | "structure"
+                    | "evidence"
             )
         })
     {
-        return Err(ApiError::Bad("Проверьте период и фильтр хронологии.".into()));
+        return Err(ApiError::Bad(
+            "Проверьте период и фильтр хронологии.".into(),
+        ));
     }
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")

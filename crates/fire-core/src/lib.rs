@@ -63,7 +63,8 @@ pub use distributed_forecast::{
 };
 pub use distributed_loan::{
     DistributedLoanAllocation, DistributedLoanBalance, DistributedLoanPayment,
-    DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms, calculate_distributed_loan,
+    DistributedLoanRefinancing, DistributedLoanResult, DistributedLoanShare, DistributedLoanTerms,
+    calculate_distributed_loan,
 };
 pub use distributed_owner::{
     DistributedOwnerAdvance, DistributedOwnerClaim, DistributedOwnerReimbursement,

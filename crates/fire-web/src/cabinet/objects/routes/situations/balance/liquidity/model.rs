@@ -8,10 +8,21 @@ use uuid::Uuid;
 
 use super::{ApiError, data::Plan};
 
+#[derive(Serialize)]
 pub(super) struct Account {
     pub id: Uuid,
     pub label: String,
     pub opening: Money,
+}
+
+#[derive(Serialize)]
+pub(super) struct Transfer {
+    pub id: Uuid,
+    pub from_account_id: Uuid,
+    pub to_account_id: Uuid,
+    pub date: NaiveDate,
+    pub amount: Money,
+    pub label: String,
 }
 
 #[derive(Serialize)]
@@ -85,6 +96,7 @@ fn calculate(
     opening: &[Money],
     reserves: &[Money],
     events: &[CashEvent],
+    transfers: &[CashEvent],
     date: NaiveDate,
 ) -> Result<(fire_core::Forecast, fire_core::Forecast), ApiError> {
     let mut expected = events.to_vec();
@@ -93,6 +105,8 @@ fn calculate(
         .filter(|event| event.direction == Flow::Out)
         .cloned()
         .collect();
+    expected.extend_from_slice(transfers);
+    downside.extend_from_slice(transfers);
     // Seed every opening currency, including a zero balance, to detect an
     // opening deficit even on a day without scheduled movements.
     for value in opening {
@@ -118,6 +132,35 @@ pub(super) fn project(
     reserves: &BTreeMap<Currency, Decimal>,
     date: NaiveDate,
 ) -> Result<Projection, ApiError> {
+    project_with_transfers(accounts, plans, reserves, date, &[])
+}
+
+pub(super) fn project_with_transfers(
+    accounts: &[Account],
+    plans: &[Plan],
+    reserves: &BTreeMap<Currency, Decimal>,
+    date: NaiveDate,
+    transfers: &[Transfer],
+) -> Result<Projection, ApiError> {
+    let mut transfer_events = BTreeMap::<Uuid, Vec<CashEvent>>::new();
+    for transfer in transfers {
+        transfer_events
+            .entry(transfer.from_account_id)
+            .or_default()
+            .push(event(
+                transfer.date,
+                Money::new(-transfer.amount.amount, transfer.amount.currency),
+                transfer.label.clone(),
+            ));
+        transfer_events
+            .entry(transfer.to_account_id)
+            .or_default()
+            .push(event(
+                transfer.date,
+                transfer.amount,
+                transfer.label.clone(),
+            ));
+    }
     let mut events = BTreeMap::<Uuid, Vec<CashEvent>>::new();
     for plan in plans {
         // Delinquent receipts are not assumed collected. Due/overdue
@@ -142,15 +185,17 @@ pub(super) fn project(
     for account in accounts {
         let currency = account.opening.currency;
         let movements = events.remove(&account.id).unwrap_or_default();
+        let internal = transfer_events.remove(&account.id).unwrap_or_default();
         if movements
             .iter()
+            .chain(&internal)
             .any(|movement| movement.amount.currency != currency)
         {
             return Err(ApiError::Internal);
         }
         *opening.entry(currency).or_default() += account.opening.amount;
         all_events.extend(movements.iter().cloned());
-        let (expected, downside) = calculate(&[account.opening], &[], &movements, date)?;
+        let (expected, downside) = calculate(&[account.opening], &[], &movements, &internal, date)?;
         let zero = Money::new(Decimal::ZERO, currency);
         rows.push(AccountResult {
             id: account.id,
@@ -161,7 +206,7 @@ pub(super) fn project(
             },
         });
     }
-    if !events.is_empty() {
+    if !events.is_empty() || !transfer_events.is_empty() {
         return Err(ApiError::Internal);
     }
     for currency in reserves.keys() {
@@ -175,7 +220,7 @@ pub(super) fn project(
         .iter()
         .map(|(&currency, &amount)| Money::new(amount, currency))
         .collect();
-    let (expected, downside) = calculate(&opening, &reserves, &all_events, date)?;
+    let (expected, downside) = calculate(&opening, &reserves, &all_events, &[], date)?;
     let currencies = opening
         .iter()
         .map(|&value| {

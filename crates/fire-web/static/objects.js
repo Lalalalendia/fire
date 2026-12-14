@@ -1,3 +1,4 @@
+import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
 import {renderFields, readSettings, renderResult} from "./object-settings.js";
 import {cardStatus, renderCardPreview} from "./object-cards.js";
 import {showMovements} from "./object-movements.js";
@@ -148,7 +149,7 @@ function hidePrivate() {
   clearBills();
   clearCalendar();
   clearCalendarActivity();
-  clearSavedStrategies();
+  clearSavedStrategies();clearDistributedLoans();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -180,7 +181,7 @@ function renderPeople() {
   }));
 }
 const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
-const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки"};
+const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки",distributed:"распределённые кредиты"};
 function selectedView() {
   const view=location.hash.slice(1);
   return viewLinks.some(link=>link.dataset.view===view)?view:"objects";
@@ -256,7 +257,8 @@ function ensureView(name) {
     }else if(name==="scenarios"){
       setupSavedStrategies(people,scopedApi,scopedReport);
       showSavedStrategies();
-    }else if(name==="settings")renderPeople();
+    }else if(name==="distributed")await showDistributedLoans(people,scopedApi,scopedReport,alive);
+    else if(name==="settings")renderPeople();
     if(alive())state.status="ready";
   }).catch(error=>{
     if(alive()){
@@ -472,7 +474,7 @@ async function refresh() {
   showLoading("Загружаем кабинет…");
   if(!path){
     portfolioReport=null;linkedCards.clear();
-    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();
+    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();clearDistributedLoans();
   }
   try {
     // Both endpoints independently verify the session on the server.

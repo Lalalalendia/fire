@@ -35,7 +35,9 @@ pub(super) async fn list(
     if more {
         rows.pop();
     }
-    let next = more.then(|| rows.last().and_then(|row| row.get("id"))).flatten();
+    let next = more
+        .then(|| rows.last().and_then(|row| row.get("id")))
+        .flatten();
     Ok(Json(json!({"rows":rows,"next_cursor":next})))
 }
 
@@ -46,7 +48,10 @@ pub(super) async fn load(
 ) -> Result<Json<Value>, ApiError> {
     let recipient = auth::profile(&cabinet, &headers).await?;
     let (person, title, DbJson(terms), DbJson(result)): (
-        Uuid, String, DbJson<DistributedCashTerms>, DbJson<DistributedCashResult>
+        Uuid,
+        String,
+        DbJson<DistributedCashTerms>,
+        DbJson<DistributedCashResult>,
     ) = sqlx::query_as(
         "SELECT a.person_id,a.share_label,r.terms,r.result
          FROM distributed_loan_access a

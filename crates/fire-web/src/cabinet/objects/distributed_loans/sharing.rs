@@ -16,10 +16,7 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/distributed-loans/{id}/access/{access_id}/revoke",
             post(grants::revoke),
         )
-        .route(
-            "/api/v1/cabinet/shared-distributed-loans",
-            get(view::list),
-        )
+        .route("/api/v1/cabinet/shared-distributed-loans", get(view::list))
         .route(
             "/api/v1/cabinet/shared-distributed-loans/accept",
             post(grants::accept),

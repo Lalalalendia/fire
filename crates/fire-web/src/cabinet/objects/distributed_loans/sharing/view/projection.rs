@@ -20,49 +20,94 @@ pub(super) fn personal_view(
         return Err(ApiError::NotFound);
     }
     let loan = &terms.owner.loan;
-    let share = loan.shares.iter().find(|row| row.participant_id == person)
+    let share = loan
+        .shares
+        .iter()
+        .find(|row| row.participant_id == person)
         .ok_or(ApiError::NotFound)?;
-    let balance = result.owner.loan.participants.iter()
-        .find(|row| row.participant_id == person).ok_or(ApiError::Internal)?;
-    let claim = result.owner.claims.iter()
-        .find(|row| row.participant_id == person).ok_or(ApiError::Internal)?;
-    let cash = result.participants.iter()
-        .find(|row| row.participant_id == person).ok_or(ApiError::Internal)?;
+    let balance = result
+        .owner
+        .loan
+        .participants
+        .iter()
+        .find(|row| row.participant_id == person)
+        .ok_or(ApiError::Internal)?;
+    let claim = result
+        .owner
+        .claims
+        .iter()
+        .find(|row| row.participant_id == person)
+        .ok_or(ApiError::Internal)?;
+    let cash = result
+        .participants
+        .iter()
+        .find(|row| row.participant_id == person)
+        .ok_or(ApiError::Internal)?;
     let personal = result.private.as_ref().and_then(|private| {
-        private.participants.iter().find(|row| row.participant_id == person)
+        private
+            .participants
+            .iter()
+            .find(|row| row.participant_id == person)
     });
     let money = |amount| Money::new(amount, loan.principal.currency);
-    let lots: Vec<Value> = result.private.iter().flat_map(|private| &private.lots)
+    let lots: Vec<Value> = result
+        .private
+        .iter()
+        .flat_map(|private| &private.lots)
         .filter(|row| row.participant_id == person)
-        .map(|row| json!({
-            "opened_on":row.opened_on,"due_on":row.due_on,
-            "agreement_recorded":row.agreement_recorded,"annual_percent":row.annual_percent,
-            "principal":row.principal,"bank_interest_advanced":row.bank_interest_advanced,
-            "private_interest_due":row.private_interest_due,
-            "private_interest_paid":row.private_interest_paid,"overdue":row.overdue,
-            "overdue_days":row.overdue_days
-        })).collect();
+        .map(|row| {
+            json!({
+                "opened_on":row.opened_on,"due_on":row.due_on,
+                "agreement_recorded":row.agreement_recorded,"annual_percent":row.annual_percent,
+                "principal":row.principal,"bank_interest_advanced":row.bank_interest_advanced,
+                "private_interest_due":row.private_interest_due,
+                "private_interest_paid":row.private_interest_paid,"overdue":row.overdue,
+                "overdue_days":row.overdue_days
+            })
+        })
+        .collect();
     let mut history = bank_history(terms, person);
-    for row in terms.movements.iter().filter(|row| row.participant_id == person) {
+    for row in terms
+        .movements
+        .iter()
+        .filter(|row| row.participant_id == person)
+    {
         let (kind, order) = match row.kind {
             DistributedCashKind::Receipt => ("receipt", 0),
             DistributedCashKind::Refund => ("refund", 4),
         };
-        history.push((row.date, order, json!({"date":row.date,"kind":kind,"amount":row.amount})));
+        history.push((
+            row.date,
+            order,
+            json!({"date":row.date,"kind":kind,"amount":row.amount}),
+        ));
     }
-    for row in terms.owner.reimbursements.iter().filter(|row| row.participant_id == person) {
+    for row in terms
+        .owner
+        .reimbursements
+        .iter()
+        .filter(|row| row.participant_id == person)
+    {
         history.push((row.date, 2, json!({
             "date":row.date,"kind":"reimbursement","principal":row.principal,"interest":row.interest
         })));
     }
-    for row in terms.private_terms.iter().flat_map(|private| &private.interest_payments)
-        .filter(|row| row.participant_id == person) {
-        history.push((row.date, 3, json!({
-            "date":row.date,"kind":"private_interest","amount":row.amount
-        })));
+    for row in terms
+        .private_terms
+        .iter()
+        .flat_map(|private| &private.interest_payments)
+        .filter(|row| row.participant_id == person)
+    {
+        history.push((
+            row.date,
+            3,
+            json!({
+                "date":row.date,"kind":"private_interest","amount":row.amount
+            }),
+        ));
     }
-    history.sort_by_key(|row| (row.0,row.1));
-    let history: Vec<Value> = history.into_iter().map(|(_,_,value)|value).collect();
+    history.sort_by_key(|row| (row.0, row.1));
+    let history: Vec<Value> = history.into_iter().map(|(_, _, value)| value).collect();
     Ok(json!({
         "as_of":loan.as_of,"opening_date":loan.balance_on,"initial_principal":share.principal,
         "bank_principal":balance.principal,"bank_interest":balance.interest,
@@ -82,22 +127,34 @@ pub(super) fn personal_view(
 fn bank_history(terms: &DistributedCashTerms, person: &str) -> History {
     let loan = &terms.owner.loan;
     let money = |amount| Money::new(amount, loan.principal.currency);
-    let advances: BTreeMap<_,_> = terms.owner.advances.iter()
+    let advances: BTreeMap<_, _> = terms
+        .owner
+        .advances
+        .iter()
         .filter(|row| row.participant_id == person)
-        .map(|row| (row.bank_payment_index,row)).collect();
+        .map(|row| (row.bank_payment_index, row))
+        .collect();
     let mut history = Vec::new();
-    for (index,payment) in loan.payments.iter().enumerate() {
-        for row in payment.allocations.iter().filter(|row| row.participant_id == person) {
+    for (index, payment) in loan.payments.iter().enumerate() {
+        for row in payment
+            .allocations
+            .iter()
+            .filter(|row| row.participant_id == person)
+        {
             let advance = advances.get(&index);
-            let principal = advance.map_or(Decimal::ZERO,|row|row.principal.amount);
-            let interest = advance.map_or(Decimal::ZERO,|row|row.interest.amount);
-            history.push((payment.date,1,json!({
-                "date":payment.date,"kind":"bank_payment",
-                "principal":row.principal,"interest":row.interest,
-                "owner_principal":money(principal),"owner_interest":money(interest),
-                "own_principal":money(row.principal.amount-principal),
-                "own_interest":money(row.interest.amount-interest)
-            })));
+            let principal = advance.map_or(Decimal::ZERO, |row| row.principal.amount);
+            let interest = advance.map_or(Decimal::ZERO, |row| row.interest.amount);
+            history.push((
+                payment.date,
+                1,
+                json!({
+                    "date":payment.date,"kind":"bank_payment",
+                    "principal":row.principal,"interest":row.interest,
+                    "owner_principal":money(principal),"owner_interest":money(interest),
+                    "own_principal":money(row.principal.amount-principal),
+                    "own_interest":money(row.interest.amount-interest)
+                }),
+            ));
         }
     }
     history

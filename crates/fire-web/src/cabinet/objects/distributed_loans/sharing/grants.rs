@@ -90,7 +90,9 @@ pub(super) async fn create(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(json!({"id":access_id,"code":code,"expires_at":expires})))
+    Ok(Json(
+        json!({"id":access_id,"code":code,"expires_at":expires}),
+    ))
 }
 
 pub(super) async fn list(
@@ -126,7 +128,9 @@ pub(super) async fn list(
     if more {
         rows.pop();
     }
-    let next = more.then(|| rows.last().and_then(|row| row.get("id"))).flatten();
+    let next = more
+        .then(|| rows.last().and_then(|row| row.get("id")))
+        .flatten();
     Ok(Json(json!({"rows":rows,"next_cursor":next})))
 }
 
@@ -137,9 +141,12 @@ pub(super) async fn accept(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let recipient = auth::profile(&cabinet, &headers).await?;
-    if request.code.len() != 43 || !request.code.bytes().all(|c| {
-        c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
-    }) {
+    if request.code.len() != 43
+        || !request
+            .code
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
         return Err(ApiError::NotFound);
     }
     let id: Uuid = sqlx::query_scalar(

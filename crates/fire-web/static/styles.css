@@ -476,3 +476,10 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 #import-row-editor { margin-block: var(--space-3); }
 .import-row-choice { border: 1px solid var(--line); border-radius: var(--radius-tile); padding: var(--space-3); overflow-wrap: anywhere; }
 .import-row-choice label, .import-row-choice select { min-width: 0; width: 100%; }
+
+/* Distributed credit details: constrain wide tables and long statement headers. */
+#cabinet-view-distributed, #cabinet-view-distributed * { min-width: 0; }
+#cabinet-view-distributed { max-width: 100%; overflow-wrap: anywhere; }
+#cabinet-view-distributed .scroll { width: 100%; max-width: 100%; overflow-x: auto; }
+#cabinet-view-distributed code { white-space: normal; overflow-wrap: anywhere; }
+#cabinet-view-distributed input[type="file"] { max-width: 100%; }

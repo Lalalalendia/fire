@@ -488,3 +488,46 @@ supports multiple. Existing contracts and existing portfolio holdings
 are not altered by this package; model modifications to them separately
 using explicit identity and outstanding obligations. Saved scenario
 versions remain subsequent work.
+
+## Saved alternative scenarios (SIT-07C)
+
+GET/POST /api/v1/cabinet/situations/{id}/scenarios
+GET .../{id}/scenarios/{scenario_id}[?revision=N]
+GET .../{id}/scenarios/{scenario_id}/revisions
+
+Save payload: {id,scenario_revision,label,request:<scenario-preview
+request including baseline_token>}. A new scenario uses revision 0;
+an existing variant supplies its latest saved revision. The server
+recalculates the submitted assumptions against a repeatable-read
+baseline and rejects a missing/stale baseline token or a client-supplied
+calculated result. The subsequent write locks the situation row,
+checks the composition's current revision has not changed during
+calculation, and checks the expected saved revision. It inserts only
+a new scenario version; concurrent saves of the same version cannot
+both succeed. Other source records may change after the consistent
+read snapshot: the persisted result is an historical calculation
+at that captured read, not a claim of freshness at commit time.
+
+Each immutable row records situation revision, dates, versioned
+calculation identifier, baseline token, canonical assumptions,
+server-computed result and creation time. The wrapper saved=true means
+the calculation was stored; the nested preview retains saved=false
+and contract_effects=false (no execution or actual contract mutation).
+Reading a saved version returns the stored data, not a new calculation
+over today's balances. Metadata separately reports current situation
+revision and latest scenario revision. A scenario can be based on
+historical composition, with the original preview's current-source
+limitations explicitly retained. Owner-only access; no grant to a
+directory member or another profile. Export includes all versions.
+
+Limits: 32 named variants per situation, 32 versions per variant,
+128 total saved versions per situation, and 2 MiB per result.
+These limits are checked under the situation lock. There is no
+automatic pruning, delete or archive in this package. The editor
+can save a computed baseline or variant as a new name or as a new
+revision of an existing name; changes clear the save controls until
+the user compares again. The saved library opens exact historical
+results and assumptions. It does not automatically repopulate the
+editable form from older assumptions or rebase a stale calculation.
+Only explicit new previews can be saved. Existing real loan/asset
+modifications remain separate subsequent work.

@@ -321,6 +321,68 @@ for(const bad of [
 assert.deepEqual(await get("/export"),before,"Product simulations must not write new credits, assets or cash");
 console.log("Situation product scenarios: dated interest, repayment, generated cash, assets, incremental capital, identity and isolation PASS");
 
+const savedUrl=url+"/scenarios",scenarioId=randomUUID(),otherScenarioId=randomUUID();
+assert.deepEqual((await get(savedUrl)).scenarios,[]);
+const saveRequest={id:scenarioId,scenario_revision:0,label:"Кредит и покупка актива",
+    request:{...productReq,products}};
+await call(savedUrl,401,{body:saveRequest});
+await call(savedUrl,404,{cookie:other,body:saveRequest});
+await call(savedUrl,404,{cookie:other});
+await call(savedUrl,409,{cookie,body:{...saveRequest,request:productRequest}});
+await call(savedUrl,422,{cookie,body:{...saveRequest,label:" "}});
+await call(savedUrl,422,{cookie,body:{...saveRequest,id:"00000000-0000-0000-0000-000000000000"}});
+await call(savedUrl,422,{cookie,body:{...saveRequest,scenario_revision:-1}});
+await call(savedUrl,422,{cookie,body:{...saveRequest,result:{fake:"client result"}}});
+const saved=await post(savedUrl,saveRequest);
+assert.equal(saved.saved,true);
+assert.equal(saved.revision,1);
+assert.equal(saved.situation_revision,1);
+assert.equal(saved.label,"Кредит и покупка актива");
+assert.deepEqual(saved.result,productResult,"Server persists its own recomputed result");
+assert.deepEqual(saved.assumptions.products.map(row=>row.id),products.map(row=>row.id));
+const savedPath=savedUrl+"/"+scenarioId;
+await call(savedPath,404,{cookie:other});
+await call(savedPath+"/revisions",404,{cookie:other});
+await call(savedPath+"?revision=99",404,{cookie});
+await call(savedUrl+"/"+randomUUID(),404,{cookie});
+await call(savedUrl,409,{cookie,body:saveRequest});
+const firstVersion=await get(savedPath+"?revision=1");
+assert.deepEqual(firstVersion.result,productResult);
+assert.equal(firstVersion.current_situation_revision,1);
+assert.equal(firstVersion.latest_scenario_revision,1);
+const alternativeProducts=products.map(row=>row.id===heldAsset.id?{...row,horizon_value:money(12000)}:row);
+const secondRequest={...saveRequest,scenario_revision:1,label:"Вариант с ростом стоимости",
+    request:{...productReq,products:alternativeProducts}};
+const second=await post(savedUrl,secondRequest);
+assert.equal(second.revision,2);
+assert.equal(centsOf(second.result.scenario.capital_effects[0].capital_effect),235260);
+assert.deepEqual((await get(savedPath+"?revision=1")).result,firstVersion.result);
+assert.deepEqual((await get(savedPath)).result,second.result);
+const thirdRequest={...secondRequest,scenario_revision:2,label:"Третья версия"};
+const concurrent=await Promise.all([thirdRequest,{...thirdRequest,label:"Конкурирующая версия"}].map(body=>
+    fetch(root+savedUrl,{method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},
+        body:JSON.stringify(body)})));
+assert.deepEqual(concurrent.map(response=>response.status).sort((a,b)=>a-b),[200,409]);
+const third=await get(savedPath);
+assert.equal(third.revision,3);
+assert.deepEqual(third.result,second.result);
+assert.deepEqual((await get(savedPath+"/revisions")).revisions.map(row=>row.revision),[3,2,1]);
+const independent=await post(savedUrl,{id:otherScenarioId,scenario_revision:0,label:"Без новых продуктов",
+    request:req});
+assert.equal(independent.revision,1);
+assert.deepEqual(independent.result.projection,independent.result.scenario.alternative);
+const savedList=await get(savedUrl);
+assert.equal(savedList.scenarios.length,2);
+assert.deepEqual(new Set(savedList.scenarios.map(row=>row.id)),new Set([scenarioId,otherScenarioId]));
+assert.equal(savedList.scenarios.find(row=>row.id===scenarioId).revision,3);
+const afterSaved=await get("/export");
+assert.equal(afterSaved.financial_situation_scenarios.length,4);
+assert.deepEqual((await call("/export",200,{cookie:other})).data.financial_situation_scenarios,[]);
+const {financial_situation_scenarios:ignoreSaved,...financialFacts}=afterSaved;
+const {financial_situation_scenarios:ignoreBefore,...originalFacts}=before;
+assert.deepEqual(financialFacts,originalFacts,"Saving variants cannot change factual records");
+
+
 
 await post(url,{revision:1,definition:{...definition,members:definition.members.filter(row=>row.id!==x.id)}});
 await call(scenarioUrl,409,{cookie,body:{...req,changes}});
@@ -329,4 +391,12 @@ assert.equal(old.current_revision,2);
 assert.equal(amount(currency(old,"RUB").expected,"opening"),5950);
 const revised=await report({revision:"2"});
 assert.equal(amount(currency(revised,"RUB").expected,"opening"),5300);
+await call(savedUrl,409,{cookie,body:{...secondRequest,scenario_revision:3}});
+const historical=await get(savedPath+"?revision=1");
+assert.equal(historical.current_situation_revision,2);
+assert.equal(historical.latest_scenario_revision,3);
+assert.deepEqual(historical.result,firstVersion.result);
+assert.deepEqual(historical.assumptions,firstVersion.assumptions);
+assert.deepEqual((await get(savedPath)).result,second.result);
+console.log("Saved scenarios: server recomputation, immutable versions, concurrent edit conflict, stale baseline, profile isolation, export and no financial writes PASS");
 console.log("Situation liquidity: exact cash boundary, partial plans, overdue policy, account/currency shortfalls, reserve, no implicit receipts, historical composition and isolation PASS");

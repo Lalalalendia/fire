@@ -127,7 +127,72 @@ function productEditor(parent,request,accounts,stale){
   return rows;
 }
 
-function edits(parent,state,data,request,endpoint,output){
+function savedPanel(parent,state,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-saved-scenarios";
+  panel.append(node("h3","Сохранённые варианты"),node("p","Исторические расчёты и их предположения сохраняются отдельно от финансовых фактов. Просмотр не пересчитывает исходные остатки.","muted-copy"));
+  const list=node("div",undefined,"stack"),detail=node("div",undefined,"stack");
+  list.id="situation-saved-list";detail.id="situation-saved-detail";
+  const base="/situations/"+encodeURIComponent(snapshot.id)+"/scenarios";
+  const alive=()=>state.active()&&panel.isConnected;
+  async function show(id,revision){
+    detail.replaceChildren(node("p","Загрузка сохранённого варианта…"));
+    try{
+      const data=await state.api(base+"/"+encodeURIComponent(id)+"?revision="+encodeURIComponent(revision));
+      if(!alive())return;
+      detail.replaceChildren(node("h4",data.label+" · версия "+data.revision),
+        node("p","Сохранён "+data.created_at+" · версия состава "+data.situation_revision+" · "+data.calculation_version),
+        node("p","Исторический снимок, не актуальный прогноз. Текущая версия состава: "+data.current_situation_revision+"."));
+      const result=node("div",undefined,"stack");comparison(result,data.result);detail.append(result);
+      const assumptions=node("details");assumptions.append(node("summary","Сохранённые предположения и исходные данные"));
+      const raw=node("pre");raw.style.whiteSpace="pre-wrap";raw.style.overflowWrap="anywhere";
+      raw.textContent=JSON.stringify(data.assumptions,null,2);assumptions.append(raw);detail.append(assumptions);
+      const select=field(detail,"saved_revision","Версия сохранённого варианта",{options:[[String(data.revision),String(data.revision)]],value:String(data.revision)});
+      const history=await state.api(base+"/"+encodeURIComponent(id)+"/revisions");
+      if(!alive()||!select.isConnected)return;
+      select.replaceChildren(...history.revisions.map(row=>new Option("Версия "+row.revision+" · "+row.created_at,String(row.revision))));
+      select.value=String(data.revision);
+      detail.append(button("Открыть выбранную версию",()=>state.run(()=>show(id,select.value))));
+    }catch(error){if(alive())detail.replaceChildren(node("p","Не удалось открыть сохранённый вариант."));throw error;}
+  }
+  async function load(){
+    const data=await state.api(base);
+    if(!alive())return;
+    list.replaceChildren();
+    if(!data.scenarios.length)list.append(node("p","Нет сохранённых вариантов."));
+    for(const row of data.scenarios){
+      const card=node("div",undefined,"event-editor stack");card.dataset.savedScenario=row.id;
+      card.append(node("strong",row.label),node("p","Версия "+row.revision+" · "+row.as_of+" — "+row.through+" · состав "+row.situation_revision),
+        button("Открыть сохранённый вариант",()=>state.run(()=>show(row.id,row.revision))));
+      list.append(card);
+    }
+  }
+  panel.append(button("Обновить список вариантов",()=>state.run(async()=>{detail.replaceChildren();await load();})),list,detail);
+  parent.append(panel);return {base,load,show};
+}
+
+async function saveControls(parent,state,data,request,saved){
+  const list=await state.api(saved.base);
+  if(!state.active()||!parent.isConnected)return;
+  const rows=list.scenarios,id=crypto.randomUUID();
+  const el=form(parent,"situation-scenario-save","Сохранить рассчитанный вариант",el=>state.run(async()=>{
+    const v=fields(el),selected=rows.find(row=>row.id===v.saved_id);
+    const result=await state.api(saved.base,{
+      id:selected?.id??id,scenario_revision:selected?.revision??0,label:v.label,
+      request:{...request,baseline_token:data.scenario.baseline_token}
+    });
+    if(!state.active()||!el.isConnected)return;
+    parent.replaceChildren();comparison(parent,result.result);
+    parent.append(node("p","Сохранён вариант «"+result.label+"», версия "+result.revision+"."));
+    await saved.load();
+  }));
+  const select=field(el,"saved_id","Сохранение",{options:[["","Новый вариант"],...rows.map(row=>[row.id,row.label+" · версия "+row.revision])],required:false});
+  const label=field(el,"label","Название варианта");label.maxLength=120;
+  select.addEventListener("change",()=>{const row=rows.find(item=>item.id===select.value);if(row)label.value=row.label;});
+  el.append(node("p","При выборе существующего варианта будет добавлена версия. Предыдущий результат останется неизменным. Сервер повторно проверит исходные данные.","muted-copy"),
+    button("Сохранить вариант",null,"submit"));
+}
+
+function edits(parent,state,data,request,endpoint,output,saved){
   const accounts=data.scenario.accounts,plans=data.plans;
   const byAccount=new Map(accounts.map(row=>[row.id,row]));
   const byPlan=new Map(plans.map(row=>[row.id,row]));
@@ -146,6 +211,7 @@ function edits(parent,state,data,request,endpoint,output){
       const answer=await state.api(endpoint,{...request,baseline_token:token,changes,products});
       if(!alive())return;
       comparison(output,answer);
+      await saveControls(output,state,answer,{...request,changes,products},saved);
     }catch(error){
       if(alive())output.replaceChildren(node("p","Сравнение не выполнено. Если исходные данные изменились, загрузите базу заново."));
       throw error;
@@ -214,6 +280,7 @@ export function scenarioPanel(parent,state,snapshot){
   const editor=node("div",undefined,"stack"),output=node("div",undefined,"stack");
   output.id="situation-scenario-result";
   const endpoint="/situations/"+encodeURIComponent(snapshot.id)+"/scenario-preview";
+  let saved;
   const el=form(panel,"situation-scenario-base","База для сравнения",el=>state.run(async()=>{
     const v=fields(el),request={revision:snapshot.revision,as_of:v.as_of,through:v.through,changes:[]};
     if(v.person_id)request.person_id=v.person_id;
@@ -223,7 +290,8 @@ export function scenarioPanel(parent,state,snapshot){
       if(!state.active()||!panel.isConnected)return;
       if(data.revision!==snapshot.revision)throw Error("Версия состава изменилась.");
       comparison(output,data);
-      edits(editor,state,data,request,endpoint,output);
+      edits(editor,state,data,request,endpoint,output,saved);
+      await saveControls(output,state,data,request,saved);
     }catch(error){
       if(state.active()&&panel.isConnected)output.replaceChildren(node("p","Не удалось загрузить базу сценария."));
       throw error;
@@ -247,5 +315,5 @@ export function scenarioPanel(parent,state,snapshot){
   date.addEventListener("change",limits);limits();
   el.addEventListener("change",()=>{editor.replaceChildren();output.replaceChildren();});
   el.append(button("Загрузить исходный сценарий",null,"submit"));
-  panel.append(editor,output);parent.append(panel);
+  panel.append(editor,output);saved=savedPanel(panel,state,snapshot);parent.append(panel);
 }

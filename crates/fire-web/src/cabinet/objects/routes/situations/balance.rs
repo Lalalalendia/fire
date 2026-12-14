@@ -223,10 +223,7 @@ pub(super) fn routes() -> axum::Router<Cabinet> {
             "/api/v1/cabinet/situations/{id}/liquidity",
             axum::routing::get(liquidity::get),
         )
-        .route(
-            "/api/v1/cabinet/situations/{id}/scenario-preview",
-            axum::routing::post(liquidity::scenario::preview),
-        )
+        .merge(liquidity::scenario::routes())
 }
 
 async fn get(

@@ -68,18 +68,24 @@ pub(super) async fn load(
     .fetch_all(&mut **tx)
     .await?;
     if rows.len() > 1024 {
-        return Err(ApiError::Bad("Слишком много денежных счетов в ситуации.".into()));
+        return Err(ApiError::Bad(
+            "Слишком много денежных счетов в ситуации.".into(),
+        ));
     }
     let mut objects = BTreeSet::new();
     for row in rows {
-        let currency: Currency =
-            serde_json::from_value(serde_json::json!(row.currency)).map_err(|_| ApiError::Internal)?;
+        let currency: Currency = serde_json::from_value(serde_json::json!(row.currency))
+            .map_err(|_| ApiError::Internal)?;
         let gross = Money::new(row.balance, currency);
         let included = if let Some(shares) = &row.shares {
             share(gross, &shares.0, scope.person)?
         } else {
             Money::new(
-                if row.person_id == scope.person { row.balance } else { Decimal::ZERO },
+                if row.person_id == scope.person {
+                    row.balance
+                } else {
+                    Decimal::ZERO
+                },
                 currency,
             )
         };
@@ -90,9 +96,13 @@ pub(super) async fn load(
             revision: None,
         };
         if row.object_ids.0.len() > 1 {
-            report.exclude(&source, "cash_account_deduplicated", serde_json::json!({
-                "object_ids":row.object_ids.0
-            }));
+            report.exclude(
+                &source,
+                "cash_account_deduplicated",
+                serde_json::json!({
+                    "object_ids":row.object_ids.0
+                }),
+            );
         }
         objects.extend(row.object_ids.0);
         report.push(Line {

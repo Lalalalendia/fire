@@ -136,10 +136,12 @@ impl Report {
                 .and_then(|value| value.checked_sub(total.personal_debt))
                 .and_then(|value| value.checked_sub(total.held_liability))
                 .ok_or(ApiError::Internal)?;
-            totals.push(json!({"currency":currency,"cash":total.cash,"assets":total.assets,
+            totals.push(
+                json!({"currency":currency,"cash":total.cash,"assets":total.assets,
                 "receivables":total.receivables,"bank_debt":total.bank_debt,
                 "economic_bank_debt":total.economic_bank_debt,"personal_debt":total.personal_debt,
-                "held_liability":total.held_liability,"net":net}));
+                "held_liability":total.held_liability,"net":net}),
+            );
         }
         Ok(Json(json!({
             "revision":self.scope.revision,"current_revision":current_revision,
@@ -159,8 +161,7 @@ struct Share {
 
 fn share(value: Money, shares: &[Share], person: Uuid) -> Result<Money, ApiError> {
     let weights: Vec<_> = shares.iter().map(|row| row.share_bps).collect();
-    let parts =
-        fire_core::allocate_balance(value, &weights).map_err(|_| ApiError::Internal)?;
+    let parts = fire_core::allocate_balance(value, &weights).map_err(|_| ApiError::Internal)?;
     Ok(shares
         .iter()
         .zip(parts)

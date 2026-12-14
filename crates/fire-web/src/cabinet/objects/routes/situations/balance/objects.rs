@@ -90,13 +90,21 @@ fn add_value(
     };
     report.push(Line {
         source: source.clone(),
-        component: if liability { Component::BankDebt } else { Component::Asset },
+        component: if liability {
+            Component::BankDebt
+        } else {
+            Component::Asset
+        },
         valued_on: date,
         basis,
         gross: value,
         included,
         economic_bank_debt: liability.then_some(economic),
-        counterparty_id: if liability { row.contract_person_id } else { None },
+        counterparty_id: if liability {
+            row.contract_person_id
+        } else {
+            None
+        },
     })
 }
 
@@ -155,10 +163,14 @@ pub(super) async fn load(
             revision: Some(row.portfolio_revision.unwrap_or(row.revision)),
         };
         if let Some(bank) = coverage.get(&row.id) {
-            report.exclude(&source, "bank_contract_deduplicated", json!({
-                "distributed_loan_id":bank.loan_id,"valued_on":bank.date,
-                "principal":bank.principal,"interest":bank.interest
-            }));
+            report.exclude(
+                &source,
+                "bank_contract_deduplicated",
+                json!({
+                    "distributed_loan_id":bank.loan_id,"valued_on":bank.date,
+                    "principal":bank.principal,"interest":bank.interest
+                }),
+            );
             if let Some((date, value)) = manual(&row)?
                 && date == bank.date
                 && (value.currency != bank.principal.currency
@@ -197,7 +209,10 @@ pub(super) async fn load(
             continue;
         }
         if !debt(&row.kind)
-            && !matches!(row.kind.as_str(), "property" | "deposit" | "savings" | "portfolio")
+            && !matches!(
+                row.kind.as_str(),
+                "property" | "deposit" | "savings" | "portfolio"
+            )
         {
             report.exclude(&source, "not_a_balance_product", json!(null));
             continue;

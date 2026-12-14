@@ -112,15 +112,25 @@ pub(super) async fn load(
             .participants
             .iter()
             .find(|balance| balance.participant_id == person)
-            .map_or(Decimal::ZERO, |balance| balance.principal.amount + balance.interest.amount);
+            .map_or(Decimal::ZERO, |balance| {
+                balance.principal.amount + balance.interest.amount
+            });
         if date < scope.date {
             report.warn(&source, "stale_distributed_balance");
         }
         if !terms.owner.loan.payments.is_empty()
             || !terms.movements.is_empty()
             || !terms.owner.reimbursements.is_empty()
-            || terms.owner.loan.refinancings.iter().any(|event| !event.owner_cash_fee.amount.is_zero())
-            || terms.private_terms.as_ref().is_some_and(|private| !private.interest_payments.is_empty())
+            || terms
+                .owner
+                .loan
+                .refinancings
+                .iter()
+                .any(|event| !event.owner_cash_fee.amount.is_zero())
+            || terms
+                .private_terms
+                .as_ref()
+                .is_some_and(|private| !private.interest_payments.is_empty())
         {
             report.warn(&source, "distributed_cash_unreconciled");
         }
@@ -146,8 +156,16 @@ pub(super) async fn load(
             let item = Coverage {
                 loan_id: row.id,
                 date,
-                principal: if current { bank.bank_principal } else { money(Decimal::ZERO) },
-                interest: if current { bank.bank_interest } else { money(Decimal::ZERO) },
+                principal: if current {
+                    bank.bank_principal
+                } else {
+                    money(Decimal::ZERO)
+                },
+                interest: if current {
+                    bank.bank_interest
+                } else {
+                    money(Decimal::ZERO)
+                },
             };
             if coverage.insert(contract.bank_object_id, item).is_some() {
                 return Err(ApiError::Internal);
@@ -158,7 +176,10 @@ pub(super) async fn load(
                 continue;
             }
             let counterparty = if borrower {
-                claim.participant_id.parse().map_err(|_| ApiError::Internal)?
+                claim
+                    .participant_id
+                    .parse()
+                    .map_err(|_| ApiError::Internal)?
             } else {
                 row.borrower_id
             };
@@ -176,7 +197,11 @@ pub(super) async fn load(
                 .map_or(claim.total_obligation, |item| item.total_obligation);
             report.push(Line {
                 source: source.clone(),
-                component: if borrower { Component::Receivable } else { Component::PersonalDebt },
+                component: if borrower {
+                    Component::Receivable
+                } else {
+                    Component::PersonalDebt
+                },
                 valued_on: date,
                 basis: "nominal_claim",
                 gross: value,
@@ -200,7 +225,10 @@ pub(super) async fn load(
             // synthesize a second cash asset or assume reconciliation.
             report.warn(&source, "held_cash_unreconciled");
         } else if !borrower
-            && let Some(position) = result.participants.iter().find(|row| row.participant_id == person)
+            && let Some(position) = result
+                .participants
+                .iter()
+                .find(|row| row.participant_id == person)
             && !position.unapplied.amount.is_zero()
         {
             report.push(Line {

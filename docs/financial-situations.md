@@ -174,6 +174,77 @@ to one journal operation, unlinked trade, margin, valuation boundaries,
 distribution, statement evidence, planned contributions, refinancing,
 pagination, history and profile isolation.
 
-Next: SIT-05 authoritative consolidated balance with explicit valuation
-dates, legal vs economic ownership, deduplicated underlying obligations
-and missing-source/overlap diagnostics.
+
+
+## Consolidated balance (SIT-05)
+
+GET /api/v1/cabinet/situations/{id}/balance?revision=N&on=YYYY-MM-DD
+[&person_id=UUID] calculates a read-only balance in the selected situation
+revision, at a date between its start and the current UTC date. The owner
+is the default perspective. Another person must be an active directory
+member of this composition on that date; that person needs no FIRE user
+account. Reads are scoped to the owner's profile and use repeatable read.
+
+Per-currency totals (exact decimal, no automatic FX):
+- cash: signed share of linked ledger cash account balances;
+- assets: noncash asset values, assigned by effective economic shares;
+- receivables: nominal claims on people, including bank-backed shares,
+  unpaid personal advances and accrued internal interest;
+- bank_debt: full legal bank liability of the selected contractual borrower;
+- personal_debt: the selected participant's obligation to the borrower;
+- held_liability: unused participant receipts still owed by the borrower;
+- economic_bank_debt: the selected person's allocated bank share,
+  informational only, NOT deducted again;
+- net = cash + assets + receivables - bank_debt - personal_debt - held_liability.
+
+This is a personal legal-liability perspective, not a sum of every
+participant's balance or a market-valued net worth. Shared ordinary
+assets and cash are allocated with the existing largest-remainder
+algorithm. Ordinary contractual debt is not allocated away from the
+legal debtor. An economic share alone does not establish a claim against
+other people; use explicit distributed loan accounting for that. A nominal
+receivable is not liquid or guaranteed collectible.
+
+Only active product membership is included. Each cash account is counted
+once by UUID, even if a portfolio and a cash object refer to it. Cash
+ownership follows the linked cash card's effective shares if linked by
+the date, otherwise the ledger person. A portfolio contributes valued
+positions, not its gross historic trading flows. Brokerage cash requires
+a linked account. Manual valuations use the latest observation at or
+before the report date, or the later recorded opening balance. An ordinary
+loan valuation is a user-entered debt balance, not an independently
+confirmed payoff amount; scheduled instalments are not assumed paid.
+Margin forecasts are not confirmed debt balances. The user must enter
+a dated valuation. Income and expense objects have no independent asset
+balance. Daily savings cash is taken from the ledger, not projected
+uncredited interest. Missing values are excluded, never invented as zero.
+
+For every active distributed loan, replay the dated prefix of the current
+terms up to min(report date, saved as_of). Do not extend beyond saved
+as_of. Private agreements remain the currently recorded agreements for
+their lots. All recorded bank contracts that have started by the replay
+cutoff are covered by the same distributed obligation: selected old and
+successor bank objects are excluded from separate debt totals. This
+prevents counting both the bank object and the distributed debt, including
+after refinance. Same-date conflicting manual bank valuations are flagged.
+The borrower's receivables sum each other participant's total obligation,
+including the personal rate if present; for the participant it is a
+personal debt, not a second legal bank debt. Unapplied cash is a borrower
+liability and a participant receivable. It is not created as another cash
+asset: there is no ledger account ID on those receipts. Any recorded cash
+movement or bank payment in distributed terms is explicitly unsynchronized
+with the ledger until a reconciliation workflow is added.
+
+The report returns totals, source lines with gross/included amounts,
+valuation dates, basis and relevant counterparty, warnings, excluded
+duplicate/nonbalance sources, and complete (no detected warnings). A
+missing linked margin debt, missing distributed contract, archived source,
+stale observation, missing quote or unlinked account remains visible.
+Complete does not mean independently verified, fully collectible, or
+immune to changes in prices or interest. With warnings the UI says the
+capital is a partial calculation based on known data. The report uses
+current source records with a chosen composition revision, not immutable
+as-known-on snapshots. No new financial transaction is performed.
+
+Next: SIT-06 cash-flow consolidation, reconciliation of cash funding
+and bank/participant events, and projected payment liquidity.

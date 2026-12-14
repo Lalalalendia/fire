@@ -1,7 +1,7 @@
 mod bills;
+pub(super) mod calculations;
 mod distributed_bank;
 mod distributed_loans;
-pub(super) mod calculations;
 mod margins;
 mod movements;
 mod ownership;

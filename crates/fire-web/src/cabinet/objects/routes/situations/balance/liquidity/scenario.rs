@@ -84,11 +84,10 @@ pub(super) struct Context<'a> {
 }
 
 pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
-    axum::Router::new()
-        .route(
-            "/api/v1/cabinet/situations/{id}/scenario-preview",
-            axum::routing::post(preview),
-        )
+    axum::Router::new().route(
+        "/api/v1/cabinet/situations/{id}/scenario-preview",
+        axum::routing::post(preview),
+    )
 }
 
 async fn preview(

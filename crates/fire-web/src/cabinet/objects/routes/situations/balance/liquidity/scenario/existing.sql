@@ -43,7 +43,7 @@ WHERE m.profile_id=$1 AND m.situation_id=$2 AND m.revision=$3
   AND NOT EXISTS(SELECT 1 FROM financial_ownership_sets future
       WHERE future.profile_id=o.profile_id AND future.object_id=o.id
         AND future.effective_on>$4 AND future.effective_on<=$5)
-  AND (o.kind='property' OR (o.kind IN ('loan','mortgage') AND o.settings->>'type'='dated_loan'
+  AND (o.kind='property' OR (o.kind IN ('loan','mortgage','credit_card','installment')
       AND NOT EXISTS(SELECT 1 FROM distributed_loan_contracts d
           WHERE d.profile_id=o.profile_id AND d.bank_object_id=o.id)))
 ORDER BY o.id

@@ -1,4 +1,4 @@
-import {node,field,button,form,fields,table,money,decimal} from "./distributed-loan-controls.js";
+import {node,field,button,form,fields,table,money,decimal,cents} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
 
 const empty=[["","Выберите"]];
@@ -255,3 +255,69 @@ export function scenarioStressControls(parent,state,data,calculate){
     list,button("+ Добавить стресс-вариант",()=>addCase()),button("Пересчитать стресс-варианты",null,"submit"),status);
 }
 
+
+export function statementDebtEditor(parent,source,request,accounts){
+  const currency=source.value.currency,linked=source.statement_debt_plans??[];
+  const eligible=accounts.filter(row=>row.opening.currency===currency);
+  const known=[...new Set(linked.map(row=>row.account_id))];
+  const account=field(parent,"statement_account","Счёт погашения",{options:[...empty,...eligible.map(row=>[row.id,row.label])],
+    value:known.length===1?known[0]:eligible.length===1?eligible[0].id:""});
+  parent.append(node("p","Подтвердите разбивку остатка. Начисления и платежи задаются явно; проценты по условной ставке начисляются только на тело, без капитализации. Сначала погашаются начисления. Льготный период, штрафы и минимальный платёж автоматически не определяются.","muted-copy"));
+  const principal=field(parent,"statement_principal","Основной долг",{value:source.value.amount});
+  const charges=field(parent,"statement_charges","Неоплаченные проценты и комиссии",{value:"0"});
+  const amounts=new Map();
+  for(const plan of linked){
+    const raw=String(plan.amount);
+    if(raw.startsWith("-"))amounts.set(plan.due_on,(amounts.get(plan.due_on)??0n)+cents(raw.slice(1)));
+  }
+  const exact=n=>String(n/100n)+"."+String(n%100n).padStart(2,"0");
+  function path(key,title){
+    const panel=node("section",undefined,"stack"),list=node("div",undefined,"stack");
+    list.dataset.statementPath=key;panel.append(node("h4",title));
+    const rate=field(panel,"statement_rate","Условная ставка, % (пусто — явные проценты)",{required:false});
+    const from=field(panel,"statement_rate_from","Начало условной ставки",{type:"date",value:shift(request.as_of,1)});
+    from.min=shift(request.as_of,1);from.max=request.through;
+    const basis=field(panel,"statement_day_count","Дневная база",{options:[["actual_365_fixed","Actual/365"],["actual_by_calendar_year","По календарному году"]],value:"actual_365_fixed"});
+    function add(date=shift(request.as_of,1),payment="0"){
+      if(list.children.length>=366)return;
+      const row=node("div",undefined,"event-editor stack");
+      const day=field(row,"statement_date","Дата",{type:"date",value:date});day.min=shift(request.as_of,1);day.max=request.through;
+      const interest=field(row,"statement_interest","Начисленные проценты",{value:"0"});
+      const fees=field(row,"statement_fees","Начисленные комиссии",{value:"0"});
+      const paid=field(row,"statement_payment","Платёж со счёта",{value:payment});
+      row.read=()=>({date:day.value,interest:money(interest.value,currency),fees:money(fees.value,currency),payment:money(paid.value,currency)});
+      row.append(button("Убрать дату",()=>row.remove()));list.append(row);
+    }
+    for(const [date,amount] of [...amounts.entries()].sort())add(date,exact(amount));
+    panel.append(list,button("+ Добавить дату начислений / платежа",()=>add()));parent.append(panel);
+    return ()=>({rate:rate.value.trim()?{annual_percent:decimal(rate.value,8),effective_on:from.value,day_count:basis.value}:null,
+      steps:[...list.children].map(row=>row.read())});
+  }
+  const base=path("baseline","Базовый график (платежи сверяются с планами)");
+  const alt=path("alternative","Альтернативный график");
+  return ()=>({kind:"statement_debt",object_id:source.id,statement:{account_id:account.value,input:{
+    as_of:request.as_of,through:request.through,opening_principal:money(principal.value,currency),
+    opening_charges:money(charges.value,currency),baseline:base(),alternative:alt()
+  }}});
+}
+
+export function statementDebtResults(parent,rows){
+  const fmt=formatMoney;
+  for(const row of rows.filter(r=>r.details.kind==="statement_debt")){
+    const a=row.details.baseline,b=row.details.alternative,detail=node("details");
+    detail.dataset.statementDebtResult="";detail.append(node("summary",row.label+" · Прогноз долга по выписке"));
+    table(detail,["Показатель","База","Вариант"],[
+      ["Долг к горизонту",fmt(a.closing_debt),fmt(b.closing_debt)],
+      ["Основной долг",fmt(a.closing_principal),fmt(b.closing_principal)],
+      ["Неоплаченные начисления",fmt(a.closing_charges),fmt(b.closing_charges)],
+      ["Новые проценты",fmt(a.interest),fmt(b.interest)],["Новые комиссии",fmt(a.fees),fmt(b.fees)],
+      ["Платежи",fmt(a.payments),fmt(b.payments)]
+    ]);
+    for(const [title,p] of [["Базовые даты",a],["Альтернативные даты",b]]){
+      detail.append(node("h4",title));
+      table(detail,["Дата","Проценты","Комиссии","Платёж","Остаток долга"],p.points.map(v=>[
+        v.date,fmt(v.interest),fmt(v.fees),fmt(v.payment),fmt(v.debt)]));
+    }
+    parent.append(detail);
+  }
+}

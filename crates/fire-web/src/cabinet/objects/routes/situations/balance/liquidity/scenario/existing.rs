@@ -1,6 +1,7 @@
 pub(in super::super) mod funding;
 mod loan;
 mod market;
+mod statement;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,6 +128,21 @@ pub(super) enum Amendment {
         object_id: Uuid,
         market: Box<market::Amendment>,
     },
+    StatementDebt {
+        object_id: Uuid,
+        statement: Box<statement::Request>,
+    },
+}
+
+impl Amendment {
+    pub(super) fn object_id(&self) -> Uuid {
+        match self {
+            Self::Loan { object_id, .. }
+            | Self::Property { object_id, .. }
+            | Self::Market { object_id, .. }
+            | Self::StatementDebt { object_id, .. } => *object_id,
+        }
+    }
 }
 
 struct Effect {
@@ -145,11 +161,15 @@ struct Totals {
 
 pub(super) fn catalog(context: &Context<'_>) -> Vec<Value> {
     context.existing.contracts.iter().map(|source| {
-        let eligible_account = source.binding_account.is_some_and(|id|
+        let statement_debt = statement::eligible(source);
+        let eligible_account = !statement_debt && source.binding_account.is_some_and(|id|
             account_currency(context, id).ok() == Some(source.value.currency));
+        let statement_plans: Vec<_> = source.linked_plans.iter().filter(|row|
+            statement_debt && row.due_on > context.date).collect();
         json!({"id":source.id,"kind":source.kind,"label":source.label,"revision":source.revision,
             "value":source.value,"binding_account":source.binding_account,
             "loan_account_eligible":eligible_account,"sale_blocked":sale_blocked(source),
+            "statement_debt_eligible":statement_debt,"statement_debt_plans":statement_plans,
             "future_actuals":source.future_actuals})
     }).collect()
 }
@@ -273,11 +293,7 @@ pub(super) fn apply(
     let mut results = Vec::new();
     let mut totals = BTreeMap::<Currency, Totals>::new();
     for amendment in amendments {
-        let id = match amendment {
-            Amendment::Loan { object_id, .. }
-            | Amendment::Property { object_id, .. }
-            | Amendment::Market { object_id, .. } => *object_id,
-        };
+        let id = amendment.object_id();
         if !objects.insert(id) {
             return Err(invalid("Повтор изменения существующего продукта."));
         }
@@ -323,6 +339,9 @@ pub(super) fn apply(
                         sale,
                         ..
                     } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
+                    Amendment::StatementDebt { statement, .. } => {
+                        statement::apply(source, statement, changes, context, plans, used)?
+                    }
                     Amendment::Market { .. } => return Err(ApiError::Internal),
                 };
                 (

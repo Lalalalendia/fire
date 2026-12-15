@@ -31,6 +31,7 @@ mod portfolio;
 mod portfolio_scenario;
 mod saved_strategy;
 mod savings;
+mod statement_debt;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
@@ -99,6 +100,10 @@ pub use distributed_refinance::{
 pub use distributed_statement::{
     DistributedStatementPayment, MAX_STATEMENT_ROWS, statement_payment_candidates,
     validate_statement_id, validate_statement_payments,
+};
+pub use statement_debt::{
+    StatementDebtComparison, StatementDebtInput, StatementDebtPath, StatementDebtPoint,
+    StatementDebtProjection, StatementDebtRate, StatementDebtStep, compare_statement_debt,
 };
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;

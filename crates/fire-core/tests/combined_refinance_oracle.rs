@@ -267,7 +267,7 @@ fn partial_refinance_transfers_interest_only_once() {
         }],
         successor: loan("new", 1100, 0, d(1, 11), d(2, 11), 2),
     };
-    let result = calculate_refinance_chain(&input, &[step.clone()]).unwrap();
+    let result = calculate_refinance_chain(&input, std::slice::from_ref(&step)).unwrap();
     let target = &result.settlements[0].targets[0];
     assert_eq!(target.principal, money(1000));
     assert_eq!(target.interest, money(100));

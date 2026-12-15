@@ -1,5 +1,6 @@
 mod groups;
 mod preview;
+mod saved;
 
 use axum::Router;
 use axum::http::header;
@@ -70,4 +71,5 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/situations/{id}/funding-groups/{group_id}/preview",
             post(preview::preview),
         )
+        .merge(saved::routes())
 }

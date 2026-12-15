@@ -360,6 +360,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'distributed_contribution_plans', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.plan_revision), '[]') FROM distributed_contribution_plans d WHERE profile_id = $1),
             'distributed_cash_matches', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.revision,d.id), '[]') FROM distributed_cash_matches d WHERE profile_id=$1),
             'distributed_loan_contracts', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.loan_id,d.contract_index), '[]') FROM distributed_loan_contracts d WHERE profile_id = $1),
+            'financial_funding_calculations', (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'profile_id' ORDER BY c.situation_id,c.group_id,c.id,c.revision), '[]') FROM financial_funding_calculations c WHERE profile_id=$1),
             'financial_funding_group_versions', (SELECT coalesce(jsonb_agg(to_jsonb(g) - 'profile_id' ORDER BY g.situation_id,g.id,g.revision), '[]') FROM financial_funding_group_versions g WHERE profile_id=$1),
             'financial_funding_group_members', (SELECT coalesce(jsonb_agg(to_jsonb(m) - 'profile_id' - 'member_kind' ORDER BY m.situation_id,m.group_id,m.group_revision,m.object_id), '[]') FROM financial_funding_group_members m WHERE profile_id=$1),
             'financial_situation_scenarios', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.situation_id,s.id,s.revision), '[]') FROM financial_situation_scenarios s WHERE profile_id=$1),

@@ -9,8 +9,9 @@ use fire_core::{
     calculate_combined_financing, calculate_combined_refinance,
 };
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::types::Json as SqlJson;
 use uuid::Uuid;
 
@@ -18,7 +19,7 @@ use crate::cabinet::{auth, objects::calculations::scenario_loan};
 
 use super::{ApiError, Cabinet, Role, groups, invalid};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Amendment {
     object_id: Uuid,
@@ -28,11 +29,11 @@ struct Amendment {
     prepayments: Vec<ScheduledLoanPrepayment>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
-    revision: i64,
-    as_of: NaiveDate,
+    pub(super) revision: i64,
+    pub(super) as_of: NaiveDate,
     #[serde(default)]
     amendments: Vec<Amendment>,
     refinance: Option<FundingRefinance>,
@@ -147,6 +148,18 @@ pub(super) async fn preview(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let profile = auth::profile(&cabinet, &headers).await?;
+    Ok(Json(
+        calculate_preview(&cabinet, profile, situation, id, &request).await?,
+    ))
+}
+
+pub(super) async fn calculate_preview(
+    cabinet: &Cabinet,
+    profile: Uuid,
+    situation: Uuid,
+    id: Uuid,
+    request: &Request,
+) -> Result<Value, ApiError> {
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
@@ -269,11 +282,15 @@ pub(super) async fn preview(
     } else {
         None
     };
-    Ok(Json(
-        json!({"group":group,"baseline":baseline,"alternative":changes,
+    let mut result = json!({"group":group,"baseline":baseline,"alternative":changes,
         "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
-        "liquidity_effect":"not_applied","accounting_effect":"none"}),
-    ))
+        "liquidity_effect":"not_applied","accounting_effect":"none"});
+    // Bind the exact server-side input, requested assumptions, and returned
+    // calculation, not just revision numbers or a client-supplied result.
+    let bytes = serde_json::to_vec(&json!({"input":input,"request":request,"result":result}))
+        .map_err(|_| ApiError::Internal)?;
+    result["preview_token"] = json!(format!("{:x}", Sha256::digest(bytes)));
+    Ok(result)
 }

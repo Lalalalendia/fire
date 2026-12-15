@@ -70,6 +70,7 @@ jobs:
           node tests/situation_balance.mjs
           node tests/situation_liquidity.mjs
           node tests/situation_existing_products.mjs
+          node tests/situation_distributed_scenarios.mjs
           node tests/distributed_cash_reconciliation.mjs
           node tests/situation_ui.mjs
           node --check crates/fire-web/static/object-movements.js

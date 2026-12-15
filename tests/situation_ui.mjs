@@ -252,6 +252,47 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Эффект изменений существующих продуктов (RUB): 250,00")));
         await layout("existing-product");
         assert.equal((await api("/situations/"+scenarioId)).revision,1);
+
+        const distBank=randomUUID(),dist=randomUUID(),distSit=randomUUID();
+        const me=(await api("/people"))[0].id;
+        const money=amount=>({amount:String(amount),currency:"RUB"});
+        const horizon=new Date(new Date(today+"T00:00:00Z").getTime()+86400000).toISOString().slice(0,10);
+        await api("/objects",{id:distBank,kind:"loan",label:"Кредит участников"});
+        await api("/distributed-loans",{id:dist,bank_object_id:distBank,label:"Распределённый кредит в сценарии",terms:{
+            owner:{owner_id:me,loan:{principal:money(1000),shares:[{participant_id:person,principal:money(1000)}],
+                annual_percent:"0",balance_on:today,as_of:today,day_count:"actual_365_fixed",payments:[]},
+                advances:[],reimbursements:[]},movements:[]}});
+        await api("/situations",{id:distSit,definition:{label:"Сценарий распределённого кредита",starts_on:today,members:[
+            ...[accountObject,distBank].map(id=>({kind:"object",id,valid_from:today,valid_until:null})),
+            {kind:"person",id:person,valid_from:today,valid_until:null},
+            {kind:"distributed_loan",id:dist,valid_from:today,valid_until:null}]}});
+        await click("#cabinet-view-situations button","К списку");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Сценарий распределённого кредита')","Distributed scenario listed");
+        await run(()=>{
+            const card=[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
+                el.querySelector("h3")?.textContent==="Сценарий распределённого кредита");
+            card.querySelector("button").click();
+        });
+        await wait(visible("#situation-scenario-base"),"Distributed scenario opened");
+        await submit("#situation-scenario-base",{as_of:today,through:horizon,person_id:""});
+        await wait(visible("#situation-scenario-edit"),"Distributed scenario baseline");
+        await click("#situation-scenario-edit button","+ Сравнить распределённый кредит");
+        await run((dist,cash)=>{
+            const row=document.querySelector("#situation-distributed-amendments > :last-child");
+            const assign=(name,value)=>{
+                const input=row.querySelector("[name="+name+"]");
+                input.value=value;input.dispatchEvent(new Event("change",{bubbles:true}));
+            };
+            assign("distributed_loan",dist);assign("distributed_account",cash);
+            const panel=row.querySelector('[data-distributed-steps="alternative"]').parentElement;
+            [...panel.querySelectorAll("button")].find(el=>el.textContent==="+ Добавить дату операций").click();
+            assign("distributed_owner","100");
+        },dist,cash);
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Распределённые кредиты: результаты')","Distributed scenario comparison");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("900,00")));
+        assert.equal((await api("/distributed-loans/"+dist)).revision,1);
+        await layout("distributed-scenario");
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
     }finally{await b.close();}

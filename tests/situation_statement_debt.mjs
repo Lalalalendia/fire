@@ -93,6 +93,28 @@ auto.statement.input.alternative.rate={annual_percent:"36.5",effective_on:date(1
 const automatic=await post(preview,{...req,amendments:[auto]});
 eq(automatic.scenario.existing_effects[0].details.alternative.closing_debt,27570);
 eq(automatic.scenario.existing_effects[0].details.alternative.interest,1570);
+const rules=structuredClone(cardAmend);
+for(const [key,payment] of [["baseline",300],["alternative",500]]){
+    rules.statement.input[key]={
+        rate:{annual_percent:"36.5",effective_on:date(1),day_count:"actual_365_fixed"},
+        steps:[step(10,0,0,payment),step(20,0,0,300)],
+        grace:{pay_by:date(10),required_payment:money(400)},
+        minimums:[{after:today,due_on:date(10),rule:{kind:"percent_of_statement",
+            statement_balance:money(1000),percent_bps:5000,floor:money(100)}}]
+    };
+}
+const policy=await post(preview,{...req,amendments:[rules]});
+const ruleEffect=policy.scenario.existing_effects[0];
+assert.equal(ruleEffect.details.baseline.grace.met,false);
+assert.equal(ruleEffect.details.alternative.grace.met,true);
+eq(ruleEffect.details.baseline.interest,1760);eq(ruleEffect.details.alternative.interest,550);
+eq(ruleEffect.details.baseline.closing_debt,46760);eq(ruleEffect.details.alternative.closing_debt,25550);
+eq(ruleEffect.details.baseline.minimums[0].shortfall,20000);
+eq(ruleEffect.details.alternative.minimums[0].shortfall,0);
+eq(ruleEffect.capital_delta,1210);
+const overlap=structuredClone(rules);
+overlap.statement.input.baseline.minimums.push(overlap.statement.input.baseline.minimums[0]);
+await call(preview,422,{cookie,body:{...req,amendments:[overlap]}});
 await call(preview,404,{cookie:other,body:req});
 for(const edit of [
     a=>a.statement.input.opening_charges=money(49),
@@ -158,6 +180,22 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
         await b.capture(join(folder,width+"-statement-debt.png"),"[data-statement-debt-result]");
+        await run(day=>{
+            const row=document.querySelector("#situation-scenario-amendments > :last-child");
+            const assign=(root,name,value)=>{const f=root.querySelector("[name="+name+"]");f.value=value;f.dispatchEvent(new Event("change",{bubbles:true}));};
+            for(const key of ["baseline","alternative"]){
+                const list=row.querySelector('[data-statement-path="'+key+'"]'),panel=list.parentElement;
+                for(const line of list.children){assign(line,"statement_interest","0");assign(line,"statement_fees","0");}
+                assign(panel,"statement_rate","36.5");assign(panel,"statement_grace_amount","400");assign(panel,"statement_grace_due",day);
+                panel.querySelector("details").open=true;
+                [...panel.querySelectorAll("button")].find(el=>el.textContent==="+ Минимальный платёж").click();
+                assign(panel,"minimum_amount","500");assign(panel,"minimum_due",day);
+            }
+        },date(10));
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('[data-statement-debt-result]')?.textContent.includes('Не выполнено')","Grace rule evaluated");
+        await run(()=>document.querySelector("[data-statement-debt-result]").open=true);
+        await b.capture(join(folder,width+"-statement-debt-grace.png"),"[data-statement-debt-result]");
     }finally{await b.close();}
 }
 const expense=(await post("/accounts",{kind:"expense",label:"Часть платежа",currency:"RUB"})).id,operation=randomUUID();

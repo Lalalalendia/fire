@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::money::{check_amount, check_rate};
+use crate::money::{check_amount, check_rate, round_money};
 use crate::{CalculationError, InterestDayCount, Money};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -27,6 +27,50 @@ pub struct StatementDebtStep {
 pub struct StatementDebtPath {
     pub rate: Option<StatementDebtRate>,
     pub steps: Vec<StatementDebtStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grace: Option<StatementGrace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub minimums: Vec<StatementMinimum>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatementGrace {
+    pub pay_by: NaiveDate,
+    pub required_payment: Money,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StatementMinimumRule {
+    Fixed { amount: Money },
+    PercentOfStatement { statement_balance: Money, percent_bps: u32, floor: Money },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatementMinimum {
+    pub after: NaiveDate,
+    pub due_on: NaiveDate,
+    pub rule: StatementMinimumRule,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StatementGraceReport {
+    pub pay_by: NaiveDate,
+    pub required_payment: Money,
+    pub paid: Money,
+    pub met: bool,
+    pub interest_from: Option<NaiveDate>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StatementMinimumReport {
+    pub after: NaiveDate,
+    pub due_on: NaiveDate,
+    pub required: Money,
+    pub paid: Money,
+    pub shortfall: Money,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -63,6 +107,10 @@ pub struct StatementDebtProjection {
     pub fees: Money,
     pub payments: Money,
     pub points: Vec<StatementDebtPoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grace: Option<StatementGraceReport>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub minimums: Vec<StatementMinimumReport>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -114,6 +162,87 @@ impl Balance {
     }
 }
 
+// The required grace payment is explicitly supplied from a known
+// statement. No new borrowing or unmodeled principal tranche exists.
+fn effective_rate(
+    input: &StatementDebtInput,
+    path: &StatementDebtPath,
+    opening: Decimal,
+) -> Result<(Option<StatementDebtRate>, Option<StatementGraceReport>), CalculationError> {
+    let Some(grace) = path.grace else {
+        return Ok((path.rate, None));
+    };
+    let mut rate = path.rate.ok_or(CalculationError::InvalidTerms("льготный период требует условной ставки"))?;
+    let c = input.opening_principal.currency;
+    let required = grace.required_payment.checked(c, "сумма для льготного периода")?;
+    if grace.pay_by <= input.as_of || grace.pay_by > input.through || required.is_zero() || required > opening {
+        return Err(CalculationError::InvalidTerms("сумма или срок льготного периода"));
+    }
+    let paid: Decimal = path.steps.iter().filter(|row| row.date <= grace.pay_by)
+        .map(|row| row.payment.amount).sum();
+    let met = paid >= required;
+    let effective = if met && grace.pay_by == input.through {
+        None
+    } else {
+        if met {
+            rate.effective_on = rate.effective_on.max(grace.pay_by.succ_opt().ok_or(
+                CalculationError::InvalidDate("конец льготного периода")
+            )?);
+        }
+        Some(rate)
+    };
+    Ok((effective, Some(StatementGraceReport {
+        pay_by: grace.pay_by,
+        required_payment: grace.required_payment,
+        paid: Money::new(paid, c),
+        met,
+        interest_from: effective.map(|row| row.effective_on),
+    })))
+}
+
+fn minimum_reports(
+    input: &StatementDebtInput,
+    path: &StatementDebtPath,
+) -> Result<Vec<StatementMinimumReport>, CalculationError> {
+    if path.minimums.len() > 24 {
+        return Err(CalculationError::TooManyEvents);
+    }
+    let c = input.opening_principal.currency;
+    let money = |amount| Money::new(amount, c);
+    let mut windows = path.minimums.clone();
+    windows.sort_by_key(|row| (row.after,row.due_on));
+    let mut previous = input.as_of;
+    let mut result = Vec::new();
+    for row in windows {
+        if row.after < previous || row.due_on <= row.after || row.due_on > input.through {
+            return Err(CalculationError::InvalidDate("непересекающиеся периоды минимальных платежей"));
+        }
+        let required = match row.rule {
+            StatementMinimumRule::Fixed { amount } => amount.checked(c, "минимальный платёж")?,
+            StatementMinimumRule::PercentOfStatement { statement_balance, percent_bps, floor } => {
+                let balance = statement_balance.checked(c, "остаток по выписке")?;
+                let floor = floor.checked(c, "нижний предел минимального платежа")?;
+                if percent_bps > 10_000 {
+                    return Err(CalculationError::InvalidTerms("процент минимального платежа"));
+                }
+                round_money(balance * Decimal::from(percent_bps) / Decimal::from(10_000))
+                    .max(floor).min(balance)
+            }
+        };
+        let paid: Decimal = path.steps.iter().filter(|step| row.after < step.date && step.date <= row.due_on)
+            .map(|step| step.payment.amount).sum();
+        result.push(StatementMinimumReport {
+            after: row.after,
+            due_on: row.due_on,
+            required: money(required),
+            paid: money(paid),
+            shortfall: money((required - paid).max(Decimal::ZERO)),
+        });
+        previous = row.due_on;
+    }
+    Ok(result)
+}
+
 fn project(
     input: &StatementDebtInput,
     path: &StatementDebtPath,
@@ -144,6 +273,21 @@ fn project(
     let mut steps = path.steps.clone();
     steps.sort_by_key(|step| step.date);
     let mut previous = input.as_of;
+    for step in &steps {
+        if step.date <= previous || step.date > input.through {
+            return Err(CalculationError::InvalidDate("даты платежей и начислений"));
+        }
+        step.interest.checked(c, "начисленные проценты")?;
+        step.fees.checked(c, "начисленные комиссии")?;
+        step.payment.checked(c, "погашение задолженности")?;
+        if path.rate.is_some() && !step.interest.amount.is_zero() {
+            return Err(CalculationError::InvalidTerms("явные проценты вместе с условной ставкой"));
+        }
+        previous = step.date;
+    }
+    let (rate, grace) = effective_rate(input, path, opening)?;
+    let minimums = minimum_reports(input, path)?;
+    let mut previous = input.as_of;
     let mut points = Vec::new();
     if steps.last().is_none_or(|step| step.date < input.through) {
         steps.push(StatementDebtStep {
@@ -154,18 +298,7 @@ fn project(
         });
     }
     for mut step in steps {
-        if step.date <= previous || step.date > input.through {
-            return Err(CalculationError::InvalidDate("даты платежей и начислений"));
-        }
-        step.interest.checked(c, "начисленные проценты")?;
-        step.fees.checked(c, "начисленные комиссии")?;
-        step.payment.checked(c, "погашение задолженности")?;
-        if let Some(rate) = path.rate {
-            if !step.interest.amount.is_zero() {
-                return Err(CalculationError::InvalidTerms(
-                    "явные проценты вместе с условной ставкой",
-                ));
-            }
+        if let Some(rate) = rate {
             if step.date >= rate.effective_on {
                 // Interest accrues over (from, through], including the rate's effective date.
                 let from = previous.max(
@@ -193,6 +326,8 @@ fn project(
         fees: money(balance.fees),
         payments: money(balance.payments),
         points,
+        grace,
+        minimums,
     })
 }
 

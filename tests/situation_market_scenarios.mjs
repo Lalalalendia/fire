@@ -195,7 +195,7 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
         await b.capture(join(folder,width+"-market-scenario.png"),"#situation-scenario-result");
-        await b.navigate(origin+"/cabinet#situations","Boolean(document.querySelector('#cabinet-view-situations')?.getClientRects().length)");
+        await run(()=>[...document.querySelectorAll("#cabinet-view-situations button")].find(el=>el.textContent==="К списку").click());
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('CFIN и брокер')","Combined situation list");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="CFIN и брокер").querySelector("button").click());

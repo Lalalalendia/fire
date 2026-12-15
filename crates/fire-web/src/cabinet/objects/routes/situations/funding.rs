@@ -1,3 +1,4 @@
+mod exposures;
 mod groups;
 pub(super) mod preview;
 mod saved;
@@ -38,6 +39,8 @@ struct Group {
     description: String,
     archived: bool,
     members: Vec<Member>,
+    #[serde(default)]
+    exposures: Vec<exposures::Exposure>,
 }
 
 fn invalid(message: &str) -> ApiError {

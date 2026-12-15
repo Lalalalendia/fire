@@ -103,10 +103,24 @@ function report(parent,data){
   table(checks,["Договор","Версия","Расчёт","Оценка на дату","Состояние"],data.reconciliation.map(row=>[
     row.label,String(row.revision),fmt(row.model_principal),fmt(row.same_date_valuation),(statuses[row.status]??row.status)+(row.active_on_date?"":" · вне периода участия")
   ]));parent.append(checks);
+  if(data.exposures?.length){
+    const area=node("section",undefined,"panel stack");area.dataset.fundingExposure="";
+    area.append(node("h4","Другие долговые обязательства"),node("p","Долги по оценке или записи распределённого кредита. Эти суммы не включены в расчёт графиков и эффективных ставок датированных договоров.","muted-copy"));
+    table(area,["Источник","Долг перед банком","Экономическая доля","Дата остатка","Состояние"],data.exposures.map(row=>{
+      const bank=row.lines.find(line=>line.component==="bank_debt");
+      return [row.label,fmt(bank?.included),fmt(bank?.economic_bank_debt),bank?.valued_on??"—",
+        !row.same_date?"Нет остатка на дату":row.warnings.length?"Есть замечания сверки":"Остаток на дату"];
+    }));
+    table(area,["Валюта","Долг по модели","Другие долги","Учтённый долг перед банками","Номинальные требования","Личные долги","Средства участников"],data.debt_exposure_totals.map(row=>[
+      row.currency,fmt(row.modeled_dated_debt),fmt(row.other_bank_debt),fmt(row.bank_debt_subtotal),fmt(row.nominal_receivables),fmt(row.personal_debt),fmt(row.held_liability)
+    ]));
+    if(!data.debt_exposure_complete)area.append(node("p","Итог неполон или требует сверки. Отсутствующие и устаревшие остатки не заменяются нулём.","muted-copy"));
+    parent.append(area);
+  }
   if(data.assets.length){
     table(parent,["Связанный актив","Оценка на дату"],data.assets.map(row=>[row.label,fmt(row.same_date_value)]));
     if(data.asset_coverage){const r=data.asset_coverage;table(parent,["Стоимость активов","Расчётный долг","Условный капитал","Долг / стоимость"],[[fmt(r.asset_value),fmt(r.modeled_debt),fmt(r.equity),percent(r.debt_to_value_percent)]]);}
-    else parent.append(node("p","Общий показатель покрытия недоступен: нужны оценки всех активов и одна валюта долга и активов.","muted-copy"));
+    else parent.append(node("p",data.exposures?.length?"Покрытие группы с дополнительными долгами требует отдельной сверки.":"Общий показатель покрытия недоступен: нужны оценки всех активов и одна валюта долга и активов.","muted-copy"));
     parent.append(node("p","Связь с активом не подтверждает юридический залог.","muted-copy"));
   }
   if(a){
@@ -140,7 +154,7 @@ function report(parent,data){
     }
     chart(parent,a);calendar(parent,a);
     const original=node("details");original.append(node("summary","Исходный график"));calendar(original,p);parent.append(original);
-  }else{chart(parent,p);calendar(parent,p);}
+  }else if(p.contracts.length){chart(parent,p);calendar(parent,p);}
 }
 
 function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[]){
@@ -362,7 +376,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
     request.as_of=fields(el).as_of;
     const data=await state.api(endpoint+"/preview",request);
     if(!state.active()||!output.isConnected)return;
-    show(data,request);editor(data.baseline);
+    show(data,request);if(data.baseline.contracts.length)editor(data.baseline);else alternatives.replaceChildren();
   }));
   const date=field(formEl,"as_of","Дата расчёта",{type:"date",value:request.as_of});date.min=snapshot.starts_on;
   formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,output);
@@ -404,13 +418,18 @@ function previewPanel(parent,state,snapshot,group,endpoint){
 }
 function groupEditor(parent,state,snapshot,endpoint,group,done){
   parent.replaceChildren();const candidates=snapshot.members.filter(m=>m.kind==="object"&&["loan","mortgage","property","portfolio"].includes(m.object_kind));
-  const rows=node("div",undefined,"stack"),byId=new Map((group?.members??[]).map(row=>[row.object_id,row]));
+  const rows=node("div",undefined,"stack"),extra=node("div",undefined,"stack"),byId=new Map((group?.members??[]).map(row=>[row.object_id,row]));
+  const exposureCandidates=snapshot.members.filter(m=>m.kind==="distributed_loan"||
+    (m.kind==="object"&&["loan","mortgage","credit_card","installment","margin"].includes(m.object_kind)));
+  const missingExposure=()=> (group?.exposures??[]).some(row=>!exposureCandidates.some(m=>m.kind===row.kind&&m.id===row.id));
   const el=form(parent,"funding-group-edit",group?"Новая версия группы":"Новая группа финансирования",formEl=>state.run(async()=>{
     const v=fields(formEl),members=[...rows.children].filter(row=>row.selected.checked).map(row=>row.read());
     const missing=(group?.members??[]).filter(row=>!candidates.some(m=>m.id===row.object_id));
-    if(missing.length&&!formEl.querySelector("[name=confirm_removed]")?.checked)throw Error("Подтвердите исключение отсутствующих записей.");
+    if((missing.length||missingExposure())&&!formEl.querySelector("[name=confirm_removed]")?.checked)throw Error("Подтвердите исключение отсутствующих записей.");
+    const exposures=[...extra.querySelectorAll("input[type=checkbox]:checked")].map(el=>el.source);
+    if(exposures.some(row=>row.kind==="object"&&members.some(m=>m.object_id===row.id)))throw Error("Выберите договор как график или как отдельный остаток, не оба варианта.");
     const saved=await state.api(endpoint,{id:group?.id??crypto.randomUUID(),group_revision:group?.revision??0,
-      situation_revision:snapshot.revision,label:v.label,description:v.description,archived:formEl.querySelector("[name=archived]").checked,members});
+      situation_revision:snapshot.revision,label:v.label,description:v.description,archived:formEl.querySelector("[name=archived]").checked,members,exposures});
     if(state.active()&&parent.isConnected)await done(saved);
   }));
   field(el,"label","Название",{value:group?.label??""}).maxLength=120;
@@ -420,7 +439,7 @@ function groupEditor(parent,state,snapshot,endpoint,group,done){
     label.append(input,node("span",title));p.append(label);return input;
   };
   checkbox(el,"archived","Архивная группа",group?.archived??false);
-  if((group?.members??[]).some(row=>!candidates.some(m=>m.id===row.object_id)))
+  if(missingExposure()||(group?.members??[]).some(row=>!candidates.some(m=>m.id===row.object_id)))
     checkbox(el,"confirm_removed","Исключить из новой версии записи, отсутствующие в текущем составе");
   for(const m of candidates){
     const previous=byId.get(m.id),contract=["loan","mortgage"].includes(m.object_kind);
@@ -444,7 +463,13 @@ function groupEditor(parent,state,snapshot,endpoint,group,done){
     }
     row.read=()=>({object_id:m.id,role:contract?"contract":"asset",fees:fees(),fees_complete:complete()});rows.append(row);
   }
-  el.append(node("p","Выберите существующие датированные кредиты, ипотеки и связанные активы. Группа не копирует долг и не создаёт платежи.","muted-copy"),rows,button("Сохранить группу",null,"submit"));
+  extra.append(node("h4","Долги без датированного графика"),node("p","Выбирайте распределённый кредит вместо его банковских объектов. Остатки берутся из баланса ситуации; платежи и ставки не додумываются.","muted-copy"));
+  for(const m of exposureCandidates){
+    const control=checkbox(extra,"exposure_"+m.kind+"_"+m.id,m.label+" · только остаток",
+      (group?.exposures??[]).some(row=>row.kind===m.kind&&row.id===m.id));
+    control.source={kind:m.kind,id:m.id};
+  }
+  el.append(node("p","Выберите датированные договоры, активы и дополнительные остатки. Группа не копирует долг и не создаёт платежи.","muted-copy"),rows,extra,button("Сохранить группу",null,"submit"));
 }
 export function fundingPanel(parent,state,snapshot){
   const panel=node("section",undefined,"panel parameters stack");panel.id="situation-funding";

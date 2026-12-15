@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::cabinet::{auth, objects::calculations::scenario_loan};
 
-use super::{ApiError, Cabinet, Role, groups, invalid};
+use super::{ApiError, Cabinet, Role, exposures, groups, invalid};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +60,20 @@ struct Source {
 }
 
 fn calculate(input: &FundingInput) -> Result<FundingProjection, ApiError> {
+    if input.contracts.is_empty() {
+        return Ok(FundingProjection {
+            calculation_version: "cfin-exposure-v1",
+            basis: "no_dated_contracts",
+            as_of: input.as_of,
+            contracts: Vec::new(),
+            totals: Vec::new(),
+            events: Vec::new(),
+            days: Vec::new(),
+            weeks: Vec::new(),
+            months: Vec::new(),
+            years: Vec::new(),
+        });
+    }
     calculate_combined_financing(input).map_err(|error| invalid(&error.to_string()))
 }
 
@@ -181,13 +195,13 @@ pub(in super::super) struct Computed {
 }
 
 pub(in super::super) async fn compute(
-    conn: &mut sqlx::PgConnection,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     profile: Uuid,
     situation: Uuid,
     id: Uuid,
     request: &Request,
 ) -> Result<Computed, ApiError> {
-    let group = groups::load(conn, profile, situation, id, Some(request.revision)).await?;
+    let group = groups::load(tx, profile, situation, id, Some(request.revision)).await?;
     let starts_on: NaiveDate = sqlx::query_scalar(
         "SELECT starts_on FROM financial_situation_revisions
          WHERE profile_id=$1 AND situation_id=$2 AND revision=$3",
@@ -195,7 +209,7 @@ pub(in super::super) async fn compute(
     .bind(profile)
     .bind(situation)
     .bind(group.situation_revision)
-    .fetch_one(&mut *conn)
+    .fetch_one(&mut **tx)
     .await?;
     if request.as_of < starts_on {
         return Err(invalid("Дата раньше начала выбранной ситуации."));
@@ -206,7 +220,7 @@ pub(in super::super) async fn compute(
         .bind(id)
         .bind(group.revision)
         .bind(request.as_of)
-        .fetch_all(&mut *conn)
+        .fetch_all(&mut **tx)
         .await?;
     let mut input = FundingInput {
         as_of: request.as_of,
@@ -308,7 +322,13 @@ pub(in super::super) async fn compute(
                 "remaining_fees_delta":money(b.remaining_fees.amount-a.remaining_fees.amount),
                 "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
         }).collect();
-    let asset_coverage = if !asset_values.is_empty()
+    let reconciled_dated = reconciliation
+        .iter()
+        .all(|row| row["status"] == "principal_matches" && row["active_on_date"] == true);
+    let exposure_report =
+        exposures::report(tx, profile, situation, &group, &baseline, reconciled_dated).await?;
+    let asset_coverage = if group.exposures.is_empty()
+        && !asset_values.is_empty()
         && baseline.totals.len() == 1
         && asset_values
             .iter()
@@ -333,6 +353,8 @@ pub(in super::super) async fn compute(
     let mut result = json!({"group":group,"baseline":baseline,"alternative":changes,
         "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
         "allocation_days":allocation_days,"refinance_chain":refinance_chain,
+        "exposures":exposure_report.rows,"debt_exposure_totals":exposure_report.totals,
+        "debt_exposure_complete":exposure_report.complete,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
         "liquidity_effect":"not_applied","accounting_effect":"none"});

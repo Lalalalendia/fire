@@ -443,6 +443,32 @@ const liquidityWarnings={
   future_ledger_entries_excluded:"Проводки после даты факта не включены автоматически в прогноз",
   held_funds_conservative_reserve:"Неиспользованные деньги участников зарезервированы консервативно"
 };
+function stressPanel(parent,state,snapshot,data){
+  const area=node("div",undefined,"stack");parent.append(area);
+  const request={revision:snapshot.revision,as_of:data.as_of,through:data.through,person_id:data.person_id,changes:[]};
+  const endpoint=path(snapshot.id)+"/scenario-preview";
+  area.append(button("Подготовить стресс-тест ликвидности",()=>state.run(async()=>{
+    const base=await state.api(endpoint,request);if(!state.active()||!area.isConnected)return;
+    area.replaceChildren(node("p","Стресс-тест: неполученные и задержанные поступления, дополнительные расходы. Остатки долгов и стоимость активов не изменяются.","muted-copy"));
+    const result=node("div",undefined,"stack");result.id="situation-stress-result";
+    const el=form(area,"situation-stress-form","Стресс-тест ликвидности",el=>state.run(async()=>{
+      const v=fields(el),selected=direction=>[...el.querySelectorAll('[data-stress-direction="'+direction+'"]:checked')].map(e=>e.value);
+      const stress_cases=[{label:"Проверка ликвидности",receipt_plan_ids:selected("in"),expense_plan_ids:selected("out"),receipt_cut_bps:Math.round(Number(v.cut)*100),receipt_delay_days:Number(v.delay),expense_increase_bps:Math.round(Number(v.increase)*100)}];
+      const answer=await state.api(endpoint,{...request,baseline_token:base.scenario.baseline_token,stress_cases});if(!state.active()||!area.isConnected)return;
+      const row=answer.scenario.stress_cases[0],fmt=formatMoney;result.replaceChildren(node("h4","Стресс-результат"));
+      table(result,["Валюта","Потерянные поступления","За горизонтом","Дополнительные расходы","Изменение денег"],row.cash_effects.map(e=>[e.currency,fmt(e.lost_receipts),fmt(e.deferred_receipts),fmt(e.extra_expenses),fmt(e.closing_cash_delta)]));
+      table(result,["Счёт","Остаток к концу","Минимум","Первый разрыв"],row.projection.accounts.map(a=>[a.label,fmt(a.result.expected.closing),fmt(a.result.expected.minimum),a.result.expected.first_shortfall??"Нет"]));
+      table(result,["Валюта","Остаток к концу","Первый разрыв","Уход ниже резерва"],row.projection.currencies.map(a=>[a.expected.opening.currency,fmt(a.expected.closing),a.expected.first_shortfall??"Нет",a.expected.first_below_reserve??"Нет"]));
+    }));
+    for(const [name,title,max,step] of [["cut","Неполученная доля, %",100,0.01],["delay","Задержка, дней",366,1],["increase","Удорожание расходов, %",100,0.01]]){const f=field(el,name,title,{type:"number",value:"0"});f.min="0";f.max=String(max);f.step=String(step);}
+    for(const plan of base.plans.filter(p=>String(p.amount).startsWith("-")||p.due_on>=base.as_of)){
+      const label=node("label",undefined,"inline-field"),check=node("input");check.type="checkbox";check.value=plan.id;check.dataset.stressDirection=String(plan.amount).startsWith("-")?"out":"in";
+      label.append(check,node("span",plan.due_on+" · "+plan.label+" · "+formatMoney({amount:plan.amount,currency:plan.currency})));el.append(label);
+    }
+    el.append(button("Рассчитать стресс-тест",null,"submit"));area.append(result);
+  })));
+}
+
 function liquidityPanel(parent,state,snapshot){
   const panel=node("section",undefined,"panel parameters stack");panel.id="situation-liquidity";
   const output=node("div",undefined,"stack");output.id="situation-liquidity-result";
@@ -496,6 +522,7 @@ function liquidityPanel(parent,state,snapshot){
           row.due_on<data.as_of?"Просроченный расход на дату факта":"По сроку"
         ]));output.append(detail);
       }
+      if(data.plans.length)stressPanel(output,state,snapshot,data);
       reconciliationSummary(output,data);
       if(data.warnings.length||data.distributed_warnings.length){
         output.append(node("h4","Ограничения прогноза"));

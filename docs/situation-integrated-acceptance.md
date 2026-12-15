@@ -46,3 +46,16 @@ portfolio, sole ownership, same-currency direct bank refinancing.
 Several independent products/portfolios and currencies may coexist;
 no implied rights to shared assets, implicit FX, partial payoff or
 automatic margin calls. The calculation does not execute transactions.
+
+## Visual review
+
+The initial browser artifact exposed a real small-screen usability defect:
+the inherited aggressive word wrapping broke financial amounts and headings,
+and the fixed-width graph required horizontal scrolling. The correction
+keeps date and formatted money cells intact, gives table columns readable
+minimum widths with local scrolling, and uses a vertical directed graph
+with four neighbors per page on compact screens (12 on wide screens).
+The integration test now checks the graph's horizontal fit, money/date
+cell geometry, local scrolling, and captures the opened market and stress
+details rather than only the start of the report. Visual review of the
+new artifact and all required CI checks remain release gates.

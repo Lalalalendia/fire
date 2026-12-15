@@ -194,6 +194,17 @@ for(const width of [375,1440]){
             el.querySelector("h3")?.textContent==="Сквозной финансовый сценарий").querySelector("button").click());
         await wait(visible("#situation-graph"),"Graph");
         assert.ok(await run(()=>document.querySelector("#situation-graph").textContent.includes("экономических связей: 1")));
+        const geometry=await run(()=>{
+            const frame=document.querySelector("#situation-graph-frame"),graph=frame.querySelector("svg");
+            const bounds=frame.getBoundingClientRect();
+            const visible=[...graph.querySelectorAll("[data-graph-node]")].every(node=>{
+                const r=node.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;
+            });
+            return {layout:graph.dataset.graphLayout,visible,scrolls:frame.scrollWidth>frame.clientWidth+1};
+        });
+        assert.equal(geometry.layout,width===375?"compact":"wide");
+        assert.equal(geometry.visible,true,"Graph nodes fit horizontally");
+        assert.equal(geometry.scrolls,false,"Graph does not need horizontal scrolling");
         await b.capture(join(folder,width+"-integrated-graph.png"),"#situation-graph");
         await click("#situation-saved-scenarios button","Обновить список вариантов");
         await wait(visible('[data-saved-scenario="'+saved.id+'"]'),"Saved combined scenario");
@@ -201,7 +212,22 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#situation-saved-detail').textContent.includes('Стресс-результат: Участник не платит')","Saved integrated results");
         assert.ok(await run(()=>["Портфель и маржа: результаты","Риск невозврата требований","Рефинансирование"].every(text=>
             document.querySelector("#situation-saved-detail").textContent.includes(text))));
+        const tables=await run(()=>{
+            const cells=[...document.querySelectorAll("#situation-saved-detail td.data")].filter(cell=>cell.getClientRects().length);
+            return {count:cells.length,complete:cells.every(cell=>getComputedStyle(cell).whiteSpace==="nowrap"&&cell.scrollWidth<=cell.clientWidth+1),
+                wide:[...document.querySelectorAll("#situation-saved-detail .scroll")].some(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1)};
+        });
+        assert.ok(tables.count>0);
+        assert.equal(tables.complete,true,"Whole money and date cells");
+        if(width===375)assert.equal(tables.wide,true,"Wide results scroll locally");
         await b.capture(join(folder,width+"-integrated-saved.png"),"#situation-saved-detail");
+        await run(()=>{
+            const detail=[...document.querySelectorAll("#situation-saved-detail details")].find(el=>
+                el.querySelector("summary")?.textContent.includes("Портфель и маржа: результаты"));
+            detail.open=true;detail.dataset.reviewMarket="";
+        });
+        await b.capture(join(folder,width+"-integrated-market-detail.png"),"[data-review-market]");
+        await b.capture(join(folder,width+"-integrated-saved-stress.png"),"#situation-saved-detail [data-stress-result]");
         await submit("#situation-scenario-base",{as_of:today,through:date(3),person_id:""});
         await wait(visible("#situation-scenario-edit"),"Scenario basis");
         await submit("#situation-scenario-edit",{});
@@ -215,7 +241,7 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#situation-scenario-result').textContent.includes('Стресс-результат: Проверка из кабинета')","Alternative stress computed");
         await wait(visible("#situation-scenario-save"),"Stress save controls");
         assert.equal(await run(()=>document.querySelector("#situation-scenario-save button[type=submit]").disabled),false);
-        await b.capture(join(folder,width+"-integrated-stress.png"),"#situation-scenario-result");
+        await b.capture(join(folder,width+"-integrated-stress.png"),"#situation-scenario-result [data-stress-result]");
         await submit("#situation-scenario-save",{saved_id:"",label:"UI стресс "+width});
         await wait("document.querySelector('#situation-scenario-result').textContent.includes('Сохранён вариант')","Stress saved");
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);

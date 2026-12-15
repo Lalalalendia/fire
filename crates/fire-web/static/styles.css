@@ -484,3 +484,13 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 :is(#cabinet-view-distributed, #cabinet-view-situations) .scroll { width: 100%; max-width: 100%; overflow-x: auto; }
 #cabinet-view-distributed code { white-space: normal; overflow-wrap: anywhere; }
 #cabinet-view-distributed input[type="file"] { max-width: 100%; }
+
+/* Situation tables keep complete monetary values and readable column widths.
+   Overflow belongs to the table container, not to the cabinet page. */
+#cabinet-view-situations .scroll > table :is(th, td) {
+  min-width: 7rem; max-width: 18rem; overflow-wrap: break-word; word-break: normal;
+}
+#cabinet-view-situations .scroll > table td.data {
+  white-space: nowrap; overflow-wrap: normal; max-width: none;
+}
+#situation-graph-frame > svg { display: block; max-width: 100%; height: auto; }

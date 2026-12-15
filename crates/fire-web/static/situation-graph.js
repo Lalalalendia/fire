@@ -43,9 +43,12 @@ function groupNeighbors(edges,focus){
   }
   return [...groups.values()].sort((a,b)=>a.direction.localeCompare(b.direction)||a.target.localeCompare(b.target));
 }
-function drawGraph(groups,focus,names,labels,onFocus){
-  const height=Math.max(104,groups.length*74+22),center=height/2;
-  const graphic=svg("svg",{viewBox:"0 0 660 "+height,width:660,height,role:"group",
+function drawGraph(groups,focus,names,labels,onFocus,compact){
+  const width=compact?320:660,cardWidth=compact?250:212;
+  const height=compact?100+groups.length*80:Math.max(104,groups.length*74+22);
+  const center=compact?34:height/2,focusX=compact?58:20,targetX=compact?58:428;
+  const graphic=svg("svg",{viewBox:"0 0 "+width+" "+height,width,height,role:"group",
+    "data-graph-layout":compact?"compact":"wide",
     "aria-label":"Направленный граф ближайших связей","data-situation-graph":""});
   const defs=svg("defs"),marker=svg("marker",{id:"situation-graph-arrow",viewBox:"0 0 10 10",
     refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto-start-reverse"});
@@ -54,9 +57,9 @@ function drawGraph(groups,focus,names,labels,onFocus){
   function card(id,x,y,selected,detail=""){
     const label=names.get(id),group=svg("g",{"data-graph-node":id});
     group.append(svg("title",{},label+(detail?" · "+detail:"")),
-      svg("rect",{x,y:y-25,width:212,height:50,rx:10,fill:selected?"var(--selected-bg)":"var(--surface)",
+      svg("rect",{x,y:y-25,width:cardWidth,height:50,rx:10,fill:selected?"var(--selected-bg)":"var(--surface)",
         stroke:selected?"var(--accent)":"var(--line)","stroke-width":selected?2:1}),
-      svg("text",{x:x+10,y:y-5,fill:"var(--ink)","font-size":14},shorten(label,24)),
+      svg("text",{x:x+10,y:y-5,fill:"var(--ink)","font-size":14},shorten(label,compact?28:24)),
       svg("text",{x:x+10,y:y+14,fill:"var(--muted)","font-size":12},shorten(selected?"Выбранная запись":detail,30)));
     if(!selected){
       group.setAttribute("role","button");group.setAttribute("tabindex","0");
@@ -69,17 +72,20 @@ function drawGraph(groups,focus,names,labels,onFocus){
     return group;
   }
   for(const [index,group] of groups.entries()){
-    const y=48+index*74,out=group.direction==="out";
-    const path=out?`M232 ${center} C315 ${center} 345 ${y} 428 ${y}`:
-      `M428 ${y} C345 ${y} 315 ${center} 232 ${center}`;
+    const y=compact?112+index*80:48+index*74,out=group.direction==="out";
+    const lane=12+index*11,anchor=20+index*9;
+    const path=compact?(out?`M${focusX} ${anchor} H${lane} V${y} H${targetX}`:
+      `M${targetX} ${y} H${lane} V${anchor} H${focusX}`):
+      (out?`M232 ${center} C315 ${center} 345 ${y} 428 ${y}`:
+        `M428 ${y} C345 ${y} 315 ${center} 232 ${center}`);
     const structural=group.edges.every(row=>row.structural);
     graphic.append(svg("path",{d:path,fill:"none",stroke:"var(--muted)","stroke-width":1.5,
       "stroke-dasharray":structural?"5 4":"none","marker-end":"url(#situation-graph-arrow)",
       "data-graph-edge":group.target,"data-direction":group.direction}));
     const title=group.edges.length===1?labels[group.edges[0].kind]:group.edges.length+" связей";
-    graphic.append(card(group.target,428,y,false,(out?"Куда: ":"Откуда: ")+title));
+    graphic.append(card(group.target,targetX,y,false,(out?"Куда: ":"Откуда: ")+title));
   }
-  graphic.append(card(focus,20,center,true));
+  graphic.append(card(focus,focusX,center,true));
   return graphic;
 }
 
@@ -115,7 +121,7 @@ export function graphPanel(parent,snapshot,relations,sourceName){
     names.get(row.from),labels[row.kind],names.get(row.to),row.valid_from+" — "+(row.valid_until??"без окончания")
   ]));else all.append(node("p","Связи на эту дату отсутствуют."));
   panel.append(hint,frame,pages,detail,all);
-  let page=0;
+  let page=0,compact=frame.clientWidth<600;
   function show(){
     const id=focus.value;
     if(!byKey.has(id))return;
@@ -123,15 +129,16 @@ export function graphPanel(parent,snapshot,relations,sourceName){
       edges.filter(row=>row.kind===filter.value);
     const matching=candidates.filter(row=>row.from===id||row.to===id);
     const groups=groupNeighbors(matching,id);
-    const last=Math.max(0,Math.ceil(groups.length/PAGE)-1);
+    const pageSize=compact?4:PAGE;
+    const last=Math.max(0,Math.ceil(groups.length/pageSize)-1);
     page=Math.min(page,last);
     hint.textContent="Выбрано: "+names.get(id)+" · входящих: "+matching.filter(row=>row.to===id).length+
       " · исходящих: "+matching.filter(row=>row.from===id).length;
     frame.replaceChildren();pages.replaceChildren();detail.replaceChildren();
     if(!groups.length){frame.append(node("p","Связей по выбранному фильтру нет."));return;}
-    frame.append(drawGraph(groups.slice(page*PAGE,(page+1)*PAGE),id,names,labels,next=>{
+    frame.append(drawGraph(groups.slice(page*pageSize,(page+1)*pageSize),id,names,labels,next=>{
       focus.value=next;page=0;show();focus.focus();
-    }));
+    },compact));
     if(last){
       const previous=button("Предыдущие",()=>{page--;show();});
       const next=button("Следующие",()=>{page++;show();});
@@ -145,5 +152,11 @@ export function graphPanel(parent,snapshot,relations,sourceName){
   }
   focus.addEventListener("change",()=>{page=0;show();});
   filter.addEventListener("change",()=>{page=0;show();});
+  const observer=new ResizeObserver(()=>{
+    if(!frame.isConnected){observer.disconnect();return;}
+    const next=frame.clientWidth<600;
+    if(next!==compact){compact=next;page=0;show();}
+  });
+  observer.observe(frame);
   show();
 }

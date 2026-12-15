@@ -202,7 +202,8 @@ export function stressPanel(parent,state,snapshot,data){
 export function stressResults(parent,rows){
   const fmt=formatMoney;
   for(const row of rows){
-    const panel=node("section",undefined,"panel stack");panel.append(node("h4","Стресс-результат: "+row.assumptions.label));
+    const panel=node("section",undefined,"panel stack");panel.dataset.stressResult="";
+    panel.append(node("h4","Стресс-результат: "+row.assumptions.label));
     table(panel,["Валюта","Потерянные поступления","За горизонтом","Дополнительные расходы","Изменение денег"],
       row.cash_effects.map(e=>[e.currency,fmt(e.lost_receipts),fmt(e.deferred_receipts),fmt(e.extra_expenses),fmt(e.closing_cash_delta)]));
     table(panel,["Счёт","Остаток к концу","Минимум","Первый разрыв"],

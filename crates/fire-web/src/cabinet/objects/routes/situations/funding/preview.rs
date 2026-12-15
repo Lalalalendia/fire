@@ -4,8 +4,8 @@ use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::{
-    FundingBasis, FundingContract, FundingInput, FundingProjection, LoanRateChange,
-    Money, ScheduledLoanPrepayment, calculate_combined_financing,
+    FundingBasis, FundingContract, FundingInput, FundingProjection, LoanRateChange, Money,
+    ScheduledLoanPrepayment, calculate_combined_financing,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -68,25 +68,45 @@ fn alternative(
     let mut ids = BTreeSet::new();
     for row in changes {
         if !ids.insert(row.object_id)
-            || row.rate_changes.len() > 100 || row.prepayments.len() > 100
+            || row.rate_changes.len() > 100
+            || row.prepayments.len() > 100
             || (row.rate_changes.is_empty() && row.prepayments.is_empty())
-            || row.rate_changes.iter().any(|event| event.effective_on <= input.as_of)
-            || row.prepayments.iter().any(|event| event.date <= input.as_of)
+            || row
+                .rate_changes
+                .iter()
+                .any(|event| event.effective_on <= input.as_of)
+            || row
+                .prepayments
+                .iter()
+                .any(|event| event.date <= input.as_of)
         {
-            return Err(invalid("Изменения должны относиться к уникальным договорам и будущим датам."));
+            return Err(invalid(
+                "Изменения должны относиться к уникальным договорам и будущим датам.",
+            ));
         }
-        let contract = next.contracts.iter_mut().find(|c| c.id == row.object_id.to_string())
+        let contract = next
+            .contracts
+            .iter_mut()
+            .find(|c| c.id == row.object_id.to_string())
             .ok_or_else(|| invalid("Договор отсутствует в группе."))?;
         contract.terms.rate_changes.extend(&row.rate_changes);
         contract.terms.prepayments.extend(&row.prepayments);
     }
     let result = calculate(&next)?;
-    if !baseline.events.iter().filter(|row| row.date <= input.as_of)
+    if !baseline
+        .events
+        .iter()
+        .filter(|row| row.date <= input.as_of)
         .eq(result.events.iter().filter(|row| row.date <= input.as_of))
-        || baseline.contracts.iter().zip(&result.contracts).any(|(a,b)| {
-            a.principal != b.principal || a.accrued_interest != b.accrued_interest
-                || a.annual_percent != b.annual_percent
-        })
+        || baseline
+            .contracts
+            .iter()
+            .zip(&result.contracts)
+            .any(|(a, b)| {
+                a.principal != b.principal
+                    || a.accrued_interest != b.accrued_interest
+                    || a.annual_percent != b.annual_percent
+            })
     {
         return Err(invalid("Изменение затрагивает расчёт до выбранной даты."));
     }
@@ -96,7 +116,7 @@ fn alternative(
 pub(super) async fn preview(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Path((situation,id)): Path<(Uuid,Uuid)>,
+    Path((situation, id)): Path<(Uuid, Uuid)>,
     Json(request): Json<Request>,
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
@@ -126,22 +146,36 @@ pub(super) async fn preview(
         .bind(request.as_of)
         .fetch_all(&mut *tx)
         .await?;
-    let mut input = FundingInput { as_of: request.as_of, contracts: Vec::new() };
+    let mut input = FundingInput {
+        as_of: request.as_of,
+        contracts: Vec::new(),
+    };
     let mut assets = Vec::new();
     let mut asset_values = Vec::new();
     for row in &sources {
-        let member = group.members.iter().find(|m| m.object_id == row.id).ok_or(ApiError::Internal)?;
+        let member = group
+            .members
+            .iter()
+            .find(|m| m.object_id == row.id)
+            .ok_or(ApiError::Internal)?;
         if member.role == Role::Asset {
             let value = row.valuation.as_ref().filter(|_| row.owned).map(|v| v.0);
             asset_values.push(value);
-            assets.push(json!({"id":row.id,"label":row.label,"kind":row.kind,"revision":row.revision,
-                "same_date_value":value,"sole_owned":row.owned,"archived":row.archived}));
+            assets.push(
+                json!({"id":row.id,"label":row.label,"kind":row.kind,"revision":row.revision,
+                "same_date_value":value,"sole_owned":row.owned,"archived":row.archived}),
+            );
             continue;
         }
-        if !row.owned || row.distributed || !matches!(row.kind.as_str(),"loan"|"mortgage") {
-            return Err(invalid("Группа содержит неподдерживаемый договор или договор другого собственника."));
+        if !row.owned || row.distributed || !matches!(row.kind.as_str(), "loan" | "mortgage") {
+            return Err(invalid(
+                "Группа содержит неподдерживаемый договор или договор другого собственника.",
+            ));
         }
-        let settings = row.settings.as_ref().ok_or_else(|| invalid("У договора нет условий."))?;
+        let settings = row
+            .settings
+            .as_ref()
+            .ok_or_else(|| invalid("У договора нет условий."))?;
         let terms = scenario_loan(settings, request.as_of.min(Utc::now().date_naive()))?;
         let basis = if settings["loan_origin"] == "original" {
             FundingBasis::Origination
@@ -181,21 +215,33 @@ pub(super) async fn preview(
                 "remaining_interest_delta":money(b.remaining_interest.amount-a.remaining_interest.amount),
                 "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
         }).collect();
-    let asset_coverage = if !asset_values.is_empty() && baseline.totals.len() == 1
-        && asset_values.iter().all(|value| value.is_some_and(|v| v.currency == baseline.totals[0].currency))
+    let asset_coverage = if !asset_values.is_empty()
+        && baseline.totals.len() == 1
+        && asset_values
+            .iter()
+            .all(|value| value.is_some_and(|v| v.currency == baseline.totals[0].currency))
     {
         let debt = baseline.totals[0].debt;
-        let value: Decimal = asset_values.iter().flatten().map(|value| value.amount).sum();
-        let ratio = (!value.is_zero()).then(|| (debt.amount / value * Decimal::from(100)).round_dp(4));
-        Some(json!({"asset_value":Money::new(value,debt.currency),"modeled_debt":debt,
+        let value: Decimal = asset_values
+            .iter()
+            .flatten()
+            .map(|value| value.amount)
+            .sum();
+        let ratio =
+            (!value.is_zero()).then(|| (debt.amount / value * Decimal::from(100)).round_dp(4));
+        Some(
+            json!({"asset_value":Money::new(value,debt.currency),"modeled_debt":debt,
             "equity":Money::new(value-debt.amount,debt.currency),"debt_to_value_percent":ratio,
-            "basis":"analytical_group_not_legal_collateral"}))
+            "basis":"analytical_group_not_legal_collateral"}),
+        )
     } else {
         None
     };
-    Ok(Json(json!({"group":group,"baseline":baseline,"alternative":changes,
+    Ok(Json(
+        json!({"group":group,"baseline":baseline,"alternative":changes,
         "asset_coverage":asset_coverage,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
-        "liquidity_effect":"not_applied","accounting_effect":"none"})))
+        "liquidity_effect":"not_applied","accounting_effect":"none"}),
+    ))
 }

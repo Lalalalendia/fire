@@ -349,17 +349,19 @@ fn period_rows(days: &[FundingDay], weekly: bool) -> Vec<FundingPeriod> {
             format!("{:04}", day.date.year())
         };
         let zero = Money::new(Decimal::ZERO, day.currency);
-        let row = periods.entry((period.clone(), day.currency)).or_insert(FundingPeriod {
-            period,
-            currency: day.currency,
-            draws: zero,
-            payments: zero,
-            principal_paid: zero,
-            interest_paid: zero,
-            fees: zero,
-            closing_principal: zero,
-            weighted_annual_percent: None,
-        });
+        let row = periods
+            .entry((period.clone(), day.currency))
+            .or_insert(FundingPeriod {
+                period,
+                currency: day.currency,
+                draws: zero,
+                payments: zero,
+                principal_paid: zero,
+                interest_paid: zero,
+                fees: zero,
+                closing_principal: zero,
+                weighted_annual_percent: None,
+            });
         row.draws.amount += day.draws.amount;
         row.payments.amount += day.payments.amount;
         row.principal_paid.amount += day.principal_paid.amount;

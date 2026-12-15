@@ -64,21 +64,31 @@ pub(super) async fn load(
 }
 
 fn validate(input: &Save) -> Result<(), ApiError> {
-    let contracts = input.members.iter().filter(|row| row.role == Role::Contract).count();
+    let contracts = input
+        .members
+        .iter()
+        .filter(|row| row.role == Role::Contract)
+        .count();
     let mut ids = BTreeSet::new();
-    if input.id.is_nil() || !(0..32).contains(&input.group_revision)
-        || !(1..=32).contains(&contracts) || input.members.len() - contracts > 32
+    if input.id.is_nil()
+        || !(0..32).contains(&input.group_revision)
+        || !(1..=32).contains(&contracts)
+        || input.members.len() - contracts > 32
         || input.description.chars().count() > 2000
-        || input.members.iter().any(|row| !ids.insert(row.object_id)
-            || row.fees.len() > 128
-            || (row.role == Role::Asset && (!row.fees.is_empty() || row.fees_complete))
-            || row.fees.iter().any(|fee| {
-                fee.amount.amount <= Decimal::ZERO
-                    || fee.amount.amount > Decimal::from(1_000_000_000_000_u64)
-                    || fee.amount.amount.normalize().scale() > 2
-            }))
+        || input.members.iter().any(|row| {
+            !ids.insert(row.object_id)
+                || row.fees.len() > 128
+                || (row.role == Role::Asset && (!row.fees.is_empty() || row.fees_complete))
+                || row.fees.iter().any(|fee| {
+                    fee.amount.amount <= Decimal::ZERO
+                        || fee.amount.amount > Decimal::from(1_000_000_000_000_u64)
+                        || fee.amount.amount.normalize().scale() > 2
+                })
+        })
     {
-        return Err(invalid("Проверьте состав группы, версии и допущения по комиссиям."));
+        return Err(invalid(
+            "Проверьте состав группы, версии и допущения по комиссиям.",
+        ));
     }
     Ok(())
 }
@@ -151,7 +161,9 @@ pub(super) async fn save(
     .fetch_one(&mut *tx)
     .await?;
     if matched != input.members.len() as i64 {
-        return Err(invalid("Выберите датированные кредиты и активы из состава ситуации."));
+        return Err(invalid(
+            "Выберите датированные кредиты и активы из состава ситуации.",
+        ));
     }
     let revision = stored + 1;
     sqlx::query(
@@ -186,7 +198,9 @@ pub(super) async fn save(
     .await?;
     let group = load(&mut tx, profile, situation, input.id, Some(revision)).await?;
     tx.commit().await?;
-    Ok(Json(serde_json::to_value(group).map_err(|_| ApiError::Internal)?))
+    Ok(Json(
+        serde_json::to_value(group).map_err(|_| ApiError::Internal)?,
+    ))
 }
 
 pub(super) async fn list(
@@ -216,19 +230,21 @@ pub(super) async fn list(
 pub(super) async fn get(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Path((situation,id)): Path<(Uuid,Uuid)>,
+    Path((situation, id)): Path<(Uuid, Uuid)>,
     Query(query): Query<Selected>,
 ) -> Result<Json<Value>, ApiError> {
     let profile = auth::profile(&cabinet, &headers).await?;
     let mut conn = cabinet.pool.acquire().await?;
     let group = load(&mut conn, profile, situation, id, query.revision).await?;
-    Ok(Json(serde_json::to_value(group).map_err(|_| ApiError::Internal)?))
+    Ok(Json(
+        serde_json::to_value(group).map_err(|_| ApiError::Internal)?,
+    ))
 }
 
 pub(super) async fn history(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Path((situation,id)): Path<(Uuid,Uuid)>,
+    Path((situation, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<Value>, ApiError> {
     let profile = auth::profile(&cabinet, &headers).await?;
     let rows: Vec<Value> = sqlx::query_scalar(

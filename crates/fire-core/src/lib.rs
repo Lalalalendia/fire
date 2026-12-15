@@ -101,10 +101,6 @@ pub use distributed_statement::{
     DistributedStatementPayment, MAX_STATEMENT_ROWS, statement_payment_candidates,
     validate_statement_id, validate_statement_payments,
 };
-pub use statement_debt::{
-    StatementDebtComparison, StatementDebtInput, StatementDebtPath, StatementDebtPoint,
-    StatementDebtProjection, StatementDebtRate, StatementDebtStep, compare_statement_debt,
-};
 pub use loan::{LoanKind, LoanPayment, LoanTerms, Prepayment, PrepaymentMode, loan_schedule};
 pub use loan_balance::LoanPayoffPayment;
 pub use loan_calendar::{
@@ -116,6 +112,10 @@ pub use money::{CalculationError, Currency, Money, allocate_balance, allocate_mo
 pub use savings::{
     SavingsCredit, SavingsInput, SavingsMovement, SavingsPayment, SavingsRateChange, SavingsValue,
     calculate_savings, calculate_savings_from_ledger, calculate_savings_with_plans,
+};
+pub use statement_debt::{
+    StatementDebtComparison, StatementDebtInput, StatementDebtPath, StatementDebtPoint,
+    StatementDebtProjection, StatementDebtRate, StatementDebtStep, compare_statement_debt,
 };
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

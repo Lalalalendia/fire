@@ -165,7 +165,12 @@ fn project(
                 let from = previous.max(rate.effective_on.pred_opt().ok_or(
                     CalculationError::InvalidDate("начало условной ставки"),
                 )?);
-                step.interest = money(rate.day_count.interest(balance.principal, rate.annual_percent, from, step.date));
+                step.interest = money(rate.day_count.interest(
+                    balance.principal,
+                    rate.annual_percent,
+                    from,
+                    step.date,
+                ));
             }
         }
         points.push(balance.apply(&step)?);

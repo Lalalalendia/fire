@@ -185,6 +185,43 @@ assert.deepEqual(await get("/export"),before,"Preview must not modify any loan, 
 const refiSaved=await post(path+"/scenarios",{id:randomUUID(),scenario_revision:0,label:"Рефинансирование",request:refiRequest});
 assert.deepEqual(refiSaved.result,refi);
 assert.deepEqual((await get(path+"/scenarios/"+refiSaved.id)).result,refi);
+// Compose an ordinary loan with the same distributed borrower account.
+const ordinary=await object("loan","Обычный кредит в общем финансировании");
+await post("/objects/"+ordinary,{revision:1,label:"Обычный кредит в общем финансировании",archived:false,
+    settings:{type:"dated_loan",loan_origin:"original",balance_on:today,terms:{
+        principal:money(120000),annual_percent:"0",issued_on:today,first_payment:day,months:2,
+        kind:"equal_principal",day_count:"actual_365_fixed",as_of:today}}});
+await post("/objects/"+ordinary+"/valuations",{valued_on:today,value:money(120000)});
+await post("/objects/"+ordinary+"/schedule",{revision:(await get("/objects/"+ordinary)).revision,
+    account_id:account,starts_on:today});
+const jointId=randomUUID(),jointPath="/situations/"+jointId,jointPreview=jointPath+"/scenario-preview";
+await post("/situations",{id:jointId,definition:{label:"Общий контур двух кредитов",starts_on:today,
+    members:[member("object",bank),member("object",card),member("distributed_loan",dist),
+        member("person",a),member("person",b),member("object",ordinary)]}});
+const jointGroup=randomUUID(),groupPath=jointPath+"/funding-groups/"+jointGroup;
+await post(jointPath+"/funding-groups",{id:jointGroup,group_revision:0,situation_revision:1,label:"CFIN",
+    members:[{object_id:ordinary,role:"contract",fees:[],fees_complete:true}]});
+const fundingRequest={revision:1,as_of:today,amendments:[{object_id:ordinary,prepayments:[
+    {date:date(1),amount:money(60000),mode:"reduce_term"}]}]};
+const fundingReport=await post(groupPath+"/preview",fundingRequest),jointBase=await post(jointPreview,base);
+const fundingPlan=jointBase.plans.find(p=>p.id!==receiptPlan&&p.id!==bankPlan&&p.due_on===day&&Number(p.amount)===-60000);
+assert.ok(fundingPlan);
+const jointRequest={...base,baseline_token:jointBase.scenario.baseline_token,distributed_amendments:[amendment],
+    funding:{group_id:jointGroup,request:fundingRequest,preview_token:fundingReport.preview_token}};
+const jointBefore=await get("/export");
+const joint=await post(jointPreview,jointRequest);
+assert.equal(joint.scenario.scope,"cash_and_combined_products");
+assert.deepEqual(joint.scenario.distributed_effects,result.scenario.distributed_effects);
+eq(joint.scenario.distributed_baseline.currencies[0].expected.closing,34000000);
+eq(joint.scenario.alternative.currencies[0].expected.closing,4000000);
+eq(joint.scenario.funding_effect.effects[0].cash_delta,-6000000);
+assert.deepEqual(joint.scenario.funding_effect.verified_plan_ids,[fundingPlan.id]);
+// The same amount and date are not sufficient authority to claim a
+// different product's bank plan. Both adapters otherwise have a valid base.
+await call(jointPreview,422,{cookie,body:{...jointRequest,distributed_amendments:[
+    {...amendment,baseline_plan_ids:[receiptPlan,fundingPlan.id]}]}});
+assert.deepEqual(await get("/export"),jointBefore);
+
 // Saved scenario retains the exact calculation. Later plan matches invalidate the baseline.
 const id=randomUUID(),saved=await post(path+"/scenarios",{id,scenario_revision:0,label:"Досрочное погашение",request});
 assert.deepEqual(saved.result,result);

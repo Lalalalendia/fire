@@ -26,3 +26,10 @@ scenarios, exact independent cash account totals, duplicate loan rejection
 and immutable saved results. Additional manual debt exposures still
 require explicit schedules; no repayment principal, APR or grace period
 is inferred from a credit-card balance.
+
+A distributed borrower fixture additionally shares one cash account
+between the ordinary and distributed loans. The baseline and alternative
+respect their gross amounts and participant-held reserve. Attempting to
+substitute the ordinary loan's equal-value, equal-date plan for the
+distributed bank plan is rejected. Mobile and desktop browser tests
+attach a saved calculation through the existing SITUATION scenario UI.

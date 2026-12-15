@@ -195,6 +195,27 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
         await b.capture(join(folder,width+"-market-scenario.png"),"#situation-scenario-result");
+        await b.navigate(origin+"/cabinet#situations","Boolean(document.querySelector('#cabinet-view-situations')?.getClientRects().length)");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('CFIN и брокер')","Combined situation list");
+        await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
+            el.querySelector("h3")?.textContent==="CFIN и брокер").querySelector("button").click());
+        await wait("Boolean(document.querySelector('#situation-scenario-base')?.getClientRects().length)","Combined situation open");
+        await submit("#situation-scenario-base",{as_of:today,through:date(3),person_id:""});
+        await wait("Boolean(document.querySelector('[data-scenario-funding-editor]')?.getClientRects().length)","Funding selector");
+        const fundingClick=label=>run(label=>[...document.querySelectorAll("[data-scenario-funding-editor] button")].find(el=>el.textContent===label).click(),label);
+        await fundingClick("Загрузить группы финансирования");
+        await wait("Boolean(document.querySelector('[name=scenario_funding_group]')?.getClientRects().length)","Funding groups loaded");
+        await run(id=>{const el=document.querySelector("[name=scenario_funding_group]");el.value=id;el.dispatchEvent(new Event("change",{bubbles:true}));},jointGroup);
+        await fundingClick("Найти расчёты группы");
+        await wait("Boolean(document.querySelector('[name=scenario_funding_calculation]')?.getClientRects().length)","Funding calculations loaded");
+        await run(id=>{const el=document.querySelector("[name=scenario_funding_calculation]");el.value=id;el.dispatchEvent(new Event("change",{bubbles:true}));},storedFunding.id);
+        await fundingClick("Подключить расчёт");
+        await wait("document.querySelector('[data-scenario-funding-editor]').textContent.includes('Подключён: CFIN: досрочный взнос')","Saved CFIN attached");
+        await submit("#situation-scenario-edit",{});
+        await wait("Boolean(document.querySelector('[data-scenario-funding-result]')?.getClientRects().length)","Funding applied to cash forecast");
+        assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+        assert.deepEqual(b.errors,[]);
+        await b.capture(join(folder,width+"-cfin-scenario-composition.png"),"#situation-scenario-result");
     }finally{await b.close();}
 }
 console.log("Market scenarios: exact gross cash replacement, fee and debt conservation, position delta, saved history, stale and ownership guards, 375/1440 browser PASS");

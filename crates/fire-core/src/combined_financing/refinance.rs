@@ -283,9 +283,16 @@ pub fn calculate_refinance_chain(
     input: &FundingInput,
     steps: &[FundingRefinanceStep],
 ) -> Result<FundingRefinanceChainResult, CalculationError> {
-    let ChainParts { projection, settlements, .. } = chain_parts(input, steps)?;
+    let ChainParts {
+        projection,
+        settlements,
+        ..
+    } = chain_parts(input, steps)?;
     let alternative = finish_chain(projection, &settlements)?;
-    Ok(FundingRefinanceChainResult { alternative, settlements })
+    Ok(FundingRefinanceChainResult {
+        alternative,
+        settlements,
+    })
 }
 
 pub(super) struct ChainParts {
@@ -329,7 +336,11 @@ pub(super) fn chain_parts(
         settlements.push(settlement);
         last = step.on;
     }
-    Ok(ChainParts { input: next, projection, settlements })
+    Ok(ChainParts {
+        input: next,
+        projection,
+        settlements,
+    })
 }
 
 pub(super) fn finish_chain(
@@ -339,5 +350,9 @@ pub(super) fn finish_chain(
     for settlement in settlements {
         mark_internal(&mut projection, settlement)?;
     }
-    Ok(assemble(projection.as_of, projection.contracts, projection.events))
+    Ok(assemble(
+        projection.as_of,
+        projection.contracts,
+        projection.events,
+    ))
 }

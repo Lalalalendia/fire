@@ -480,9 +480,21 @@ const feeBase={revision:1,as_of:today,through:date(20)},feeScenario=feeUrl+"/sce
 const withoutFee=await post(feeScenario,feeBase);
 const fundingFee={group_id:feeGroup,request:feeRequest,preview_token:feePreview.preview_token};
 await call(feeScenario,422,{cookie,body:{...feeBase,baseline_token:withoutFee.scenario.baseline_token,funding:fundingFee}});
-const feePlan=(await post("/objects/"+feeLoan+"/movements",{
-    id:randomUUID(),account_id:feeAccount,date:date(5),label:"Комиссия 50",amount:"-50",kind:"planned"
-})).ids[0];
+const feeMovementPath="/objects/"+feeLoan+"/movements";
+const feeMovement={id:randomUUID(),account_id:feeAccount,date:date(5),label:"Комиссия 50",amount:"-50",kind:"planned"};
+const beforeFeeMovement=await get("/export");
+for(const invalid of [feeMovement,{...feeMovement,separate_fee:true,amount:"50"},
+    {...feeMovement,separate_fee:true,account_id:accountA},{...feeMovement,separate_fee:true,occurrences:2},
+    {...feeMovement,separate_fee:true,kind:"actual"}])
+    await call(feeMovementPath,422,{cookie,body:invalid});
+await call("/objects/"+card+"/movements",422,{cookie,body:{...feeMovement,separate_fee:true}});
+await call(feeMovementPath,404,{cookie:other,body:{...feeMovement,separate_fee:true}});
+assert.deepEqual(await get("/export"),beforeFeeMovement);
+const feePlan=(await post(feeMovementPath,{...feeMovement,separate_fee:true})).ids[0];
+assert.deepEqual((await post(feeMovementPath,{...feeMovement,separate_fee:true})).ids,[feePlan]);
+const feeRows=(await get(feeMovementPath+"?from="+today+"&through="+date(60))).rows;
+assert.equal(feeRows.filter(row=>row.generated).length,2);
+assert.equal(feeRows.find(row=>row.id===feePlan).generated,false);
 const withFee=await post(feeScenario,feeBase);
 const feeRefresh=await post(feeGroupUrl+"/preview",feeRequest);
 const feeVariant={...feeBase,baseline_token:withFee.scenario.baseline_token,
@@ -501,13 +513,44 @@ eq(feeResult.projection.accounts.find(row=>row.id===feeAccount).result.expected.
 eq(feeResult.scenario.alternative.accounts.find(row=>row.id===feeAccount).result.expected.closing,45000);
 assert.deepEqual(await get("/export"),feeBefore);
 await post("/objects/"+feeLoan+"/movements",{
-    id:randomUUID(),account_id:feeAccount,date:date(5),label:"Несогласованная комиссия",amount:"-1",kind:"planned"
+    id:randomUUID(),account_id:feeAccount,date:date(5),label:"Несогласованная комиссия",amount:"-1",kind:"planned",separate_fee:true
 });
 const extraFeeBase=await post(feeScenario,feeBase);
 const extraFeePreview=await post(feeGroupUrl+"/preview",feeRequest);
 await call(feeScenario,422,{cookie,body:{...feeVariant,baseline_token:extraFeeBase.scenario.baseline_token,
     funding:{...fundingFee,preview_token:extraFeePreview.preview_token}}});
 console.log("CFIN fees: exact separate linked owner-paid fees, unchanged fee plans, no duplicate outflow and missing/extra rejection PASS");
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const selector="#object-movement-form",label="Комиссия UI "+width;
+    try{
+        await b.navigate(origin+"/cabinet","Boolean(document.querySelector('#object-access')?.getClientRects().length)");
+        await run((login,password)=>{
+            const form=document.querySelector("#object-access");
+            form.elements.mode.value="login";form.elements.login.value=login;form.elements.password.value=password;
+            form.requestSubmit();
+        },login,password);
+        await b.wait("!document.querySelector('#object-workspace').hidden","Logged in");
+        await b.navigate(origin+"/cabinet/objects/"+feeLoan,"document.querySelector('#object-movement-form button[type=submit]')?.textContent==='Добавить комиссию' && document.querySelector('#object-movement-form [name=account_id]')?.value==="+JSON.stringify(feeAccount));
+        assert.ok(await run(selector=>{
+            const f=document.querySelector(selector);
+            return Boolean(f.getClientRects().length)&&["kind","direction","account_id","occurrences"].every(name=>f.elements[name].disabled);
+        },selector));
+        await b.capture(join(folder,width+"-funding-fee.png"),selector);
+        await run((selector,label,date)=>{
+            const f=document.querySelector(selector);f.elements.label.value=label;f.elements.amount.value="1.25";f.elements.date.value=date;f.requestSubmit();
+        },selector,label,date(6));
+        await b.wait("document.querySelector('#object-movement-rows').textContent.includes("+JSON.stringify(label)+")","Fee recorded");
+        const rows=(await get(feeMovementPath+"?from="+today+"&through="+date(60))).rows;
+        const row=rows.find(row=>row.label===label);
+        assert.equal(Number(row.amount),-1.25);assert.equal(row.generated,false);assert.equal(row.account_id,feeAccount);
+        assert.equal(rows.filter(row=>row.generated).length,2);
+        await post(feeMovementPath+"/planned/"+row.id+"/remove",{});
+        assert.ok(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+        assert.deepEqual(b.errors,[]);
+    }finally{await b.close();}
+}
 
 // Joint risk: ordered rate/refinance/allocation strategy, explicit card
 // debt path, 25% property decline, and a 50% income cut plus delay.

@@ -11,6 +11,7 @@ export async function showMovements(object,people,api,report) {
   const panel=$("object-movements");
   const actual=["income","expense","property","other"].includes(object.kind);
   const plannedOnly=["loan","mortgage","deposit","savings","credit_card","installment","portfolio","margin"].includes(object.kind);
+  const feeOnly=Boolean(object.schedule_binding)&&["loan","mortgage"].includes(object.kind);
   panel.hidden=(!actual&&!plannedOnly)||(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"));
   $("object-movement-rows").replaceChildren();
   $("object-movement-totals").replaceChildren();
@@ -26,12 +27,12 @@ export async function showMovements(object,people,api,report) {
   const direction=["expense","loan","mortgage","credit_card","installment","margin"].includes(object.kind)?"out":"in";
   function resetEditor() {
     editing=null;
-    movementForm.elements.kind.disabled=false;
-    movementSubmit.textContent="Добавить движение";
+    movementForm.elements.kind.disabled=feeOnly;
+    movementSubmit.textContent=feeOnly?"Добавить комиссию":"Добавить движение";
     cancel.hidden=true;
     correctionContext(movementForm,null);
     movementFeedback(movementForm);
-    $("object-repeat").hidden=movementForm.elements.kind.value!=="planned";
+    $("object-repeat").hidden=feeOnly||movementForm.elements.kind.value!=="planned";
   }
   resetEditor();
   cancel.onclick=()=>{
@@ -47,10 +48,13 @@ export async function showMovements(object,people,api,report) {
   movementForm.elements.direction.value=direction;
   movementForm.elements.kind.querySelector('option[value="actual"]').disabled=!actual;
   movementForm.elements.kind.value=actual?"actual":"planned";
-  movementForm.hidden=Boolean(object.schedule_binding);
+  movementForm.hidden=Boolean(object.schedule_binding)&&!feeOnly;
+  movementForm.elements.direction.disabled=feeOnly;
+  movementForm.elements.account_id.disabled=feeOnly;
+  movementForm.elements.occurrences.disabled=feeOnly;
   periodForm.elements.from.value=localDate(first);
   periodForm.elements.through.value=localDate(last);
-  $("object-repeat").hidden=movementForm.elements.kind.value!=="planned";
+  $("object-repeat").hidden=feeOnly||movementForm.elements.kind.value!=="planned";
   const active=people.filter(p=>!p.archived);
   $("object-cash-person").hidden=active.length<=1;
   cashForm.elements.person_id.replaceChildren(...active.map(p=>new Option(p.label,p.id)));
@@ -63,7 +67,8 @@ export async function showMovements(object,people,api,report) {
     const select=movementForm.elements.account_id, previous=select.value;
     select.replaceChildren(new Option("Выбрать денежный счёт",""),...accounts.map(a=>
       new Option(a.label+" · "+a.currency+" · "+(names.get(a.person_id)??"Я"),a.id)));
-    if(accounts.some(a=>a.id===previous))select.value=previous;
+    if(feeOnly)select.value=object.schedule_binding.account_id;
+    else if(accounts.some(a=>a.id===previous))select.value=previous;
   }
   async function loadRows() {
     const query=new URLSearchParams(new FormData(periodForm));
@@ -167,20 +172,21 @@ export async function showMovements(object,people,api,report) {
     };
   }
   movementForm.elements.kind.onchange=()=>{
-    $("object-repeat").hidden=movementForm.elements.kind.value!=="planned";
+    $("object-repeat").hidden=feeOnly||movementForm.elements.kind.value!=="planned";
   };
   bind(movementForm,async fields=>{
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount)||Number(amount)<=0)throw new Error("Укажите положительную сумму до двух знаков.");
-    const body={account_id:fields.account_id,date:fields.date,label:fields.label,
-      amount:fields.direction==="out"?"-"+amount:amount};
+    const body={account_id:feeOnly?object.schedule_binding.account_id:fields.account_id,date:fields.date,label:fields.label,
+      amount:feeOnly||fields.direction==="out"?"-"+amount:amount};
     const correcting=editing;
     if(correcting){
       await api(path+"/"+correcting.id+"/corrections",{revision:correcting.revision,...body});
       resetEditor();
     }else{
-      body.kind=fields.kind;
-      body.occurrences=fields.kind==="planned"?Number(fields.occurrences):1;
+      body.kind=feeOnly?"planned":fields.kind;
+      body.occurrences=feeOnly?1:fields.kind==="planned"?Number(fields.occurrences):1;
+      if(feeOnly)body.separate_fee=true;
       const key=JSON.stringify(body);
       if(pending?.key!==key)pending={id:crypto.randomUUID(),key};
       await api(path,{id:pending.id,...body});pending=null;
@@ -195,7 +201,7 @@ export async function showMovements(object,people,api,report) {
   bind(cashForm,async fields=>{
     const account=await api("/accounts",{kind:"cash",label:fields.label,currency:fields.currency,person_id:fields.person_id||null});
     cashForm.elements.label.value="";await loadAccounts();
-    movementForm.elements.account_id.value=account.id;
+    if(!feeOnly)movementForm.elements.account_id.value=account.id;
     report("Денежный счёт создан.");
   });
   bind(periodForm,loadRows);

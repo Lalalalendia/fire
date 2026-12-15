@@ -44,7 +44,15 @@ pub(super) fn verify_plans(
     changes: &[Change],
     context: &Context<'_>,
 ) -> Result<BTreeSet<Uuid>, ApiError> {
-    Ok(verify_plans_with_fees(source, account, expected, &BTreeMap::new(), changes, context)?.installments)
+    Ok(verify_plans_with_fees(
+        source,
+        account,
+        expected,
+        &BTreeMap::new(),
+        changes,
+        context,
+    )?
+    .installments)
 }
 
 pub(super) struct VerifiedPlans {
@@ -114,17 +122,24 @@ pub(super) fn verify_plans_with_fees(
         ));
     }
     if &actual_fees != expected_fees || !ids.is_disjoint(&fees) {
-        return Err(invalid("Отдельные связанные комиссии должны точно совпадать с допущениями CFIN."));
+        return Err(invalid(
+            "Отдельные связанные комиссии должны точно совпадать с допущениями CFIN.",
+        ));
     }
     if changes.iter().any(|change| match change {
-        Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => ids.contains(plan_id) || fees.contains(plan_id),
+        Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => {
+            ids.contains(plan_id) || fees.contains(plan_id)
+        }
         _ => false,
     }) {
         return Err(invalid(
             "Не изменяйте вручную планы кредита, пересчитанного в сценарии.",
         ));
     }
-    Ok(VerifiedPlans { installments: ids, fees })
+    Ok(VerifiedPlans {
+        installments: ids,
+        fees,
+    })
 }
 
 fn preserves_past(

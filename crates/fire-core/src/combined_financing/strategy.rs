@@ -6,8 +6,8 @@ use crate::CalculationError;
 use super::allocation::allocate_input;
 use super::refinance::{ChainParts, chain_parts, finish_chain};
 use super::{
-    FundingAllocation, FundingAllocationDay, FundingInput, FundingProjection,
-    FundingRefinanceStep, FundingSettlement, calculate_combined_financing,
+    FundingAllocation, FundingAllocationDay, FundingInput, FundingProjection, FundingRefinanceStep,
+    FundingSettlement, calculate_combined_financing,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -27,7 +27,11 @@ pub fn calculate_funding_strategy(
     steps: &[FundingRefinanceStep],
     allocation: Option<&FundingAllocation>,
 ) -> Result<FundingStrategyResult, CalculationError> {
-    let ChainParts { input: mut next, mut projection, settlements } = if steps.is_empty() {
+    let ChainParts {
+        input: mut next,
+        mut projection,
+        settlements,
+    } = if steps.is_empty() {
         ChainParts {
             input: input.clone(),
             projection: calculate_combined_financing(input)?,
@@ -39,25 +43,45 @@ pub fn calculate_funding_strategy(
     let mut allocation_days = Vec::new();
     let mut allocation_after = None;
     if let Some(request) = allocation {
-        let boundary = next.contracts.iter().flat_map(|row| row.terms.prepayments.iter().map(|event| event.date))
-            .chain(settlements.iter().map(|row| row.on)).fold(input.as_of, NaiveDate::max);
+        let boundary = next
+            .contracts
+            .iter()
+            .flat_map(|row| row.terms.prepayments.iter().map(|event| event.date))
+            .chain(settlements.iter().map(|row| row.on))
+            .fold(input.as_of, NaiveDate::max);
         next.as_of = boundary;
         let (mut allocated, result) = allocate_input(&next, request)?;
         allocated.as_of = input.as_of;
         let revised = calculate_combined_financing(&allocated)?;
-        if !projection.events.iter().filter(|row| row.date <= boundary)
+        if !projection
+            .events
+            .iter()
+            .filter(|row| row.date <= boundary)
             .eq(revised.events.iter().filter(|row| row.date <= boundary))
-            || projection.contracts.iter().zip(&revised.contracts).any(|(a,b)| {
-                a.id != b.id || a.principal != b.principal || a.accrued_interest != b.accrued_interest
-                    || a.annual_percent != b.annual_percent
-            })
+            || projection
+                .contracts
+                .iter()
+                .zip(&revised.contracts)
+                .any(|(a, b)| {
+                    a.id != b.id
+                        || a.principal != b.principal
+                        || a.accrued_interest != b.accrued_interest
+                        || a.annual_percent != b.annual_percent
+                })
         {
-            return Err(CalculationError::InvalidTerms("распределение изменяет фиксированные этапы"));
+            return Err(CalculationError::InvalidTerms(
+                "распределение изменяет фиксированные этапы",
+            ));
         }
         projection = revised;
         allocation_days = result.days;
         allocation_after = Some(boundary);
     }
     let alternative = finish_chain(projection, &settlements)?;
-    Ok(FundingStrategyResult { alternative, settlements, allocation_days, allocation_after })
+    Ok(FundingStrategyResult {
+        alternative,
+        settlements,
+        allocation_days,
+        allocation_after,
+    })
 }

@@ -117,12 +117,21 @@ fn amended_input(
                 "Изменения должны относиться к уникальным договорам и будущим датам.",
             ));
         }
-        let closes = chain.iter().filter(|step| step.targets.iter().any(|target|
-            target.contract_id == row.object_id.to_string() && target.mode.is_none()
-        )).map(|step| step.on).min();
-        if closes.is_some_and(|on| row.rate_changes.iter().any(|event| event.effective_on >= on)
-            || row.prepayments.iter().any(|event| event.date >= on))
-            || refinance.is_some_and(|request| {
+        let closes = chain
+            .iter()
+            .filter(|step| {
+                step.targets.iter().any(|target| {
+                    target.contract_id == row.object_id.to_string() && target.mode.is_none()
+                })
+            })
+            .map(|step| step.on)
+            .min();
+        if closes.is_some_and(|on| {
+            row.rate_changes
+                .iter()
+                .any(|event| event.effective_on >= on)
+                || row.prepayments.iter().any(|event| event.date >= on)
+        }) || refinance.is_some_and(|request| {
             request
                 .targets
                 .iter()
@@ -314,20 +323,40 @@ pub(in super::super) async fn compute(
     let baseline = calculate(&input)?;
     let mut refinance_chain = Vec::new();
     let mut allocation_after = None;
-    let (changes, refinance_settlement, allocation_days) = if let Some(strategy) = &request.strategy {
-        if !request.amendments.is_empty() || request.refinance.is_some()
-            || !request.refinance_chain.is_empty() || request.allocation.is_some()
-            || (strategy.amendments.is_empty() && strategy.refinance_chain.is_empty() && strategy.allocation.is_none())
+    let (changes, refinance_settlement, allocation_days) = if let Some(strategy) = &request.strategy
+    {
+        if !request.amendments.is_empty()
+            || request.refinance.is_some()
+            || !request.refinance_chain.is_empty()
+            || request.allocation.is_some()
+            || (strategy.amendments.is_empty()
+                && strategy.refinance_chain.is_empty()
+                && strategy.allocation.is_none())
         {
-            return Err(invalid("Составная стратегия должна задавать единственный порядок изменений."));
+            return Err(invalid(
+                "Составная стратегия должна задавать единственный порядок изменений.",
+            ));
         }
-        let next = amended_input(&input, &strategy.amendments, None, &strategy.refinance_chain)?;
-        let result = calculate_funding_strategy(&next, &strategy.refinance_chain, strategy.allocation.as_ref())
-            .map_err(|error| invalid(&error.to_string()))?;
+        let next = amended_input(
+            &input,
+            &strategy.amendments,
+            None,
+            &strategy.refinance_chain,
+        )?;
+        let result = calculate_funding_strategy(
+            &next,
+            &strategy.refinance_chain,
+            strategy.allocation.as_ref(),
+        )
+        .map_err(|error| invalid(&error.to_string()))?;
         preserves_opening(&baseline, &result.alternative, input.as_of)?;
         refinance_chain = result.settlements;
         allocation_after = result.allocation_after;
-        (Some(result.alternative), None, strategy.allocation.as_ref().map(|_| result.allocation_days))
+        (
+            Some(result.alternative),
+            None,
+            strategy.allocation.as_ref().map(|_| result.allocation_days),
+        )
     } else if !request.refinance_chain.is_empty() {
         if !request.amendments.is_empty()
             || request.refinance.is_some()

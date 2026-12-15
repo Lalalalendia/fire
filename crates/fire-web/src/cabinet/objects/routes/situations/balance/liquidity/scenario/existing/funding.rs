@@ -208,9 +208,18 @@ pub(in super::super) fn apply(
         let before = cash(baseline, &position.id, position.currency, context)?;
         let after = cash(alternative, &position.id, position.currency, context)?;
         if before.fees != after.fees {
-            return Err(invalid("Изменение комиссий действующего договора требует отдельного сценария."));
+            return Err(invalid(
+                "Изменение комиссий действующего договора требует отдельного сценария.",
+            ));
         }
-        let ids = loan::verify_plans_with_fees(source, account, &before.payments, &before.fees, &[], context)?;
+        let ids = loan::verify_plans_with_fees(
+            source,
+            account,
+            &before.payments,
+            &before.fees,
+            &[],
+            context,
+        )?;
         for id in ids.installments.iter().chain(&ids.fees) {
             if !verified.insert(*id) {
                 return Err(invalid("Один план связан с несколькими договорами группы."));

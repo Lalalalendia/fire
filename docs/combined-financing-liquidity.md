@@ -56,3 +56,9 @@ hypothetical successor fee remains an explicitly generated outflow.
 The same-day fee fixture distinguishes a 50 fee from a 500 installment,
 keeps the original fee identity when replacing the debt payment, and
 rejects missing and surplus manual plans.
+
+For a loan or mortgage with an automatic schedule, the object movement form
+allows an explicit one-off owner-paid fee (`separate_fee: true`) on the bound
+cash account. It is an expense and a non-generated plan. Regular manual
+installments remain forbidden while the schedule is bound. Fees are not
+regenerated, and must be reconciled or removed before rebinding the schedule.

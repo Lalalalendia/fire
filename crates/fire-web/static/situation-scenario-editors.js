@@ -278,6 +278,34 @@ export function statementDebtEditor(parent,source,request,accounts){
     const from=field(panel,"statement_rate_from","Начало условной ставки",{type:"date",value:shift(request.as_of,1)});
     from.min=shift(request.as_of,1);from.max=request.through;
     const basis=field(panel,"statement_day_count","Дневная база",{options:[["actual_365_fixed","Actual/365"],["actual_by_calendar_year","По календарному году"]],value:"actual_365_fixed"});
+    const rules=node("details");rules.append(node("summary","Льготный период и минимальные платежи"));
+    rules.append(node("p","Условная ставка задаёт дату начисления при нарушении льготы. При выполнении указанной суммы до срока проценты по моделируемому телу не начисляются до конца льготного периода. Штрафы не додумываются.","muted-copy"));
+    const graceAmount=field(rules,"statement_grace_amount","Сумма для льготы (необязательно)",{required:false});
+    const graceDue=field(rules,"statement_grace_due","Срок льготы",{type:"date",value:request.through,required:false});
+    graceDue.min=shift(request.as_of,1);graceDue.max=request.through;
+    const minima=node("div",undefined,"stack");rules.append(minima);
+    function addMinimum(){
+      if(minima.children.length>=24)return;
+      const row=node("div",undefined,"event-editor stack");
+      const after=field(row,"minimum_after","Платежи после",{type:"date",value:request.as_of});
+      const due=field(row,"minimum_due","До даты включительно",{type:"date",value:request.through});
+      const kind=field(row,"minimum_kind","Правило",{options:[["fixed","Фиксированная сумма"],["percent_of_statement","Процент от выписки с нижней границей"]],value:"fixed"});
+      const amount=field(row,"minimum_amount","Сумма / остаток выписки",{value:"0"});
+      const percent=field(row,"minimum_percent","Процент",{value:"0"});
+      const floor=field(row,"minimum_floor","Нижняя граница",{value:"0"});
+      const toggle=()=>{percent.disabled=kind.value==="fixed";floor.disabled=percent.disabled;};
+      kind.addEventListener("change",toggle);toggle();
+      row.read=()=>{
+        const bps=kind.value==="fixed"?0n:cents(percent.value);
+        if(bps<0n||bps>10000n)throw Error("Процент должен быть от 0 до 100.");
+        return {after:after.value,due_on:due.value,rule:kind.value==="fixed"?
+          {kind:"fixed",amount:money(amount.value,currency)}:
+          {kind:"percent_of_statement",statement_balance:money(amount.value,currency),
+            percent_bps:Number(bps),floor:money(floor.value,currency)}};
+      };
+      row.append(button("Убрать правило",()=>row.remove()));minima.append(row);
+    }
+    rules.append(button("+ Минимальный платёж",addMinimum));panel.append(rules);
     function add(date=shift(request.as_of,1),payment="0"){
       if(list.children.length>=366)return;
       const row=node("div",undefined,"event-editor stack");
@@ -291,7 +319,9 @@ export function statementDebtEditor(parent,source,request,accounts){
     for(const [date,amount] of [...amounts.entries()].sort())add(date,exact(amount));
     panel.append(list,button("+ Добавить дату начислений / платежа",()=>add()));parent.append(panel);
     return ()=>({rate:rate.value.trim()?{annual_percent:decimal(rate.value,8),effective_on:from.value,day_count:basis.value}:null,
-      steps:[...list.children].map(row=>row.read())});
+      steps:[...list.children].map(row=>row.read()),
+      ...(graceAmount.value.trim()?{grace:{pay_by:graceDue.value,required_payment:money(graceAmount.value,currency)}}:{}),
+      ... (minima.children.length?{minimums:[...minima.children].map(row=>row.read())}:{})});
   }
   const base=path("baseline","Базовый график (платежи сверяются с планами)");
   const alt=path("alternative","Альтернативный график");
@@ -315,6 +345,11 @@ export function statementDebtResults(parent,rows){
     ]);
     for(const [title,p] of [["Базовые даты",a],["Альтернативные даты",b]]){
       detail.append(node("h4",title));
+      if(p.grace){const g=p.grace;
+        table(detail,["Срок льготы","Требуется","Внесено","Условие","Начало процентов"],[[g.pay_by,fmt(g.required_payment),fmt(g.paid),g.met?"Выполнено":"Не выполнено",g.interest_from??"—"]]);
+      }
+      if(p.minimums?.length)table(detail,["После","До","Минимум","Внесено","Недостаёт"],p.minimums.map(r=>[
+        r.after,r.due_on,fmt(r.required),fmt(r.paid),fmt(r.shortfall)]));
       table(detail,["Дата","Проценты","Комиссии","Платёж","Остаток долга"],p.points.map(v=>[
         v.date,fmt(v.interest),fmt(v.fees),fmt(v.payment),fmt(v.debt)]));
     }

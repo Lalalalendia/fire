@@ -44,8 +44,26 @@ pub(super) fn verify_plans(
     changes: &[Change],
     context: &Context<'_>,
 ) -> Result<BTreeSet<Uuid>, ApiError> {
+    Ok(verify_plans_with_fees(source, account, expected, &BTreeMap::new(), changes, context)?.installments)
+}
+
+pub(super) struct VerifiedPlans {
+    pub installments: BTreeSet<Uuid>,
+    pub fees: BTreeSet<Uuid>,
+}
+
+pub(super) fn verify_plans_with_fees(
+    source: &Source,
+    account: Uuid,
+    expected: &BTreeMap<NaiveDate, Decimal>,
+    expected_fees: &BTreeMap<NaiveDate, Decimal>,
+    changes: &[Change],
+    context: &Context<'_>,
+) -> Result<VerifiedPlans, ApiError> {
     let mut actual = BTreeMap::<NaiveDate, Decimal>::new();
+    let mut actual_fees = BTreeMap::<NaiveDate, Decimal>::new();
     let mut ids = BTreeSet::new();
+    let mut fees = BTreeSet::new();
     for row in &source.linked_plans {
         if row.due_on <= context.date {
             if row.matched_at_fact != row.amount.abs() || row.matched_total != row.matched_at_fact {
@@ -55,8 +73,7 @@ pub(super) fn verify_plans(
             }
             continue;
         }
-        if !row.generated
-            || !row.matched_total.is_zero()
+        if !row.matched_total.is_zero()
             || row.account_id != account
             || !row.amount.is_sign_negative()
         {
@@ -79,25 +96,35 @@ pub(super) fn verify_plans(
                 "Исходный план кредита расходится с денежным прогнозом.",
             ));
         }
-        if !ids.insert(row.id) {
+        // Generated repayments and separately linked owner-paid fees
+        // must reconcile independently, even on the same calendar date.
+        let (target_ids, target_amounts) = if row.generated {
+            (&mut ids, &mut actual)
+        } else {
+            (&mut fees, &mut actual_fees)
+        };
+        if !target_ids.insert(row.id) {
             return Err(ApiError::Internal);
         }
-        *actual.entry(row.due_on).or_default() += row.amount;
+        *target_amounts.entry(row.due_on).or_default() += row.amount;
     }
     if &actual != expected {
         return Err(invalid(
             "Сначала сформируйте и проверьте автоматический график кредита.",
         ));
     }
+    if &actual_fees != expected_fees || !ids.is_disjoint(&fees) {
+        return Err(invalid("Отдельные связанные комиссии должны точно совпадать с допущениями CFIN."));
+    }
     if changes.iter().any(|change| match change {
-        Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => ids.contains(plan_id),
+        Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => ids.contains(plan_id) || fees.contains(plan_id),
         _ => false,
     }) {
         return Err(invalid(
             "Не изменяйте вручную планы кредита, пересчитанного в сценарии.",
         ));
     }
-    Ok(ids)
+    Ok(VerifiedPlans { installments: ids, fees })
 }
 
 fn preserves_past(

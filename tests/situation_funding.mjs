@@ -413,3 +413,53 @@ for(const width of [375,1440]){
 }
 assert.deepEqual(await get(url+"/balance?revision=2&on="+today),originalBalance);
 console.log("CFIN: immutable groups, date-specific schedule, exact currency and cash totals, XIRR, alternative isolation, source reconciliation, 375/1440 browser PASS");
+
+// Existing owner-paid fees must reconcile independently from generated
+// installment plans, even when both debit on the same date.
+const feeLoan=await loan("loan","Кредит с будущей комиссией",1000,date(-10),date(5),2);
+const feeCash=await object("cash","Счёт комиссии CFIN");
+const feeAccount=(await post("/objects/"+feeCash+"/cash",{revision:1,action:"create",currency:"RUB",
+    opening_balance:{date:date(-15),amount:"1500"}})).account_id;
+await post("/objects/"+feeLoan+"/schedule",{revision:(await get("/objects/"+feeLoan)).revision,
+    account_id:feeAccount,starts_on:today});
+const feeSit=randomUUID(),feeUrl="/situations/"+feeSit,feeGroup=randomUUID();
+await post("/situations",{id:feeSit,definition:{label:"Сверка комиссии",starts_on:date(-15),
+    members:[feeLoan,feeCash].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))}});
+const feeGroupUrl=feeUrl+"/funding-groups/"+feeGroup;
+await post(feeUrl+"/funding-groups",{id:feeGroup,group_revision:0,situation_revision:1,label:"Комиссия",
+    members:[{...contract(feeLoan),fees:[{date:date(5),amount:money(50)}]}]});
+const feeRequest={revision:1,as_of:today,amendments:[{object_id:feeLoan,prepayments:[
+    {date:date(1),amount:money(500),mode:"reduce_term"}]}]};
+const feePreview=await post(feeGroupUrl+"/preview",feeRequest);
+const feeBase={revision:1,as_of:today,through:date(20)},feeScenario=feeUrl+"/scenario-preview";
+const withoutFee=await post(feeScenario,feeBase);
+const fundingFee={group_id:feeGroup,request:feeRequest,preview_token:feePreview.preview_token};
+await call(feeScenario,422,{cookie,body:{...feeBase,baseline_token:withoutFee.scenario.baseline_token,funding:fundingFee}});
+const feePlan=(await post("/objects/"+feeLoan+"/movements",{
+    id:randomUUID(),account_id:feeAccount,date:date(5),label:"Комиссия 50",amount:"-50",kind:"planned"
+})).ids[0];
+const withFee=await post(feeScenario,feeBase);
+const feeRefresh=await post(feeGroupUrl+"/preview",feeRequest);
+const feeVariant={...feeBase,baseline_token:withFee.scenario.baseline_token,
+    funding:{...fundingFee,preview_token:feeRefresh.preview_token}};
+const feeBefore=await get("/export");
+const feeResult=await post(feeScenario,feeVariant);
+const feeEffect=feeResult.scenario.funding_effect;
+assert.deepEqual(feeEffect.verified_fee_plan_ids,[feePlan]);
+assert.equal(feeEffect.verified_plan_ids.length,2);
+assert.equal(feeEffect.replaced_plan_ids.length,1);
+assert.ok(!feeEffect.replaced_plan_ids.includes(feePlan));
+assert.equal(feeResult.scenario.alternative_plans.filter(row=>row.id===feePlan).length,1);
+eq(feeEffect.effects[0].baseline_cash,-55000);
+eq(feeEffect.effects[0].alternative_cash,-105000);
+eq(feeResult.projection.accounts.find(row=>row.id===feeAccount).result.expected.closing,95000);
+eq(feeResult.scenario.alternative.accounts.find(row=>row.id===feeAccount).result.expected.closing,45000);
+assert.deepEqual(await get("/export"),feeBefore);
+await post("/objects/"+feeLoan+"/movements",{
+    id:randomUUID(),account_id:feeAccount,date:date(5),label:"Несогласованная комиссия",amount:"-1",kind:"planned"
+});
+const extraFeeBase=await post(feeScenario,feeBase);
+const extraFeePreview=await post(feeGroupUrl+"/preview",feeRequest);
+await call(feeScenario,422,{cookie,body:{...feeVariant,baseline_token:extraFeeBase.scenario.baseline_token,
+    funding:{...fundingFee,preview_token:extraFeePreview.preview_token}}});
+console.log("CFIN fees: exact separate linked owner-paid fees, unchanged fee plans, no duplicate outflow and missing/extra rejection PASS");

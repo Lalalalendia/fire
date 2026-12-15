@@ -116,7 +116,9 @@ pub use savings::{
 };
 pub use statement_debt::{
     StatementDebtComparison, StatementDebtInput, StatementDebtPath, StatementDebtPoint,
-    StatementDebtProjection, StatementDebtRate, StatementDebtStep, compare_statement_debt,
+    StatementDebtProjection, StatementDebtRate, StatementDebtStep, StatementGrace,
+    StatementGraceReport, StatementMinimum, StatementMinimumReport, StatementMinimumRule,
+    compare_statement_debt,
 };
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

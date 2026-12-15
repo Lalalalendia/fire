@@ -42,3 +42,17 @@ aggregate cannot hide the second account's deficit. Manual prepayment
 replacement, both stale tokens, missing/wrong account, conflicting
 edits, owner isolation, exact unchanged export and real mobile/desktop
 browser path are also exercised.
+
+## Existing owner-paid fees
+
+Original contract fees inside the cash horizon must be separately linked
+non-generated outflow plans on the contract's bound cash account. Reconcile
+them by date, currency and exact gross amount independently from generated
+repayments; all must be fully unpaid. Fees already represented by a plan
+stay unchanged when replacing amortization. Report verified fee plan IDs.
+Reject missing, extra, matched or consumed plans and changes to existing
+fee assumptions in an alternative; no silent double-count. A new
+hypothetical successor fee remains an explicitly generated outflow.
+The same-day fee fixture distinguishes a 50 fee from a 500 installment,
+keeps the original fee identity when replacing the debt payment, and
+rejects missing and surplus manual plans.

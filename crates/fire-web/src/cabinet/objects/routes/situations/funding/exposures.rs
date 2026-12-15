@@ -58,7 +58,9 @@ pub(super) async fn validate(
     .fetch_one(&mut **tx)
     .await?;
     if count != exposures.len() as i64 {
-        return Err(invalid("Выберите долги из состава ситуации. Для распределённого кредита выберите сам кредит, не банковский объект."));
+        return Err(invalid(
+            "Выберите долги из состава ситуации. Для распределённого кредита выберите сам кредит, не банковский объект.",
+        ));
     }
     Ok(())
 }
@@ -139,7 +141,9 @@ pub(super) async fn report(
     let mut rows = Vec::new();
     if !group.exposures.is_empty() {
         if baseline.as_of > Utc::now().date_naive() {
-            return Err(invalid("Для остатков других долгов выберите дату не позже сегодняшней."));
+            return Err(invalid(
+                "Для остатков других долгов выберите дату не позже сегодняшней.",
+            ));
         }
         let selected: Vec<Selected> = sqlx::query_as(
             "SELECT e.member_kind AS kind,e.member_id AS id,coalesce(o.label,d.label) AS label,
@@ -160,21 +164,36 @@ pub(super) async fn report(
         .bind(baseline.as_of)
         .fetch_all(&mut **tx)
         .await?;
-        let snapshot = balance::owned_snapshot(tx, profile, situation, group.situation_revision, baseline.as_of).await?;
+        let snapshot = balance::owned_snapshot(
+            tx,
+            profile,
+            situation,
+            group.situation_revision,
+            baseline.as_of,
+        )
+        .await?;
         let lines = snapshot["lines"].as_array().ok_or(ApiError::Internal)?;
         let warnings = snapshot["warnings"].as_array().ok_or(ApiError::Internal)?;
         let excluded = snapshot["excluded"].as_array().ok_or(ApiError::Internal)?;
         for source in selected {
             let id = json!(source.id);
-            let belongs = |row: &&Value| row["source"]["kind"] == source.kind
-                && row["source"]["id"] == id;
+            let belongs =
+                |row: &&Value| row["source"]["kind"] == source.kind && row["source"]["id"] == id;
             let source_lines: Vec<_> = lines.iter().filter(belongs).cloned().collect();
             let source_warnings: Vec<_> = warnings.iter().filter(belongs).cloned().collect();
             let source_excluded: Vec<_> = excluded.iter().filter(belongs).cloned().collect();
-            let parsed: Vec<Line> = source_lines.iter().cloned()
-                .map(serde_json::from_value).collect::<Result<_,_>>().map_err(|_| ApiError::Internal)?;
-            let bank: Vec<_> = parsed.iter().filter(|row| row.component == "bank_debt").collect();
-            let same_date = source.active_on_date && bank.len() == 1
+            let parsed: Vec<Line> = source_lines
+                .iter()
+                .cloned()
+                .map(serde_json::from_value)
+                .collect::<Result<_, _>>()
+                .map_err(|_| ApiError::Internal)?;
+            let bank: Vec<_> = parsed
+                .iter()
+                .filter(|row| row.component == "bank_debt")
+                .collect();
+            let same_date = source.active_on_date
+                && bank.len() == 1
                 && parsed.iter().all(|row| row.valued_on == baseline.as_of);
             complete &= same_date && source_warnings.is_empty() && source_excluded.is_empty();
             if same_date {
@@ -197,10 +216,12 @@ pub(super) async fn report(
                     }
                 }
             }
-            rows.push(json!({"kind":source.kind,"id":source.id,"label":source.label,
+            rows.push(
+                json!({"kind":source.kind,"id":source.id,"label":source.label,
                 "product_kind":source.product_kind,"active_on_date":source.active_on_date,
                 "same_date":same_date,"lines":source_lines,"warnings":source_warnings,
-                "excluded":source_excluded,"forecast":"not_in_dated_schedule"}));
+                "excluded":source_excluded,"forecast":"not_in_dated_schedule"}),
+            );
         }
     }
     let totals = totals.into_iter().map(|(currency,total)| {
@@ -212,13 +233,18 @@ pub(super) async fn report(
             "nominal_receivables":money(total.receivables),"personal_debt":money(total.personal_debt),
             "held_liability":money(total.held_liability)})
     }).collect();
-    Ok(Report { rows, totals, complete })
+    Ok(Report {
+        rows,
+        totals,
+        complete,
+    })
 }
 
 pub(super) fn unique(exposures: &[Exposure], member_ids: &BTreeSet<Uuid>) -> bool {
     let mut keys = BTreeSet::new();
     exposures.iter().all(|row| {
-        !row.id.is_nil() && keys.insert((row.kind.name(), row.id))
+        !row.id.is_nil()
+            && keys.insert((row.kind.name(), row.id))
             && (row.kind != Kind::Object || !member_ids.contains(&row.id))
     })
 }

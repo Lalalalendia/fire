@@ -204,7 +204,16 @@ pub(super) async fn save(
     .bind(SqlJson(&input.members))
     .execute(&mut *tx)
     .await?;
-    exposures::insert(&mut tx, profile, situation, input.id, revision, latest, &input.exposures).await?;
+    exposures::insert(
+        &mut tx,
+        profile,
+        situation,
+        input.id,
+        revision,
+        latest,
+        &input.exposures,
+    )
+    .await?;
     let group = load(&mut tx, profile, situation, input.id, Some(revision)).await?;
     tx.commit().await?;
     Ok(Json(

@@ -117,11 +117,16 @@ fn settle(
         || (full && amount != payoff)
         || (!full && (amount <= interest.amount || amount >= payoff))
     {
-        return Err(CalculationError::InvalidAmount("точная сумма полного или частичного рефинансирования"));
+        return Err(CalculationError::InvalidAmount(
+            "точная сумма полного или частичного рефинансирования",
+        ));
     }
     if full {
         contract.terms.prepayments.retain(|row| row.date < on);
-        contract.terms.rate_changes.retain(|row| row.effective_on <= on);
+        contract
+            .terms
+            .rate_changes
+            .retain(|row| row.effective_on <= on);
     }
     contract.terms.prepayments.push(ScheduledLoanPrepayment {
         date: on,
@@ -146,28 +151,47 @@ pub fn calculate_combined_refinance(
 ) -> Result<FundingRefinanceResult, CalculationError> {
     let step = FundingRefinanceStep {
         on: request.on,
-        targets: request.targets.iter().map(|row| FundingRefinanceTarget {
-            contract_id: row.contract_id.clone(),
-            amount: row.quote,
-            mode: None,
-        }).collect(),
+        targets: request
+            .targets
+            .iter()
+            .map(|row| FundingRefinanceTarget {
+                contract_id: row.contract_id.clone(),
+                amount: row.quote,
+                mode: None,
+            })
+            .collect(),
         successor: request.successor.clone(),
     };
     let mut result = calculate_refinance_chain(input, &[step])?;
-    let settlement = result.settlements.pop().ok_or(CalculationError::InvalidTerms("нет рефинансирования"))?;
-    Ok(FundingRefinanceResult { alternative: result.alternative, settlement })
+    let settlement = result
+        .settlements
+        .pop()
+        .ok_or(CalculationError::InvalidTerms("нет рефинансирования"))?;
+    Ok(FundingRefinanceResult {
+        alternative: result.alternative,
+        settlement,
+    })
 }
 
 fn apply_step(
     input: &mut FundingInput,
     step: &FundingRefinanceStep,
 ) -> Result<FundingSettlement, CalculationError> {
-    if input.contracts.len() >= 32 || step.targets.is_empty()
+    if input.contracts.len() >= 32
+        || step.targets.is_empty()
         || step.targets.len() > input.contracts.len()
         || step.successor.basis != FundingBasis::Origination
         || step.successor.terms.issued_on != step.on
-        || input.contracts.iter().any(|row| row.id == step.successor.id)
-        || step.successor.terms.prepayments.iter().any(|row| row.date <= step.on)
+        || input
+            .contracts
+            .iter()
+            .any(|row| row.id == step.successor.id)
+        || step
+            .successor
+            .terms
+            .prepayments
+            .iter()
+            .any(|row| row.date <= step.on)
     {
         return Err(CalculationError::InvalidTerms("состав рефинансирования"));
     }
@@ -179,7 +203,10 @@ fn apply_step(
         if row.amount.currency != currency || !ids.insert(row.contract_id.as_str()) {
             return Err(CalculationError::InvalidTerms("валюта или повтор договора"));
         }
-        let contract = input.contracts.iter_mut().find(|c| c.id == row.contract_id)
+        let contract = input
+            .contracts
+            .iter_mut()
+            .find(|c| c.id == row.contract_id)
             .ok_or(CalculationError::InvalidTerms("договор рефинансирования"))?;
         targets.push(settle(contract, step.on, row)?);
     }
@@ -208,30 +235,41 @@ fn mark_internal(
     let money = |amount| Money::new(amount, settlement.new_principal.currency);
     for target in &settlement.targets {
         let mut rows = projection.events.iter_mut().filter(|row| {
-            row.contract_id == target.contract_id && row.date == settlement.on
+            row.contract_id == target.contract_id
+                && row.date == settlement.on
                 && row.kind == FundingEventKind::Prepayment
         });
-        let row = rows.next().ok_or(CalculationError::InvalidTerms("нет внутреннего платежа"))?;
+        let row = rows
+            .next()
+            .ok_or(CalculationError::InvalidTerms("нет внутреннего платежа"))?;
         if rows.next().is_some()
             || row.cash.amount != -target.payoff.amount
             || row.cash.currency != target.payoff.currency
             || row.principal_change.amount != -target.principal.amount
             || row.interest_paid != target.interest
         {
-            return Err(CalculationError::InvalidTerms("расхождение внутреннего платежа"));
+            return Err(CalculationError::InvalidTerms(
+                "расхождение внутреннего платежа",
+            ));
         }
         row.kind = FundingEventKind::RefinancePayoff;
         row.cash = money(Decimal::ZERO);
     }
     let mut draws = projection.events.iter_mut().filter(|row| {
-        row.contract_id == settlement.successor_id && row.kind == FundingEventKind::Draw
+        row.contract_id == settlement.successor_id
+            && row.kind == FundingEventKind::Draw
             && row.date == settlement.on
     });
-    let draw = draws.next().ok_or(CalculationError::InvalidTerms("нет нового договора"))?;
-    if draws.next().is_some() || draw.cash != settlement.new_principal
+    let draw = draws
+        .next()
+        .ok_or(CalculationError::InvalidTerms("нет нового договора"))?;
+    if draws.next().is_some()
+        || draw.cash != settlement.new_principal
         || draw.principal_change != settlement.new_principal
     {
-        return Err(CalculationError::InvalidTerms("расхождение нового договора"));
+        return Err(CalculationError::InvalidTerms(
+            "расхождение нового договора",
+        ));
     }
     draw.kind = FundingEventKind::RefinanceOpening;
     draw.cash = money(Decimal::ZERO);
@@ -246,7 +284,9 @@ pub fn calculate_refinance_chain(
     steps: &[FundingRefinanceStep],
 ) -> Result<FundingRefinanceChainResult, CalculationError> {
     if steps.is_empty() || steps.len() > 8 || input.contracts.len() + steps.len() > 32 {
-        return Err(CalculationError::InvalidTerms("число этапов рефинансирования"));
+        return Err(CalculationError::InvalidTerms(
+            "число этапов рефинансирования",
+        ));
     }
     let mut next = input.clone();
     let mut projection = calculate_combined_financing(input)?;
@@ -254,14 +294,21 @@ pub fn calculate_refinance_chain(
     let mut settlements = Vec::new();
     for step in steps {
         if step.on <= last {
-            return Err(CalculationError::InvalidDate("этапы рефинансирования должны идти по возрастающим датам"));
+            return Err(CalculationError::InvalidDate(
+                "этапы рефинансирования должны идти по возрастающим датам",
+            ));
         }
         let settlement = apply_step(&mut next, step)?;
         let revised = calculate_combined_financing(&next)?;
-        if !projection.events.iter().filter(|row| row.date < step.on)
+        if !projection
+            .events
+            .iter()
+            .filter(|row| row.date < step.on)
             .eq(revised.events.iter().filter(|row| row.date < step.on))
         {
-            return Err(CalculationError::InvalidTerms("изменение графика до этапа рефинансирования"));
+            return Err(CalculationError::InvalidTerms(
+                "изменение графика до этапа рефинансирования",
+            ));
         }
         projection = revised;
         settlements.push(settlement);
@@ -271,5 +318,8 @@ pub fn calculate_refinance_chain(
         mark_internal(&mut projection, settlement)?;
     }
     let alternative = assemble(input.as_of, projection.contracts, projection.events);
-    Ok(FundingRefinanceChainResult { alternative, settlements })
+    Ok(FundingRefinanceChainResult {
+        alternative,
+        settlements,
+    })
 }

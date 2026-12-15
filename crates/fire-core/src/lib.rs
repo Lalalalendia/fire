@@ -37,14 +37,14 @@ pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,
-    FundingAllocationStrategy, FundingBasis, FundingBudget, FundingContract, FundingDay,
-    FundingEvent, FundingEventKind, FundingFee, FundingInput, FundingMonth, FundingPayoffQuote,
-    FundingPeriod, FundingPosition, FundingProjection, FundingRate, FundingRateStatus,
-    FundingRefinance, FundingRefinanceChainResult, FundingRefinanceResult, FundingRefinanceStep,
+    FundingAllocationStrategy, FundingAssetStress, FundingBasis, FundingBudget, FundingContract,
+    FundingDay, FundingEvent, FundingEventKind, FundingFee, FundingInput, FundingMonth,
+    FundingPayoffQuote, FundingPeriod, FundingPosition, FundingProjection, FundingRate,
+    FundingRateShock, FundingRateStatus, FundingRateStressCurrency, FundingRefinance,
+    FundingRefinanceChainResult, FundingRefinanceResult, FundingRefinanceStep,
     FundingRefinanceTarget, FundingSettledContract, FundingSettlement, FundingTotals,
     calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
-    calculate_refinance_chain, FundingAssetStress, FundingRateShock, FundingRateStressCurrency,
-    calculate_funding_asset_stress, calculate_funding_rate_stress,
+    calculate_funding_asset_stress, calculate_funding_rate_stress, calculate_refinance_chain,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

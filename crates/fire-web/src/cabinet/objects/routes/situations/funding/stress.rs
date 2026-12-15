@@ -30,26 +30,39 @@ pub(super) fn evaluate(
     let mut results = Vec::new();
     for case in cases {
         let title = case.label.trim();
-        if title.is_empty() || title.chars().count() > 120 || !labels.insert(title)
+        if title.is_empty()
+            || title.chars().count() > 120
+            || !labels.insert(title)
             || (case.rate_shock.is_none() && case.asset_drop_bps.is_none())
         {
             return Err(invalid("Проверьте название и параметры стресс-теста."));
         }
-        let rates = case.rate_shock.as_ref().map(|shock|
-            calculate_funding_rate_stress(input, shock)
-                .map_err(|error| invalid(&error.to_string()))
-        ).transpose()?;
+        let rates = case
+            .rate_shock
+            .as_ref()
+            .map(|shock| {
+                calculate_funding_rate_stress(input, shock)
+                    .map_err(|error| invalid(&error.to_string()))
+            })
+            .transpose()?;
         let asset = if let Some(drop) = case.asset_drop_bps {
-            if !exposures.complete || exposures.totals.len() != 1
-                || assets.is_empty() || assets.iter().any(Option::is_none)
+            if !exposures.complete
+                || exposures.totals.len() != 1
+                || assets.is_empty()
+                || assets.iter().any(Option::is_none)
             {
-                return Err(invalid("Для стресс-теста активов нужны сверенные долги и оценки всех активов на одну дату в одной валюте."));
+                return Err(invalid(
+                    "Для стресс-теста активов нужны сверенные долги и оценки всех активов на одну дату в одной валюте.",
+                ));
             }
-            let debt: Money = serde_json::from_value(exposures.totals[0]["bank_debt_subtotal"].clone())
-                .map_err(|_| ApiError::Internal)?;
+            let debt: Money =
+                serde_json::from_value(exposures.totals[0]["bank_debt_subtotal"].clone())
+                    .map_err(|_| ApiError::Internal)?;
             let marks: Vec<_> = assets.iter().flatten().copied().collect();
-            Some(calculate_funding_asset_stress(&marks, debt, drop)
-                .map_err(|error| invalid(&error.to_string()))?)
+            Some(
+                calculate_funding_asset_stress(&marks, debt, drop)
+                    .map_err(|error| invalid(&error.to_string()))?,
+            )
         } else {
             None
         };

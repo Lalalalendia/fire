@@ -130,6 +130,11 @@ async fn evaluate(
     } else {
         sources::Sources::default()
     };
+    let funding = if let Some(request) = &scenario {
+        scenario::prepare_funding(&mut tx, scope, request).await?
+    } else {
+        None
+    };
     tx.commit().await?;
     let projection = model::project(&accounts, &plans, &reserves, scope.date)?;
     let comparison = if let Some(request) = scenario {
@@ -154,6 +159,7 @@ async fn evaluate(
                 existing: &sources.existing,
                 distributions: &sources.distributions,
                 future_postings: diagnostics.future_postings > 0,
+                funding: funding.as_ref(),
             },
         )?)
     } else {

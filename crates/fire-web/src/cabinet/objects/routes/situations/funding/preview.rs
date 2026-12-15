@@ -31,9 +31,9 @@ struct Amendment {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
-    pub(super) revision: i64,
-    pub(super) as_of: NaiveDate,
+pub(in super::super) struct Request {
+    pub(in super::super) revision: i64,
+    pub(in super::super) as_of: NaiveDate,
     #[serde(default)]
     amendments: Vec<Amendment>,
     refinance: Option<FundingRefinance>,
@@ -165,7 +165,26 @@ pub(super) async fn calculate_preview(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let group = groups::load(&mut tx, profile, situation, id, Some(request.revision)).await?;
+    let computed = compute(&mut tx, profile, situation, id, request).await?;
+    tx.commit().await?;
+    Ok(computed.report)
+}
+
+pub(in super::super) struct Computed {
+    pub situation_revision: i64,
+    pub baseline: FundingProjection,
+    pub alternative: Option<FundingProjection>,
+    pub report: Value,
+}
+
+pub(in super::super) async fn compute(
+    conn: &mut sqlx::PgConnection,
+    profile: Uuid,
+    situation: Uuid,
+    id: Uuid,
+    request: &Request,
+) -> Result<Computed, ApiError> {
+    let group = groups::load(conn, profile, situation, id, Some(request.revision)).await?;
     let starts_on: NaiveDate = sqlx::query_scalar(
         "SELECT starts_on FROM financial_situation_revisions
          WHERE profile_id=$1 AND situation_id=$2 AND revision=$3",
@@ -173,7 +192,7 @@ pub(super) async fn calculate_preview(
     .bind(profile)
     .bind(situation)
     .bind(group.situation_revision)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await?;
     if request.as_of < starts_on {
         return Err(invalid("Дата раньше начала выбранной ситуации."));
@@ -184,7 +203,7 @@ pub(super) async fn calculate_preview(
         .bind(id)
         .bind(group.revision)
         .bind(request.as_of)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await?;
     let mut input = FundingInput {
         as_of: request.as_of,
@@ -231,7 +250,6 @@ pub(super) async fn calculate_preview(
             fees_complete: member.fees_complete,
         });
     }
-    tx.commit().await?;
     let baseline = calculate(&input)?;
     let (changes, refinance_settlement, allocation_days) = if let Some(allocation) =
         &request.allocation
@@ -308,5 +326,10 @@ pub(super) async fn calculate_preview(
     let bytes = serde_json::to_vec(&json!({"input":input,"request":request,"result":result}))
         .map_err(|_| ApiError::Internal)?;
     result["preview_token"] = json!(format!("{:x}", Sha256::digest(bytes)));
-    Ok(result)
+    Ok(Computed {
+        situation_revision: group.situation_revision,
+        baseline,
+        alternative: changes,
+        report: result,
+    })
 }

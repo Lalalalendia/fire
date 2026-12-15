@@ -1,3 +1,4 @@
+pub(in super::super) mod funding;
 mod loan;
 mod market;
 

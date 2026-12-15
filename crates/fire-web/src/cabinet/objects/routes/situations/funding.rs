@@ -1,5 +1,5 @@
 mod groups;
-mod preview;
+pub(super) mod preview;
 mod saved;
 
 use axum::Router;

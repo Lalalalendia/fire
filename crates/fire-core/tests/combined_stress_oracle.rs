@@ -75,7 +75,8 @@ fn two_rate_long_term_financing_stays_two_contracts() {
 #[test]
 fn interest_shock_on_exact_date_uses_only_selected_contract() {
     // 36500 * 10% / 365 = 10/day. 31 days -> 310.
-    // 10 days * 10 + 21 days * 20 = 520, incremental cost 210.
+    // Jan 2-10: 9 days at 10; Jan 11-Feb 1: 22 at 20 = 530.
+    // The effective date itself is charged at the new rate.
     let input = FundingInput {
         as_of: d(1, 5),
         contracts: vec![
@@ -91,10 +92,10 @@ fn interest_shock_on_exact_date_uses_only_selected_contract() {
     let result = calculate_funding_rate_stress(&input, &shock).unwrap();
     let row = &result[0];
     assert_eq!(row.baseline_remaining_interest, money(310));
-    assert_eq!(row.stressed_remaining_interest, money(520));
-    assert_eq!(row.payment_delta, money(210));
+    assert_eq!(row.stressed_remaining_interest, money(530));
+    assert_eq!(row.payment_delta, money(220));
     assert_eq!(row.baseline_peak_monthly_payment, money(37810));
-    assert_eq!(row.stressed_peak_monthly_payment, money(38020));
+    assert_eq!(row.stressed_peak_monthly_payment, money(38030));
     shock.contract_ids.push("unknown".into());
     assert!(calculate_funding_rate_stress(&input, &shock).is_err());
     shock.contract_ids.pop();

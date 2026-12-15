@@ -227,6 +227,44 @@ assert.equal(closing(chainProjection.scenario.alternative,accountB),38000);
 assert.ok(chainProjection.scenario.alternative_plans.every(row=>Number(row.amount)<0));
 await call(scenarioUrl,422,{cookie,body:{...chainCash,funding:{...chainCash.funding,successor_accounts:{[chainFirst]:accountA}}}});
 await call(preview,422,{cookie,body:{...request,refinance_chain:[...refinance_chain].reverse()}});
+// One ordered strategy: rate change, partial settlement, full successor
+// settlement, then funded prepayment. Exact cents are independent of FIRE.
+const composedFirst=randomUUID(),composedLast=randomUUID();
+const strategy={
+    amendments:[{object_id:first,rate_changes:[{effective_on:date(1),annual_percent:"36.5"}]}],
+    refinance_chain:[
+        {on:date(2),targets:[{contract_id:first,amount:money("602.40"),mode:"reduce_payment"}],
+            successor:chainTerms(composedFirst,"602.40",date(2),date(31),10)},
+        {on:date(3),targets:[{contract_id:first,amount:money("600.60")},
+            {contract_id:composedFirst,amount:money("602.40")}],
+            successor:chainTerms(composedLast,1203,date(3),date(35),20)}
+    ],
+    allocation:{contract_ids:[composedLast],strategy:"highest_rate",mode:"reduce_term",
+        budgets:[{date:date(4),amount:money("601.50")}],recycle_through:date(120)}
+};
+const composedRequest={...request,strategy},composed=await post(preview,composedRequest);
+assert.equal(composed.strategy_allocation_after,date(3));
+eq(composed.refinance_chain[0].settled_interest,240);
+eq(composed.refinance_chain[1].settled_interest,60);
+eq(composed.alternative.totals[0].original_draws,360000);
+eq(composed.alternative.totals[0].remaining_interest,300);
+eq(composed.alternative.totals[0].remaining_payments,363300);
+eq(composed.allocation_days[0].used,60150);
+eq(composed.alternative.totals[0].principal,360000);
+assert.equal(composed.alternative.contracts.find(row=>row.id===composedLast).last_payment,date(35));
+assert.ok(composed.alternative.events.filter(row=>row.kind.startsWith("refinance_")).every(row=>cents(row.cash)===0));
+const composedCash={...cashVariant,funding:{group_id:groupId,request:composedRequest,preview_token:composed.preview_token,
+    successor_accounts:{[composedFirst]:accountA,[composedLast]:accountB}}};
+const composedProjection=await post(scenarioUrl,composedCash);
+assert.equal(closing(composedProjection.scenario.alternative,accountA),79000);
+assert.equal(closing(composedProjection.scenario.alternative,accountB),-22300);
+const tooEarly=structuredClone(composedRequest);
+tooEarly.strategy.allocation.budgets[0].date=date(3);
+await call(preview,422,{cookie,body:tooEarly});
+const wrongClosure=structuredClone(composedRequest);
+wrongClosure.strategy.amendments[0].rate_changes.push({effective_on:date(4),annual_percent:"10"});
+await call(preview,422,{cookie,body:wrongClosure});
+await call(preview,422,{cookie,body:{...composedRequest,allocation:strategy.allocation}});
 const wrong=structuredClone(refinance);wrong.targets[0].quote=money(601);
 await call(preview,422,{cookie,body:{...request,refinance:wrong}});
 await call(preview,422,{cookie,body:{...request,refinance,amendments:[{object_id:first,
@@ -359,6 +397,12 @@ for(const width of [375,1440]){
         await submit("#funding-alternative",{funding_contract:first,funding_change_kind:"prepayment",funding_change_date:date(1),funding_change_value:"600",funding_change_mode:"reduce_term"});
         await wait("document.querySelector('#funding-result').textContent.includes('Альтернативный график')","Alternative");
         await b.capture(join(folder,width+"-funding-chart.png"),"#funding-result [data-funding-chart]");
+        await click("#situation-funding button","Добавить распределение к варианту");
+        await wait(visible("#funding-allocation-combined"),"Composed allocation editor");
+        await submit("#funding-allocation-combined",{allocation_strategy:"highest_rate",allocation_date:date(2),
+            allocation_amount:"100",allocation_currency:"RUB"});
+        await wait("document.querySelector('[data-funding-allocation-result]')?.textContent.includes('после фиксированных этапов')","Composed strategy calculated");
+        await b.capture(join(folder,width+"-funding-composed.png"),"[data-funding-allocation-result]");
         await click("#situation-funding button","Распределить досрочные платежи");
         await wait(visible("#funding-allocation"),"Allocation editor");
         await submit("#funding-allocation",{allocation_strategy:"smallest_payoff",allocation_date:date(1),
@@ -463,3 +507,52 @@ const extraFeePreview=await post(feeGroupUrl+"/preview",feeRequest);
 await call(feeScenario,422,{cookie,body:{...feeVariant,baseline_token:extraFeeBase.scenario.baseline_token,
     funding:{...fundingFee,preview_token:extraFeePreview.preview_token}}});
 console.log("CFIN fees: exact separate linked owner-paid fees, unchanged fee plans, no duplicate outflow and missing/extra rejection PASS");
+
+// Joint risk: ordered rate/refinance/allocation strategy, explicit card
+// debt path, 25% property decline, and a 50% income cut plus delay.
+// Use a fresh baseline after adding two real planned (not executed) flows.
+const income=(await post("/plans",{account_id:accountA,due_on:date(7),amount:"200",label:"Доход для стресс-теста CFIN"})).ids[0];
+const cardPayment=(await post("/objects/"+card+"/movements",{
+    id:randomUUID(),account_id:accountA,date:date(10),label:"Платёж карты CFIN",amount:"-100",kind:"planned"
+})).ids[0];
+const riskBase=await post(scenarioUrl,cashRequest),riskFunding=await post(preview,composedRequest);
+const statementStep=amount=>({date:date(10),interest:money(0),fees:money(0),payment:money(amount)});
+const riskRequest={...composedCash,baseline_token:riskBase.scenario.baseline_token,
+    funding:{...composedCash.funding,preview_token:riskFunding.preview_token},
+    amendments:[
+        {kind:"property",object_id:property,horizon_value:money(3000)},
+        {kind:"statement_debt",object_id:card,statement:{account_id:accountA,input:{
+            as_of:today,through:date(50),opening_principal:money(250),opening_charges:money(0),
+            baseline:{rate:null,steps:[statementStep(100)]},
+            alternative:{rate:null,steps:[statementStep(150)]}
+        }}}
+    ]};
+const riskBefore=await get("/export");
+const combinedRisk=await post(scenarioUrl,riskRequest);
+assert.equal(combinedRisk.scenario.scope,"cash_and_combined_products");
+assert.equal(closing(combinedRisk.projection,accountA),-30000);
+assert.equal(closing(combinedRisk.scenario.alternative,accountA),84000);
+assert.equal(closing(combinedRisk.scenario.alternative,accountB),-22300);
+eq(combinedRisk.scenario.existing_effects.find(row=>row.object_id===property).assets_delta,-100000);
+const cardEffect=combinedRisk.scenario.existing_effects.find(row=>row.object_id===card);
+eq(cardEffect.details.alternative.closing_debt,10000);
+eq(cardEffect.cash_delta,-5000);eq(cardEffect.debt_delta,-5000);
+assert.deepEqual(cardEffect.details.replaced_plan_ids,[cardPayment]);
+const generated=combinedRisk.scenario.alternative_plans.find(row=>row.account_id===accountB&&row.due_on===date(4));
+assert.ok(generated);assert.equal(Number(generated.amount),-601.5);
+const riskStress={...riskRequest,stress_cases:[{
+    label:"Одновременный неблагоприятный сценарий",receipt_plan_ids:[income],expense_plan_ids:[generated.id],
+    receipt_cut_bps:5000,receipt_delay_days:50,expense_increase_bps:1000
+}]};
+const allRisk=await post(scenarioUrl,riskStress),riskCase=allRisk.scenario.stress_cases[0];
+assert.deepEqual(allRisk.scenario.alternative,combinedRisk.scenario.alternative);
+eq(riskCase.cash_effects[0].lost_receipts,10000);
+eq(riskCase.cash_effects[0].deferred_receipts,10000);
+eq(riskCase.cash_effects[0].extra_expenses,6015);
+assert.equal(closing(riskCase.projection,accountA),64000);
+assert.equal(closing(riskCase.projection,accountB),-28315);
+assert.deepEqual(await get("/export"),riskBefore);
+const riskSaved=await post(url+"/scenarios",{id:randomUUID(),scenario_revision:0,label:"CFIN: совместный стресс",request:riskStress});
+assert.deepEqual(riskSaved.result,allRisk);
+assert.deepEqual((await get(url+"/scenarios/"+riskSaved.id)).result,allRisk);
+console.log("CFIN integrated: ordered rates, partial/full refinance, allocation, statement debt, asset loss, income shock, unchanged facts and saved scenario PASS");

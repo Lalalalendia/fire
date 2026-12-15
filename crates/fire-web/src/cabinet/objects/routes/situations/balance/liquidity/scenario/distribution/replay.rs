@@ -46,6 +46,7 @@ pub(super) struct Position {
     pub bank_interest: Money,
     pub personal_claims: Money,
     pub receivables: Money,
+    pub claims_by_participant: BTreeMap<String, Money>,
     pub held: Money,
     pub account_outflow: Money,
     pub participants: Value,
@@ -56,24 +57,18 @@ impl Position {
         let bank = &result.owner.loan;
         let currency = bank.bank_principal.currency;
         let money = |amount| Money::new(amount, currency);
-        let claims: Decimal = result
+        let claims_by_participant: BTreeMap<_, _> = result
             .owner
             .claims
             .iter()
             .map(|claim| {
-                result
-                    .private
-                    .as_ref()
-                    .and_then(|private| {
-                        private
-                            .participants
-                            .iter()
-                            .find(|row| row.participant_id == claim.participant_id)
-                    })
-                    .map_or(claim.total_obligation, |row| row.total_obligation)
-                    .amount
+                let amount = result.private.as_ref().and_then(|private| {
+                    private.participants.iter().find(|row| row.participant_id == claim.participant_id)
+                }).map_or(claim.total_obligation, |row| row.total_obligation);
+                (claim.participant_id.clone(), amount)
             })
-            .sum();
+            .collect();
+        let claims = claims_by_participant.values().map(|value| value.amount).sum();
         let personal = result
             .private
             .as_ref()
@@ -112,6 +107,7 @@ impl Position {
             bank_interest: bank.bank_interest,
             personal_claims: personal,
             receivables: money(claims),
+            claims_by_participant,
             held: result.cash_held,
             account_outflow: result.net_account_outflow,
             participants: json!({"bank":bank.participants,"claims":result.owner.claims,

@@ -131,6 +131,23 @@ for(const bad of [
 ])await call(preview,422,{cookie,body:{...req,distributed_amendments:[bad]}});
 await call(preview,422,{cookie,body:{...req,distributed_amendments:[amendment,amendment]}});
 await call(preview,422,{cookie,body:{...request,changes:[{kind:"omit_plan",plan_id:bankPlan}]}});
+// All claims written down conditionally: the legal positions and liquidity
+// remain the same. Both paths use identical assumptions.
+const recovery=[{participant_id:a,recovery_bps:0},{participant_id:b,recovery_bps:0}];
+const riskResult=await post(preview,{...req,distributed_amendments:[{...amendment,recovery_stress:recovery}]});
+const riskEffect=riskResult.scenario.distributed_effects[0],risk=riskEffect.credit_risk;
+eq(risk.baseline.impairment,basePrincipal+baseInterest);
+eq(risk.alternative.impairment,altPrincipal+altInterest+25000000);
+eq(risk.alternative.recoverable,0);
+eq(risk.alternative_capital_adjustment,-cents(B.receivables));
+eq(risk.capital_delta_under_same_assumptions,cents(A.receivables)-cents(B.receivables));
+assert.deepEqual(riskEffect.baseline,A);assert.deepEqual(riskEffect.alternative,B);
+assert.deepEqual(riskResult.scenario.alternative,result.scenario.alternative);
+const half=await post(preview,{...req,distributed_amendments:[{...amendment,recovery_stress:[{participant_id:b,recovery_bps:5000}]}]});
+const halfClaim=half.scenario.distributed_effects[0].credit_risk.alternative.participants[b];
+eq(halfClaim.recoverable,Math.floor((cents(B.claims_by_participant[b])+1)/2));
+for(const invalid of [[{participant_id:me,recovery_bps:0}],[{participant_id:a,recovery_bps:10001}],[recovery[0],recovery[0]]])
+    await call(preview,422,{cookie,body:{...req,distributed_amendments:[{...amendment,recovery_stress:invalid}]}});
 // Prospective rate changes and exact bank-to-bank refinancing on an independent
 // path use the same baseline plan coverage. These are not new loan facts.
 const rateStep={date:date(11),rate_change:{effective_on:date(11),annual_percent:"0"}};

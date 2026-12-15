@@ -32,3 +32,23 @@ transition, closing debt/receivables, and a 1,000 RUB decrease in capital
 from the fee alone. Invalid quotes and dates fail; saved results retain
 the exact version. The cabinet test exercises the refinance editor
 at 375 and 1440 px without changing the saved credit revision.
+
+## Conditional recovery of participant claims (SIT-08B)
+
+The same explicit participant-level recovery percentages may be applied
+to both closing paths. A missing assumption means nominal recovery;
+0% means conditional total impairment. Calculate recoverable amount
+per participant in exact decimal basis points, rounded to the nearest
+minor unit (ties away from zero). Only genuine third-party claims count;
+the borrower's own economic share is not a receivable. Unknown and
+duplicate participants and values over 100% are rejected.
+
+Return nominal receivables, recoverable amount, impairment, a separate
+alternative capital adjustment relative to nominal, and the incremental
+capital comparison under the same assumptions. No bank liability, cash
+plan, held-cash reserve, or legal obligation changes. This is a
+conditional valuation stress, not a probability of default or a
+forecast of when a recovery arrives. The separate liquidity sensitivity
+package models cash timing. The test verifies complete nonrecovery
+against independent integer-cent debt and advance totals and a 50%
+participant recovery with cent rounding.

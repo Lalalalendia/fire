@@ -73,6 +73,8 @@ jobs:
           node tests/situation_distributed_scenarios.mjs
           node tests/situation_market_scenarios.mjs
           node tests/situation_stress.mjs
+          node --check crates/fire-web/static/situation-scenario-editors.js
+          node tests/situation_integrated.mjs
           node tests/distributed_cash_reconciliation.mjs
           node tests/situation_ui.mjs
           node --check crates/fire-web/static/object-movements.js

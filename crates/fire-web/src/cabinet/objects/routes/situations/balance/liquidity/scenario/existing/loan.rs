@@ -37,7 +37,7 @@ fn cash(schedule: &DatedLoanSchedule, context: &Context<'_>) -> BTreeMap<NaiveDa
     days
 }
 
-fn verify_plans(
+pub(super) fn verify_plans(
     source: &Source,
     account: Uuid,
     expected: &BTreeMap<NaiveDate, Decimal>,

@@ -37,6 +37,8 @@ pub(in super::super::super) struct Request {
     distributed_amendments: Vec<distribution::Amendment>,
     #[serde(default)]
     stress_cases: Vec<model::StressCase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    funding: Option<existing::funding::Request>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -78,6 +80,7 @@ pub(super) struct Context<'a> {
     pub existing: &'a existing::Sources,
     pub distributions: &'a [distribution::Source],
     pub future_postings: bool,
+    pub funding: Option<&'a existing::funding::Prepared>,
 }
 
 pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
@@ -113,6 +116,24 @@ async fn calculate_preview(
         person_id: request.person_id,
     };
     evaluate(cabinet, headers, id, query, Some(request)).await
+}
+
+pub(super) async fn prepare_funding(
+    conn: &mut sqlx::PgConnection,
+    scope: super::Scope,
+    request: &Request,
+) -> Result<Option<existing::funding::Prepared>, ApiError> {
+    let Some(funding) = &request.funding else {
+        return Ok(None);
+    };
+    if scope.person != scope.profile || !request.changes.is_empty() || !request.products.is_empty()
+        || !request.amendments.is_empty() || !request.distributed_amendments.is_empty()
+    {
+        return Err(invalid("Сравните CFIN отдельно от иных изменений и только в собственном денежном контуре."));
+    }
+    Ok(Some(existing::funding::prepare(
+        conn, scope.profile, scope.situation, scope.revision, scope.date, funding,
+    ).await?))
 }
 
 pub(super) fn token(value: &Value) -> Result<String, ApiError> {
@@ -279,6 +300,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         || !request.amendments.is_empty()
         || !request.distributed_amendments.is_empty()
         || !request.stress_cases.is_empty()
+        || request.funding.is_some()
         || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
@@ -308,6 +330,9 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         &mut plans,
         &mut used,
     )?;
+    let funding_effect = context.funding.map(|prepared| existing::funding::apply(
+        prepared, context, &mut plans, &mut used,
+    )).transpose()?;
     let distributed_baseline = if distributed.effects.is_empty() {
         None
     } else {
@@ -340,7 +365,8 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "stress_cases":stress,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
-        "scope":if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "funding_effect":funding_effect,"funding":request.funding,
+        "scope":if request.funding.is_some() {"cash_and_combined_financing"} else if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
         "distributed_sources":distribution::catalog(context)?,
         "distributed_amendments":request.distributed_amendments,
         "distributed_effects":distributed.effects,"distributed_baseline":distributed_baseline,

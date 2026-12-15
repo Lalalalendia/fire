@@ -113,6 +113,7 @@ pub(super) async fn correct(
             amount,
             kind: MovementKind::Actual,
             occurrences: 1,
+            separate_fee: false,
         },
         &account,
         amount,

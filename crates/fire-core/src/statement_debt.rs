@@ -339,21 +339,21 @@ fn project(
         });
     }
     for mut step in steps {
-        if let Some(rate) = rate {
-            if step.date >= rate.effective_on {
-                // Interest accrues over (from, through], including the rate's effective date.
-                let from = previous.max(
-                    rate.effective_on
-                        .pred_opt()
-                        .ok_or(CalculationError::InvalidDate("начало условной ставки"))?,
-                );
-                step.interest = money(rate.day_count.interest(
-                    balance.principal,
-                    rate.annual_percent,
-                    from,
-                    step.date,
-                ));
-            }
+        if let Some(rate) = rate
+            && step.date >= rate.effective_on
+        {
+            // Interest accrues over (from, through], including the rate's effective date.
+            let from = previous.max(
+                rate.effective_on
+                    .pred_opt()
+                    .ok_or(CalculationError::InvalidDate("начало условной ставки"))?,
+            );
+            step.interest = money(rate.day_count.interest(
+                balance.principal,
+                rate.annual_percent,
+                from,
+                step.date,
+            ));
         }
         points.push(balance.apply(&step)?);
         previous = step.date;

@@ -2,6 +2,7 @@
 
 mod bond;
 mod cashflow;
+mod combined_financing;
 mod comparison;
 mod credit_chain;
 mod dated_loan;
@@ -34,6 +35,11 @@ mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
+pub use combined_financing::{
+    FundingBasis, FundingContract, FundingDay, FundingEvent, FundingEventKind, FundingFee,
+    FundingInput, FundingMonth, FundingPosition, FundingProjection, FundingRate, FundingRateStatus,
+    FundingTotals, calculate_combined_financing,
+};
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{
     CardBill, CardMinimum, ChainBalance, CreditChain, CreditChainInput, Installment,

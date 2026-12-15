@@ -2,6 +2,7 @@ mod allocation;
 mod rates;
 mod refinance;
 mod schedule;
+mod stress;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +21,11 @@ pub use refinance::{
     FundingPayoffQuote, FundingRefinance, FundingRefinanceChainResult, FundingRefinanceResult,
     FundingRefinanceStep, FundingRefinanceTarget, FundingSettledContract, FundingSettlement,
     calculate_combined_refinance, calculate_refinance_chain,
+};
+
+pub use stress::{
+    FundingAssetStress, FundingRateShock, FundingRateStressCurrency,
+    calculate_funding_asset_stress, calculate_funding_rate_stress,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -123,6 +123,23 @@ function report(parent,data){
     else parent.append(node("p",data.exposures?.length?"Покрытие группы с дополнительными долгами требует отдельной сверки.":"Общий показатель покрытия недоступен: нужны оценки всех активов и одна валюта долга и активов.","muted-copy"));
     parent.append(node("p","Связь с активом не подтверждает юридический залог.","muted-copy"));
   }
+  for(const test of data.stress_results??[]){
+    const area=node("section",undefined,"panel stack");area.dataset.fundingStressResult="";
+    area.append(node("h4","Стресс-тест: "+test.label),
+      node("p","Условная чувствительность исходного варианта. Не прогноз ставки, стоимости активов или принудительной продажи.","muted-copy"));
+    if(test.rate_results)table(area,["Валюта","Будущие выплаты: база","В стресс-тесте","Дополнительные проценты","Максимальный месяц: база","В стресс-тесте"],test.rate_results.map(r=>[
+      r.currency,fmt(r.baseline_remaining_payments),fmt(r.stressed_remaining_payments),fmt(r.interest_delta),
+      fmt(r.baseline_peak_monthly_payment),fmt(r.stressed_peak_monthly_payment)
+    ]));
+    if(test.asset_result){const r=test.asset_result;
+      table(area,["Показатель","До","После падения на "+percent(r.drop_bps/100)],[
+        ["Стоимость активов",fmt(r.value),fmt(r.stressed_value)],["Долг перед банками",fmt(r.bank_debt),fmt(r.bank_debt)],
+        ["Активы минус банковский долг",fmt(r.equity),fmt(r.stressed_equity)],
+        ["Долг / стоимость",percent(r.debt_to_value_percent),percent(r.stressed_debt_to_value_percent)]
+      ]);
+    }
+    parent.append(area);
+  }
   if(a){
     parent.append(node("h4","Альтернативный график"),node("p","Изменения не внесены в договоры, планы платежей и прогноз ликвидности ситуации.","muted-copy"));
     table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Изменение комиссий","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
@@ -367,9 +384,37 @@ function savedPanel(parent,state,endpoint,output,group){
   };
 }
 
+function stressEditor(parent,data,request,state,endpoint,show){
+  parent.replaceChildren();
+  if(!data.baseline.contracts.length&&!data.assets.length)return;
+  const el=form(parent,"funding-stress","Стресс-тест финансирования",()=>state.run(async()=>{
+    const v=fields(el),selected=[...el.querySelectorAll("[name=stress_contract]:checked")].map(row=>row.value);
+    const rate=v.stress_rate?.trim(),drop=v.stress_drop?.trim();
+    if(!rate&&!drop)throw Error("Укажите повышение ставки или падение стоимости активов.");
+    const bps=value=>{const amount=cents(value);if(amount>10000n)throw Error("Не более 100%.");return Number(amount);};
+    const rate_shock=rate?{contract_ids:selected,effective_on:v.stress_date,increase_bps:bps(rate)}:null;
+    const asset_drop_bps=drop?bps(drop):null;
+    const payload={...request,stress_cases:[{label:v.stress_label,rate_shock,asset_drop_bps}]};
+    const result=await state.api(endpoint+"/preview",payload);show(result,payload);
+  }));
+  field(el,"stress_label","Название",{value:"Неблагоприятный сценарий"}).maxLength=120;
+  if(data.baseline.contracts.length){
+    el.append(node("p","Повышение ставки применяется только к выбранным договорам, включая их последующие изменения ставок.","muted-copy"));
+    for(const contract of data.baseline.contracts){
+      const label=node("label",undefined,"inline-field"),check=node("input");check.type="checkbox";
+      check.name="stress_contract";check.value=contract.id;label.append(check,node("span",contract.label));el.append(label);
+    }
+    field(el,"stress_rate","Повышение ставки, п. п.",{required:false});
+    const day=field(el,"stress_date","Дата повышения",{type:"date",value:dateShift(request.as_of,1)});
+    day.min=dateShift(request.as_of,1);
+  }
+  if(data.assets.length)field(el,"stress_drop","Падение стоимости активов, %",{required:false});
+  el.append(button("Рассчитать стресс-тест",null,"submit"));
+}
+
 function previewPanel(parent,state,snapshot,group,endpoint){
   parent.replaceChildren(node("h3",group.label+" · версия "+group.revision),node("p",group.description));
-  const output=node("div",undefined,"stack"),alternatives=node("div",undefined,"stack");
+  const output=node("div",undefined,"stack"),alternatives=node("div",undefined,"stack"),stressArea=node("div",undefined,"stack");
   output.id="funding-result";
   const request={revision:group.revision,as_of:snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on};
   const formEl=form(parent,"funding-preview","Расчёт на дату",el=>state.run(async()=>{
@@ -377,9 +422,10 @@ function previewPanel(parent,state,snapshot,group,endpoint){
     const data=await state.api(endpoint+"/preview",request);
     if(!state.active()||!output.isConnected)return;
     show(data,request);if(data.baseline.contracts.length)editor(data.baseline);else alternatives.replaceChildren();
+    stressEditor(stressArea,data,request,state,endpoint,show);
   }));
   const date=field(formEl,"as_of","Дата расчёта",{type:"date",value:request.as_of});date.min=snapshot.starts_on;
-  formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,output);
+  formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,stressArea,output);
   const remember=savedPanel(parent,state,endpoint,output,group);
   function show(data,payload){
     if(!state.active()||!output.isConnected)return;

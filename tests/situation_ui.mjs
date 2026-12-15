@@ -229,7 +229,7 @@ for(const width of [375,1440]){
         const distBank=randomUUID(),dist=randomUUID(),distSit=randomUUID();
         const me=(await api("/people"))[0].id;
         const money=amount=>({amount:String(amount),currency:"RUB"});
-        const horizon=new Date(new Date(today+"T00:00:00Z").getTime()+86400000).toISOString().slice(0,10);
+        const horizon=new Date(new Date(today+"T00:00:00Z").getTime()+3*86400000).toISOString().slice(0,10);
         await api("/objects",{id:distBank,kind:"loan",label:"Кредит участников"});
         await api("/distributed-loans",{id:dist,bank_object_id:distBank,label:"Распределённый кредит в сценарии",terms:{
             owner:{owner_id:me,loan:{principal:money(1000),shares:[{participant_id:person,principal:money(1000)}],
@@ -266,6 +266,18 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("900,00")));
         assert.equal((await api("/distributed-loans/"+dist)).revision,1);
         await layout("distributed-scenario");
+        await run(day=>{
+            const panel=document.querySelector('[data-distributed-steps="alternative"]').parentElement;
+            [...panel.querySelectorAll("button")].find(el=>el.textContent==="+ Рефинансировать кредит").click();
+            const row=panel.querySelector('[data-distributed-contract="refinance"]');
+            const assign=(name,value)=>{const input=row.querySelector("[name="+name+"]");input.value=value;input.dispatchEvent(new Event("input",{bubbles:true}));};
+            assign("contract_date",day);assign("contract_rate","0");assign("contract_payoff","900");assign("contract_fee","10");
+        },new Date(new Date(today+"T00:00:00Z").getTime()+2*86400000).toISOString().slice(0,10));
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Альтернативные условия · изменения договора')","Refinance comparison");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Рефинансирование")));
+        assert.equal((await api("/distributed-loans/"+dist)).revision,1);
+        await layout("distributed-refinance");
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
     }finally{await b.close();}

@@ -131,7 +131,43 @@ for(const bad of [
 ])await call(preview,422,{cookie,body:{...req,distributed_amendments:[bad]}});
 await call(preview,422,{cookie,body:{...req,distributed_amendments:[amendment,amendment]}});
 await call(preview,422,{cookie,body:{...request,changes:[{kind:"omit_plan",plan_id:bankPlan}]}});
+// Prospective rate changes and exact bank-to-bank refinancing on an independent
+// path use the same baseline plan coverage. These are not new loan facts.
+const rateStep={date:date(11),rate_change:{effective_on:date(11),annual_percent:"0"}};
+const rateResult=await post(preview,{...req,distributed_amendments:[{...amendment,alternative:[baselineStep,rateStep]}]});
+const reduced=rateResult.scenario.distributed_effects[0];
+eq(reduced.alternative.bank_principal,basePrincipal);
+eq(reduced.alternative.bank_interest,0);
+eq(reduced.cash_delta,0);
+eq(reduced.capital_delta,0);
+assert.equal(reduced.alternative_points[1].rate_change.annual_percent,"0");
+const refinanceDate=date(15),payoff=basePrincipal+interest(basePrincipal,5);
+const refinanceStep={date:refinanceDate,refinance:{refinance_on:refinanceDate,horizon:later,
+    quoted_payoff:money((payoff/100).toFixed(2)),new_annual_percent:"0",new_day_count:"actual_365_fixed",owner_cash_fee:money(1000)}};
+const afterRefinance={date:later,payment:{date:later,owner_funding:money(1000),participant_funding:[]}};
+const refiAmendment={...amendment,alternative:[baselineStep,refinanceStep,afterRefinance]};
+const refiRequest={...req,distributed_amendments:[refiAmendment]};
+const refi=await post(preview,refiRequest),refiEffect=refi.scenario.distributed_effects[0];
+eq(refiEffect.alternative_points[1].refinance.new_principal,payoff);
+eq(refiEffect.alternative_points[1].position.personal_claims,0);
+eq(refiEffect.alternative.bank_principal,payoff-100000);
+eq(refiEffect.alternative.bank_interest,0);
+eq(refiEffect.alternative.personal_claims,100000);
+eq(refiEffect.alternative.receivables,payoff);
+eq(refiEffect.cash_delta,-200000);
+eq(refiEffect.capital_delta,-100000);
+assert.deepEqual(refi.scenario.alternative_plans.filter(p=>p.due_on===refinanceDate).map(p=>Number(p.amount)),[-1000]);
+assert.deepEqual(refi.scenario.alternative_plans.filter(p=>p.due_on===later).map(p=>Number(p.amount)),[-1000]);
+for(const bad of [
+    {...rateStep,rate_change:{...rateStep.rate_change,effective_on:today}},
+    {...refinanceStep,refinance:{...refinanceStep.refinance,quoted_payoff:money(((payoff+1)/100).toFixed(2))}},
+    {...refinanceStep,refinance:{...refinanceStep.refinance,horizon:date(19)}},
+    {...refinanceStep,receipts:[receipt(a,refinanceDate,10)]}
+])await call(preview,422,{cookie,body:{...req,distributed_amendments:[{...amendment,alternative:[baselineStep,bad]}]}});
 assert.deepEqual(await get("/export"),before,"Preview must not modify any loan, ledger or plan");
+const refiSaved=await post(path+"/scenarios",{id:randomUUID(),scenario_revision:0,label:"Рефинансирование",request:refiRequest});
+assert.deepEqual(refiSaved.result,refi);
+assert.deepEqual((await get(path+"/scenarios/"+refiSaved.id)).result,refi);
 // Saved scenario retains the exact calculation. Later plan matches invalidate the baseline.
 const id=randomUUID(),saved=await post(path+"/scenarios",{id,scenario_revision:0,label:"Досрочное погашение",request});
 assert.deepEqual(saved.result,result);

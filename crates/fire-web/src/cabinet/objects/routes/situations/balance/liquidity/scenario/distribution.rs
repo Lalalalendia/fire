@@ -220,7 +220,7 @@ pub(super) fn apply(
                     if incoming {
                         "взносы участников"
                     } else {
-                        "оплата банку"
+                        "банковский платёж или комиссия"
                     }
                 ),
                 amount: if incoming { amount } else { -amount },

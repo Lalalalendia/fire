@@ -3,8 +3,10 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use fire_core::{
     Currency, DistributedCashKind, DistributedCashMovement, DistributedCashResult,
-    DistributedCashTerms, DistributedOwnerReimbursement, DistributedPaymentRequest, Money,
-    calculate_distributed_cash, preview_distributed_payment,
+    DistributedCashTerms, DistributedOwnerReimbursement, DistributedPaymentRequest,
+    DistributedRatePreviewRequest, DistributedRefinanceRequest, LoanRateChange, Money,
+    apply_distributed_refinance, calculate_distributed_cash, preview_distributed_payment,
+    preview_distributed_rate,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -21,6 +23,10 @@ pub(super) struct Step {
     pub payment: Option<DistributedPaymentRequest>,
     #[serde(default)]
     pub reimbursements: Vec<DistributedOwnerReimbursement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_change: Option<LoanRateChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refinance: Option<DistributedRefinanceRequest>,
 }
 
 /// Positive and negative legs remain separate, even on the same day.
@@ -123,11 +129,23 @@ fn calculate(terms: &DistributedCashTerms) -> Result<DistributedCashResult, ApiE
 }
 
 fn check_step(step: &Step, previous: NaiveDate, horizon: NaiveDate) -> Result<(), ApiError> {
-    if step.date <= previous
+    let cash_step =
+        !step.receipts.is_empty() || step.payment.is_some() || !step.reimbursements.is_empty();
+    let kinds = usize::from(cash_step)
+        + usize::from(step.rate_change.is_some())
+        + usize::from(step.refinance.is_some());
+    if kinds != 1
+        || step.date <= previous
         || step.date > horizon
         || step.receipts.len() > 100
         || step.reimbursements.len() > 100
-        || (step.receipts.is_empty() && step.payment.is_none() && step.reimbursements.is_empty())
+        || step
+            .rate_change
+            .is_some_and(|change| change.effective_on != step.date)
+        || step
+            .refinance
+            .as_ref()
+            .is_some_and(|request| request.refinance_on != step.date || request.horizon != horizon)
         || step
             .receipts
             .iter()
@@ -161,6 +179,26 @@ pub(super) fn run(
     let mut points = Vec::new();
     for step in steps {
         check_step(step, terms.owner.loan.as_of, horizon)?;
+        if let Some(change) = step.rate_change {
+            let preview = preview_distributed_rate(
+                &terms,
+                &DistributedRatePreviewRequest { change, horizon },
+            )
+            .map_err(|error| invalid(&error.to_string()))?;
+            terms = preview.terms;
+        }
+        let refinancing = if let Some(request) = &step.refinance {
+            let transition = apply_distributed_refinance(&terms, request)
+                .map_err(|error| invalid(&error.to_string()))?;
+            terms = transition.terms;
+            let fee = transition.comparison.owner_cash_fee.amount;
+            if !fee.is_zero() {
+                legs.insert((step.date, false), fee);
+            }
+            Some(transition.comparison)
+        } else {
+            None
+        };
         terms.owner.loan.as_of = step.date;
         terms.movements.extend(step.receipts.iter().cloned());
         let received: Decimal = step.receipts.iter().map(|row| row.amount.amount).sum();
@@ -186,7 +224,9 @@ pub(super) fn run(
         peak = peak.max(result.cash_held.amount);
         points.push(
             json!({"date":step.date,"received":Money::new(received,currency),
-            "bank_payment":Money::new(bank_payment,currency),"position":Position::from(&result)}),
+            "bank_payment":Money::new(bank_payment,currency),"rate_change":step.rate_change,
+            "refinance":refinancing,"refinance_rate":step.refinance.as_ref().map(|request|request.new_annual_percent),
+            "position":Position::from(&result)}),
         );
     }
     terms.owner.loan.as_of = horizon;

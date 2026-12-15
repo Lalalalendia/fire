@@ -124,9 +124,7 @@ pub(super) async fn prepare_funding(
     let Some(funding) = &request.funding else {
         return Ok(None);
     };
-    if scope.person != scope.profile
-        || !request.changes.is_empty()
-        || !request.products.is_empty()
+    if scope.person != scope.profile || !request.changes.is_empty() || !request.products.is_empty()
     {
         return Err(invalid(
             "CFIN допускает отдельные существующие продукты, но не ручную замену планов или новые продукты. Нужен собственный денежный контур.",
@@ -342,7 +340,13 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     let funding_effect = context
         .funding
         .map(|prepared| {
-            existing::funding::apply(prepared, &request.amendments, context, &mut plans, &mut used)
+            existing::funding::apply(
+                prepared,
+                &request.amendments,
+                context,
+                &mut plans,
+                &mut used,
+            )
         })
         .transpose()?;
     let distributed_baseline = if distributed.effects.is_empty() {

@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Amendment, ApiError, Context, Plan, Source, account_currency, generated, invalid, loan};
+use super::{
+    Amendment, ApiError, Context, Plan, Source, account_currency, generated, invalid, loan,
+};
 use crate::cabinet::objects::routes::situations::funding::preview;
 
 #[derive(Deserialize, Serialize)]
@@ -159,8 +161,15 @@ pub(in super::super) fn apply(
             | Amendment::Property { object_id, .. }
             | Amendment::Market { object_id, .. } => object_id.to_string(),
         };
-        if baseline.contracts.iter().chain(&alternative.contracts).any(|row| row.id == id) {
-            return Err(invalid("Договор CFIN уже изменяется другим финансовым продуктом."));
+        if baseline
+            .contracts
+            .iter()
+            .chain(&alternative.contracts)
+            .any(|row| row.id == id)
+        {
+            return Err(invalid(
+                "Договор CFIN уже изменяется другим финансовым продуктом.",
+            ));
         }
     }
     let mut replaced = BTreeSet::new();
@@ -187,7 +196,9 @@ pub(in super::super) fn apply(
                 return Err(invalid("Один план связан с несколькими договорами группы."));
             }
             if !plans.iter().any(|plan| plan.id == *id) {
-                return Err(invalid("План CFIN уже заменён другим финансовым продуктом."));
+                return Err(invalid(
+                    "План CFIN уже заменён другим финансовым продуктом.",
+                ));
             }
         }
         let base_cash: Decimal = before.values().sum();

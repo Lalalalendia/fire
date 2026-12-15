@@ -102,6 +102,21 @@ function comparison(output,data){
           }));
         section.append(detail);
       }
+      if(row.credit_risk){
+        const risk=row.credit_risk,detail=node("details");detail.append(node("summary","Риск невозврата требований"));
+        table(detail,["Показатель","База","Вариант"],[["Номинальные требования",fmt(risk.baseline.nominal),fmt(risk.alternative.nominal)],["Оценка возврата",fmt(risk.baseline.recoverable),fmt(risk.alternative.recoverable)],["Условное обесценение",fmt(risk.baseline.impairment),fmt(risk.alternative.impairment)]]);
+        detail.append(node("p","Изменение капитала при одинаковых долях возврата: "+fmt(risk.capital_delta_under_same_assumptions)+" · потери относительно номинала варианта: "+fmt(risk.alternative_capital_adjustment)));
+        detail.append(node("p","Юридические требования, банковский долг и денежные потоки не изменяются.","muted-copy"));section.append(detail);
+      }
+      for(const [label,points] of [["Базовые условия",row.baseline_points],["Альтернативные условия",row.alternative_points]]){
+        const events=(points??[]).filter(p=>p.rate_change||p.refinance);
+        if(events.length){
+          const detail=node("details");detail.append(node("summary",label+" · изменения договора"));
+          table(detail,["Дата","Операция","Новая ставка, %","Закрытие старого банка","Комиссия"],events.map(p=>[
+            p.date,p.refinance?"Рефинансирование":"Изменение ставки",p.rate_change?.annual_percent??p.refinance_rate??"—",
+            p.refinance?fmt(p.refinance.new_principal):"—",p.refinance?fmt(p.refinance.owner_cash_fee):"—"]));section.append(detail);
+        }
+      }
       output.append(section);
     }
   }
@@ -386,13 +401,40 @@ function distributedEditor(parent,state,request,data,stale){
           item.append(button("Убрать дату",()=>{item.remove();stale();}));
           list.append(item);stale();
         }
-        panel.append(button("+ Добавить дату операций",addStep));body.append(panel);
+        function addContract(refinance){
+          if(list.children.length>=60)return;
+          const item=node("div",undefined,"event-editor stack");item.dataset.distributedContract=refinance?"refinance":"rate";
+          item.append(node("strong",refinance?"Рефинансирование напрямую между банками":"Изменение ставки действующего кредита"));
+          const date=field(item,"contract_date","Дата",{type:"date",value:shift(request.as_of,1)});
+          date.min=shift(request.as_of,1);date.max=refinance?shift(request.through,-1):request.through;
+          const rate=field(item,"contract_rate","Новая годовая ставка, %",{value:"0"});
+          const quote=refinance?field(item,"contract_payoff","Точная сумма закрытия старого банка"):null;
+          const fee=refinance?field(item,"contract_fee","Комиссия из средств заёмщика",{value:"0"}):null;
+          const basis=refinance?field(item,"contract_basis","Начисление процентов",{options:[["actual_365_fixed","Фактические дни / 365"],["actual_by_calendar_year","Фактические дни / календарный год"]],value:"actual_365_fixed"}):null;
+          item.read=()=>({date:date.value,refinance:refinance?{refinance_on:date.value,horizon:request.through,
+            quoted_payoff:money(quote.value,currency),new_annual_percent:decimal(rate.value,8),new_day_count:basis.value,owner_cash_fee:money(fee.value,currency)}:null,
+            rate_change:refinance?null:{effective_on:date.value,annual_percent:decimal(rate.value,8)}});
+          item.append(button("Убрать изменение договора",()=>{item.remove();stale();}));list.append(item);stale();
+        }
+        panel.append(button("+ Добавить дату операций",addStep),button("+ Изменить ставку кредита",()=>addContract(false)));
+        if(shift(request.as_of,1)<request.through)panel.append(button("+ Рефинансировать кредит",()=>addContract(true)));
+        body.append(panel);
         return ()=>[...list.children].map(item=>item.read()).sort((a,b)=>a.date.localeCompare(b.date));
       }
       const baseline=steps("Базовый график","baseline"),alternative=steps("Альтернативный график","alternative");
+      const recovery=node("div",undefined,"stack");body.append(node("h4","Риск невозврата к горизонту"),node("p","Без допущения оценка возврата равна номиналу. Не изменяет долг и платежи.","muted-copy"),recovery);
+      const claimants=Object.keys(source.opening.claims_by_participant??{});
+      if(claimants.length)body.append(button("+ Задать долю возврата участника",()=>{
+        if(recovery.children.length>=claimants.length)return;
+        const item=node("div",undefined,"event-editor stack");
+        const person=field(item,"recovery_person","Участник",{options:[...empty,...claimants.map(id=>[id,source.people[id]??name(id)])]});
+        const share=field(item,"recovery_percent","Доля возврата, %",{type:"number",value:"100"});share.min="0";share.max="100";share.step="0.01";
+        item.read=()=>({participant_id:person.value,recovery_bps:Math.round(Number(share.value)*100)});
+        item.append(button("Убрать допущение",()=>{item.remove();stale();}));recovery.append(item);stale();
+      }));
       row.read=()=>({loan_id:source.id,account_id:account.value,
         baseline_plan_ids:[...matched.querySelectorAll("input:checked")].map(el=>el.dataset.distributedPlan),
-        baseline:baseline(),alternative:alternative()});
+        baseline:baseline(),alternative:alternative(),recovery_stress:[...recovery.children].map(item=>item.read())});
     }
     loan.addEventListener("change",build);build();
     row.append(button("Убрать расчёт кредита",()=>{row.remove();stale();}));

@@ -65,8 +65,13 @@ fn calculate(input: &FundingInput) -> Result<FundingProjection, ApiError> {
             calculation_version: "cfin-exposure-v1",
             basis: "no_dated_contracts",
             as_of: input.as_of,
-            contracts: Vec::new(), totals: Vec::new(), events: Vec::new(), days: Vec::new(),
-            weeks: Vec::new(), months: Vec::new(), years: Vec::new(),
+            contracts: Vec::new(),
+            totals: Vec::new(),
+            events: Vec::new(),
+            days: Vec::new(),
+            weeks: Vec::new(),
+            months: Vec::new(),
+            years: Vec::new(),
         });
     }
     calculate_combined_financing(input).map_err(|error| invalid(&error.to_string()))
@@ -265,8 +270,13 @@ pub(in super::super) async fn compute(
     let baseline = calculate(&input)?;
     let mut refinance_chain = Vec::new();
     let (changes, refinance_settlement, allocation_days) = if !request.refinance_chain.is_empty() {
-        if !request.amendments.is_empty() || request.refinance.is_some() || request.allocation.is_some() {
-            return Err(invalid("Сравните цепочку рефинансирования отдельно от других стратегий."));
+        if !request.amendments.is_empty()
+            || request.refinance.is_some()
+            || request.allocation.is_some()
+        {
+            return Err(invalid(
+                "Сравните цепочку рефинансирования отдельно от других стратегий.",
+            ));
         }
         let result = calculate_refinance_chain(&input, &request.refinance_chain)
             .map_err(|error| invalid(&error.to_string()))?;
@@ -312,10 +322,13 @@ pub(in super::super) async fn compute(
                 "remaining_fees_delta":money(b.remaining_fees.amount-a.remaining_fees.amount),
                 "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
         }).collect();
-    let reconciled_dated = reconciliation.iter().all(|row| row["status"] == "principal_matches"
-        && row["active_on_date"] == true);
-    let exposure_report = exposures::report(tx, profile, situation, &group, &baseline, reconciled_dated).await?;
-    let asset_coverage = if group.exposures.is_empty() && !asset_values.is_empty()
+    let reconciled_dated = reconciliation
+        .iter()
+        .all(|row| row["status"] == "principal_matches" && row["active_on_date"] == true);
+    let exposure_report =
+        exposures::report(tx, profile, situation, &group, &baseline, reconciled_dated).await?;
+    let asset_coverage = if group.exposures.is_empty()
+        && !asset_values.is_empty()
         && baseline.totals.len() == 1
         && asset_values
             .iter()

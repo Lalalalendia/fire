@@ -272,8 +272,16 @@ pub(super) async fn owned_snapshot(
     revision: i64,
     date: NaiveDate,
 ) -> Result<Value, ApiError> {
-    let Json(report) = calculate_report(tx, Scope {
-        profile, situation, revision, date, person: profile,
-    }).await?;
+    let Json(report) = calculate_report(
+        tx,
+        Scope {
+            profile,
+            situation,
+            revision,
+            date,
+            person: profile,
+        },
+    )
+    .await?;
     Ok(report)
 }

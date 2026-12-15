@@ -36,6 +36,8 @@ mod utility;
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
+    FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,
+    FundingAllocationStrategy, FundingBudget, calculate_funding_allocation,
     FundingBasis, FundingContract, FundingDay, FundingEvent, FundingEventKind, FundingFee,
     FundingInput, FundingMonth, FundingPayoffQuote, FundingPeriod, FundingPosition,
     FundingProjection, FundingRate, FundingRateStatus, FundingRefinance, FundingRefinanceResult,

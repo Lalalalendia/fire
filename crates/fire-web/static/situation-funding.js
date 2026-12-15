@@ -257,7 +257,11 @@ function allocationEditor(parent,projection,request,state,endpoint,show){
     field(el,"allocation_strategy","Приоритет",{options:[["highest_rate","Сначала высокая ставка"],["smallest_payoff","Сначала меньший остаток"]],value:"highest_rate"});
     field(el,"allocation_mode","Режим",{options:[["reduce_term","Сократить срок"],["reduce_payment","Снизить платёж"]],value:"reduce_term"});
     const recycle=field(el,"allocation_recycle","Перенаправлять освобождённые платежи до (необязательно)",{type:"date",required:false});
-    recycle.min=dateShift(request.as_of,1);recycle.max=dateShift(request.as_of,366);
+    recycle.min=dateShift(request.as_of,1);recycle.max=dateShift(request.as_of,18300);
+    const maturity=projection.contracts.map(row=>row.last_payment).filter(Boolean).sort().at(-1);
+    el.append(button("До конца исходных графиков",()=>{
+      recycle.value=maturity&&maturity<recycle.max?maturity:recycle.max;
+    }));
     function add(){
       if(budgets.children.length>=128)return;
       const row=node("div",undefined,"event-editor stack");

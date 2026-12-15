@@ -135,3 +135,36 @@ fn rate_and_smallest_payoff_priorities_differ_and_amount_is_capped() {
     request.contract_ids.push("small".into());
     assert!(calculate_funding_allocation(&input, &request).is_err());
 }
+
+#[test]
+fn full_thirty_year_horizon_reuses_freed_payments_and_stops_after_payoff() {
+    // At 0%, each contractual monthly principal payment is exactly 100.
+    // 18k closes the 180-month loan before its first payment. Its 180
+    // freed installments then double the 360-month loan's amortization.
+    let input = FundingInput {
+        as_of: d(1, 2),
+        contracts: vec![
+            loan("small", 18000, 0, d(2, 5), 180),
+            loan("large", 36000, 0, d(2, 20), 360),
+        ],
+    };
+    let request = FundingAllocation {
+        contract_ids: vec!["small".into(), "large".into()],
+        strategy: FundingAllocationStrategy::SmallestPayoff,
+        mode: PrepaymentMode::ReduceTerm,
+        budgets: vec![FundingBudget { date: d(1, 10), amount: money(18000) }],
+        recycle_through: NaiveDate::from_ymd_opt(2057, 1, 20),
+    };
+    let result = calculate_funding_allocation(&input, &request).unwrap();
+    let used: Decimal = result.days.iter().map(|day| day.used.amount).sum();
+    let unused: Decimal = result.days.iter().map(|day| day.unused.amount).sum();
+    assert_eq!(used, Decimal::from(36000));
+    assert_eq!(unused, Decimal::from(18000));
+    assert_eq!(result.days.iter().filter(|day| !day.used.amount.is_zero()).count(), 181);
+    assert_eq!(result.alternative.totals[0].scheduled_payments, money(54000));
+    assert_eq!(result.alternative.totals[0].last_payment, NaiveDate::from_ymd_opt(2042, 1, 20));
+    assert_eq!(result.alternative.days.last().unwrap().closing_principal, money(0));
+    assert!(result.days.iter().all(|day| day.used.amount + day.unused.amount ==
+        day.explicit_budget.amount + day.recycled_budget.amount));
+    assert!(input.contracts.iter().all(|row| row.terms.prepayments.is_empty()));
+}

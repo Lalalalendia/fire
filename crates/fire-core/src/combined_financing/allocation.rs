@@ -6,13 +6,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::money::{check_amount, check_horizon};
 use crate::{
-    CalculationError, Currency, Money, PrepaymentMode, ScheduledLoanPrepayment, dated_loan_schedule,
+    CalculationError, Currency, DatedLoanSchedule, Money, PrepaymentMode, ScheduledLoanPrepayment,
+    dated_loan_schedule,
 };
 
 use super::{FundingEventKind, FundingInput, FundingProjection, calculate_combined_financing};
 
 const MAX_TARGETS: usize = 16;
-const MAX_DATES: usize = 128;
+const MAX_BUDGETS: usize = 128;
+const MAX_DATES: usize = MAX_TARGETS * 600 + MAX_BUDGETS;
+// Bound repeated dated-engine work, not the number of calendar years.
+// A rebuild visits the payment calendar and validates/recasts prepayments.
+const MAX_REBUILD_WORK: usize = 80_000_000;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,36 +77,64 @@ struct Candidate {
     rate: Decimal,
 }
 
+struct CachedSchedule {
+    regular: BTreeMap<NaiveDate, Decimal>,
+    last_settlement: Option<NaiveDate>,
+}
+
+impl CachedSchedule {
+    fn new(schedule: &DatedLoanSchedule) -> Self {
+        let mut regular = BTreeMap::<NaiveDate, Decimal>::new();
+        let mut last_settlement = None;
+        for row in &schedule.payments {
+            *regular.entry(row.payment.date).or_default() += row.payment.payment.amount;
+            last_settlement = last_settlement.max(Some(row.payment.date.max(row.accrual_through)));
+        }
+        for row in &schedule.prepayments {
+            last_settlement = last_settlement.max(Some(row.allocation.date));
+        }
+        Self { regular, last_settlement }
+    }
+}
+
+fn rebuild(
+    input: &FundingInput,
+    index: usize,
+    date: NaiveDate,
+    work: &mut usize,
+) -> Result<DatedLoanSchedule, CalculationError> {
+    let mut terms = input.contracts[index].terms.clone();
+    check_horizon(terms.issued_on, date)?;
+    *work = work.saturating_add((terms.months as usize).saturating_mul(1 + terms.prepayments.len()));
+    if *work > MAX_REBUILD_WORK {
+        return Err(CalculationError::InvalidTerms("слишком сложное распределение; сократите число договоров или горизонт"));
+    }
+    terms.as_of = Some(date);
+    dated_loan_schedule(terms)
+}
+
 fn day_candidates(
     input: &FundingInput,
-    indexes: &[usize],
+    cache: &BTreeMap<usize, CachedSchedule>,
     date: NaiveDate,
     currency: Currency,
-) -> Result<(Decimal, Vec<Candidate>), CalculationError> {
-    let mut regular = Decimal::ZERO;
+    work: &mut usize,
+) -> Result<Vec<Candidate>, CalculationError> {
     let mut candidates = Vec::new();
-    for &index in indexes {
+    for (&index, cached) in cache {
         let contract = &input.contracts[index];
-        if contract.terms.principal.currency != currency || date <= contract.terms.issued_on {
+        if contract.terms.principal.currency != currency || date <= contract.terms.issued_on
+            || cached.last_settlement.is_none_or(|last| last <= date)
+        {
             continue;
         }
-        check_horizon(contract.terms.issued_on, date)?;
-        let mut terms = contract.terms.clone();
-        terms.as_of = Some(date);
-        let schedule = dated_loan_schedule(terms)?;
-        regular += schedule
-            .payments
-            .iter()
-            .filter(|row| row.payment.date == date)
-            .map(|row| row.payment.payment.amount)
-            .sum::<Decimal>();
+        let schedule = rebuild(input, index, date, work)?;
         // After the ordinary payment on a common debit/accrual date, or
         // on a separate date. Never allocate inside an unsettled interval.
         if schedule.payments.iter().any(|row| {
             row.payment.date != row.accrual_through
                 && (row.payment.date.min(row.accrual_through)
-                    ..=row.payment.date.max(row.accrual_through))
-                    .contains(&date)
+                    ..=row.payment.date.max(row.accrual_through)).contains(&date)
         }) {
             continue;
         }
@@ -109,23 +142,13 @@ fn day_candidates(
         if payoff.is_zero() {
             continue;
         }
-        let rate = contract
-            .terms
-            .rate_changes
-            .iter()
+        let rate = contract.terms.rate_changes.iter()
             .filter(|change| change.effective_on <= date)
             .max_by_key(|change| change.effective_on)
-            .map_or(contract.terms.annual_percent, |change| {
-                change.annual_percent
-            });
-        candidates.push(Candidate {
-            index,
-            id: contract.id.clone(),
-            payoff,
-            rate,
-        });
+            .map_or(contract.terms.annual_percent, |change| change.annual_percent);
+        candidates.push(Candidate { index, id: contract.id.clone(), payoff, rate });
     }
-    Ok((regular, candidates))
+    Ok(candidates)
 }
 
 /// Deterministic heuristic, not a proof of globally minimal interest.
@@ -138,7 +161,7 @@ pub fn calculate_funding_allocation(
     let baseline = calculate_combined_financing(input)?;
     if request.contract_ids.is_empty()
         || request.contract_ids.len() > MAX_TARGETS
-        || request.budgets.len() > MAX_DATES
+        || request.budgets.len() > MAX_BUDGETS
         || (request.budgets.is_empty() && request.recycle_through.is_none())
     {
         return Err(CalculationError::InvalidTerms(
@@ -191,10 +214,9 @@ pub fn calculate_funding_allocation(
         }
     }
     if let Some(through) = request.recycle_through {
-        if !(1..=366).contains(&(through - input.as_of).num_days()) {
-            return Err(CalculationError::InvalidDate(
-                "период перенаправления платежей до 366 дней",
-            ));
+        check_horizon(input.as_of, through)?;
+        if through <= input.as_of {
+            return Err(CalculationError::InvalidDate("период перенаправления платежей"));
         }
         for row in baseline.events.iter().filter(|row| {
             row.date > input.as_of
@@ -211,10 +233,19 @@ pub fn calculate_funding_allocation(
         return Err(CalculationError::TooManyEvents);
     }
     let mut next = input.clone();
+    let mut work = 0;
+    let mut cache = BTreeMap::new();
+    for &index in &indexes {
+        let schedule = rebuild(input, index, input.contracts[index].terms.issued_on, &mut work)?;
+        cache.insert(index, CachedSchedule::new(&schedule));
+    }
     let mut days = Vec::new();
     for ((date, currency), explicit) in budgets {
         let money = |amount| Money::new(amount, currency);
-        let (regular, mut candidates) = day_candidates(&next, &indexes, date, currency)?;
+        // Unchanged schedules are reused. Dates without a funded extra
+        // payment need no dated-engine snapshot at all.
+        let regular: Decimal = cache.iter().filter(|(index, _)| next.contracts[**index].terms.principal.currency == currency)
+            .map(|(_, cached)| cached.regular.get(&date).copied().unwrap_or_default()).sum();
         let recycled = (original_regular
             .get(&(date, currency))
             .copied()
@@ -226,6 +257,7 @@ pub fn calculate_funding_allocation(
         if available.is_zero() {
             continue;
         }
+        let mut candidates = day_candidates(&next, &cache, date, currency, &mut work)?;
         candidates.sort_by(|a, b| {
             let order = match request.strategy {
                 FundingAllocationStrategy::HighestRate => {
@@ -252,6 +284,8 @@ pub fn calculate_funding_allocation(
                     amount: money(amount),
                     mode: request.mode,
                 });
+            let schedule = rebuild(&next, candidate.index, date, &mut work)?;
+            cache.insert(candidate.index, CachedSchedule::new(&schedule));
             payments.push(FundingAllocationPayment {
                 contract_id: candidate.id,
                 amount: money(amount),

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::cabinet::{auth, label};
 
-use super::{ApiError, Cabinet, Group, Member, Role, invalid};
+use super::{ApiError, Cabinet, Group, Member, Role, exposures, invalid};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +24,8 @@ pub(super) struct Save {
     #[serde(default)]
     archived: bool,
     members: Vec<Member>,
+    #[serde(default)]
+    exposures: Vec<exposures::Exposure>,
 }
 
 #[derive(Deserialize)]
@@ -47,7 +49,11 @@ pub(super) async fn load(
                 'fees_complete',m.fees_complete) ORDER BY m.role,m.object_id)
                 FROM financial_funding_group_members m
                 WHERE m.profile_id=g.profile_id AND m.situation_id=g.situation_id
-                  AND m.group_id=g.id AND m.group_revision=g.revision),'[]'::jsonb))
+                  AND m.group_id=g.id AND m.group_revision=g.revision),'[]'::jsonb),
+            'exposures',coalesce((SELECT jsonb_agg(jsonb_build_object('kind',e.member_kind,'id',e.member_id)
+                ORDER BY e.member_kind,e.member_id) FROM financial_funding_group_exposures e
+                WHERE e.profile_id=g.profile_id AND e.situation_id=g.situation_id
+                  AND e.group_id=g.id AND e.group_revision=g.revision),'[]'::jsonb))
          FROM financial_funding_group_versions g
          WHERE g.profile_id=$1 AND g.situation_id=$2 AND g.id=$3
            AND ($4::bigint IS NULL OR g.revision=$4)
@@ -72,7 +78,7 @@ fn validate(input: &Save) -> Result<(), ApiError> {
     let mut ids = BTreeSet::new();
     if input.id.is_nil()
         || !(0..32).contains(&input.group_revision)
-        || !(1..=32).contains(&contracts)
+        || !(1..=32).contains(&contracts.saturating_add(input.exposures.len()))
         || input.members.len() - contracts > 32
         || input.description.chars().count() > 2000
         || input.members.iter().any(|row| {
@@ -85,6 +91,7 @@ fn validate(input: &Save) -> Result<(), ApiError> {
                         || fee.amount.amount.normalize().scale() > 2
                 })
         })
+        || !exposures::unique(&input.exposures, &ids)
     {
         return Err(invalid(
             "Проверьте состав группы, версии и допущения по комиссиям.",
@@ -165,6 +172,7 @@ pub(super) async fn save(
             "Выберите датированные кредиты и активы из состава ситуации.",
         ));
     }
+    exposures::validate(&mut tx, profile, situation, latest, &input.exposures).await?;
     let revision = stored + 1;
     sqlx::query(
         "INSERT INTO financial_funding_group_versions
@@ -196,6 +204,7 @@ pub(super) async fn save(
     .bind(SqlJson(&input.members))
     .execute(&mut *tx)
     .await?;
+    exposures::insert(&mut tx, profile, situation, input.id, revision, latest, &input.exposures).await?;
     let group = load(&mut tx, profile, situation, input.id, Some(revision)).await?;
     tx.commit().await?;
     Ok(Json(

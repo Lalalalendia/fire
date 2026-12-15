@@ -5,7 +5,7 @@ use fire_core::{Currency, FundingEventKind, FundingProjection, Money};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{ApiError, Context, Plan, Source, account_currency, generated, invalid, loan};
@@ -30,7 +30,7 @@ pub(in super::super::super) struct Prepared {
 }
 
 pub(in super::super) async fn prepare(
-    conn: &mut PgConnection,
+    conn: &mut Transaction<'_, Postgres>,
     profile: Uuid,
     situation: Uuid,
     revision: i64,

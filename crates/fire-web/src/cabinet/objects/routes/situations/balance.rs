@@ -248,11 +248,32 @@ async fn get(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let (current, _) = authorize(&mut tx, scope).await?;
-    let mut report = Report::new(scope);
-    let (cash_objects, exclusive_accounts) = cash::load(&mut tx, &mut report).await?;
-    let coverage = distributed::load(&mut tx, &mut report, &exclusive_accounts).await?;
-    objects::load(&mut tx, &mut report, &coverage, &cash_objects).await?;
+    let result = calculate_report(&mut tx, scope).await?;
     tx.commit().await?;
+    Ok(result)
+}
+
+async fn calculate_report(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: Scope,
+) -> Result<Json<Value>, ApiError> {
+    let (current, _) = authorize(tx, scope).await?;
+    let mut report = Report::new(scope);
+    let (cash_objects, exclusive_accounts) = cash::load(tx, &mut report).await?;
+    let coverage = distributed::load(tx, &mut report, &exclusive_accounts).await?;
+    objects::load(tx, &mut report, &coverage, &cash_objects).await?;
     report.finish(current)
+}
+
+pub(super) async fn owned_snapshot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    profile: Uuid,
+    situation: Uuid,
+    revision: i64,
+    date: NaiveDate,
+) -> Result<Value, ApiError> {
+    let Json(report) = calculate_report(tx, Scope {
+        profile, situation, revision, date, person: profile,
+    }).await?;
+    Ok(report)
 }

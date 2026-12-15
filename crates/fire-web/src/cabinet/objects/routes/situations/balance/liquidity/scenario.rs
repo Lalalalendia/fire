@@ -117,7 +117,7 @@ async fn calculate_preview(
 }
 
 pub(super) async fn prepare_funding(
-    conn: &mut sqlx::PgConnection,
+    conn: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     scope: super::Scope,
     request: &Request,
 ) -> Result<Option<existing::funding::Prepared>, ApiError> {

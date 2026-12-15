@@ -50,6 +50,9 @@ const statement=await loan("loan","Кредит без истории выдач
 const property=await object("property","Квартира");
 await post("/objects/"+property+"/valuations",{valued_on:today,value:money(4000)});
 const outside=await object("loan","Вне состава");
+const card=await object("credit_card","Кредитная карта CFIN"),installment=await object("installment","Рассрочка CFIN");
+await post("/objects/"+card+"/valuations",{valued_on:today,value:money(250)});
+await post("/objects/"+installment+"/valuations",{valued_on:today,value:money(100)});
 const cashA=await object("cash","Исходный счёт CFIN"),cashB=await object("cash","Счёт рефинансирования CFIN");
 const accountA=(await post("/objects/"+cashA+"/cash",{revision:1,action:"create",currency:"RUB",
     opening_balance:{date:date(-15),amount:"2000"}})).account_id;
@@ -61,7 +64,7 @@ for(const id of [first,second]){
 }
 const sit=randomUUID(),url="/situations/"+sit,endpoint=url+"/funding-groups";
 const definition={label:"Составная покупка",starts_on:date(-15),
-    members:[first,second,statement,property,cashA,cashB].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))};
+    members:[first,second,statement,property,cashA,cashB,card,installment].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))};
 await post("/situations",{id:sit,definition});
 assert.deepEqual((await get(endpoint)).groups,[]);
 const contract=id=>({object_id:id,role:"contract",fees:[],fees_complete:true});
@@ -257,8 +260,23 @@ assert.deepEqual(await get(path+"?revision=1"),group);
 assert.deepEqual((await get(path+"/revisions")).revisions.map(v=>v.revision),[2,1]);
 await post(url,{revision:1,definition:{...definition,label:"Составная покупка v2"}});
 await call(endpoint,409,{cookie,body:{...save,group_revision:2}});
+const extraId=randomUUID(),extraPath=endpoint+"/"+extraId;
+const extraGroup={id:extraId,group_revision:0,situation_revision:2,label:"Смешанные долги",
+    members:[memberA,memberB,asset],exposures:[{kind:"object",id:card},{kind:"object",id:installment}]};
+await call(endpoint,422,{cookie,body:{...extraGroup,exposures:[{kind:"object",id:first}]}});
+await call(endpoint,422,{cookie,body:{...extraGroup,exposures:[{kind:"object",id:outside}]}});
+await post(endpoint,extraGroup);
+const extraResult=await post(extraPath+"/preview",request);
+eq(extraResult.baseline.totals[0].debt,360000);
+eq(extraResult.debt_exposure_totals[0].other_bank_debt,35000);
+eq(extraResult.debt_exposure_totals[0].bank_debt_subtotal,395000);
+assert.equal(extraResult.debt_exposure_complete,true);
+assert.equal(extraResult.asset_coverage,null,"do not report dated-only coverage for mixed group");
+const priorExtra=await post(extraPath+"/preview",{revision:1,as_of:date(-1)});
+assert.equal(priorExtra.debt_exposure_complete,false);
+assert.ok(priorExtra.exposures.every(row=>!row.same_date));
 const originalBalance=await get(url+"/balance?revision=2&on="+today);
-assert.equal(Number(originalBalance.totals.find(t=>t.currency==="RUB").bank_debt),3600);
+assert.equal(Number(originalBalance.totals.find(t=>t.currency==="RUB").bank_debt),3950);
 const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
 await mkdir(folder,{recursive:true});
 for(const width of [375,1440]){
@@ -346,6 +364,19 @@ for(const width of [375,1440]){
         await click("#situation-funding button","Открыть расчёт");
         await wait(visible("#funding-result [data-funding-saved-snapshot]"),"Immutable snapshot opened");
         await b.capture(join(folder,width+"-funding-saved.png"),"#funding-result [data-funding-refinance-result]");
+        await click("#situation-funding button","+ Создать группу финансирования");
+        await wait(visible("#funding-group-edit"),"Additional debt editor");
+        await run(ids=>{
+            const form=document.querySelector("#funding-group-edit");
+            for(const id of ids)form.elements.namedItem("exposure_object_"+id).checked=true;
+        },[card,installment]);
+        await submit("#funding-group-edit",{label:"Остатки UI "+width,description:"Без фиктивного графика"});
+        await wait("document.querySelector('#situation-funding').textContent.includes('Остатки UI "+width+"') && "+visible("#funding-preview"),"Exposure group saved");
+        await submit("#funding-preview",{as_of:today});
+        await wait(visible("[data-funding-exposure]"),"Exposure-only report");
+        assert.ok(await run(()=>document.querySelector("[data-funding-exposure]").textContent.includes("Кредитная карта CFIN")));
+        assert.equal(await run(()=>Boolean(document.querySelector("#funding-alternative"))),false);
+        await b.capture(join(folder,width+"-funding-exposures.png"),"[data-funding-exposure]");
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}

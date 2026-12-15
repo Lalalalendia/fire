@@ -27,3 +27,13 @@ does not replace additional-debt cash flows. For mixed groups suppress
 the original dated-only asset coverage to avoid misleading ratios.
 The cabinet labels the distinction. This is coverage of confirmed
 opening obligations, not acceptance of full product forecast adapters.
+
+Independent existing balance fixture: 2m distributed legal bank
+obligation plus 1m margin, 2m nominal claims and 1m economic bank
+share; exact replay after advance/reimbursement and bank refinancing
+does not double count aliases. A stale distributed position is shown
+but excluded from same-date totals. Mixed dated/manual test adds 250
+card and 100 installment to 3600 dated debt, without including them
+in amortization or reporting a dated-only coverage ratio. Tests also
+exercise foreign access, invalid scope, duplicate references, missing
+dates, immutable export and the mobile/desktop exposure-only cabinet.

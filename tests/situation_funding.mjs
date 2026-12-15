@@ -177,6 +177,31 @@ await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,succ
 await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,successor_account_id:randomUUID()}}});
 await call(scenarioUrl,422,{cookie,body:{...cashVariant,changes:[{kind:"omit_plan",plan_id:cashBase.plans[0].id}]}});
 await call(scenarioUrl,404,{cookie:other,body:cashVariant});
+const chainFirst=randomUUID(),chainLast=randomUUID();
+const chainTerms=(id,amount,on,firstDay,fee)=>({id,label:"Цепочка "+id,basis:"origination",fees_complete:true,
+    fees:[{date:on,amount:money(fee)}],terms:{principal:money(amount),annual_percent:"0",issued_on:on,
+        first_payment:firstDay,months:2,kind:"equal_principal",day_count:"actual_365_fixed"}});
+const refinance_chain=[
+    {on:date(1),targets:[{contract_id:first,amount:money(600),mode:"reduce_payment"}],
+        successor:chainTerms(chainFirst,600,date(1),date(31),10)},
+    {on:date(3),targets:[{contract_id:first,amount:money(600)},{contract_id:chainFirst,amount:money(600)}],
+        successor:chainTerms(chainLast,1200,date(3),date(35),20)}
+];
+const chainRequest={...request,refinance_chain},chain=await post(preview,chainRequest);
+assert.equal(chain.refinance_chain.length,2);
+assert.equal(chain.refinance_chain[0].targets[0].full_close,false);
+eq(chain.refinance_chain[0].targets[0].remaining_principal,60000);
+eq(chain.alternative.totals[0].original_draws,360000);
+eq(chain.alternative.totals[0].remaining_payments,363000);
+eq(chain.alternative.totals[0].refinanced_principal,180000);
+const chainCash={...cashVariant,funding:{group_id:groupId,request:chainRequest,preview_token:chain.preview_token,
+    successor_accounts:{[chainFirst]:accountA,[chainLast]:accountB}}};
+const chainProjection=await post(scenarioUrl,chainCash);
+assert.equal(closing(chainProjection.scenario.alternative,accountA),79000);
+assert.equal(closing(chainProjection.scenario.alternative,accountB),38000);
+assert.ok(chainProjection.scenario.alternative_plans.every(row=>Number(row.amount)<0));
+await call(scenarioUrl,422,{cookie,body:{...chainCash,funding:{...chainCash.funding,successor_accounts:{[chainFirst]:accountA}}}});
+await call(preview,422,{cookie,body:{...request,refinance_chain:[...refinance_chain].reverse()}});
 const wrong=structuredClone(refinance);wrong.targets[0].quote=money(601);
 await call(preview,422,{cookie,body:{...request,refinance:wrong}});
 await call(preview,422,{cookie,body:{...request,refinance,amendments:[{object_id:first,
@@ -313,6 +338,8 @@ for(const width of [375,1440]){
         await click("#situation-funding button","Сравнить денежные потоки");
         await wait(visible("[data-funding-liquidity-result]"),"Verified CFIN liquidity");
         await b.capture(join(folder,width+"-funding-liquidity.png"),"[data-funding-liquidity-result]");
+        await click("#situation-funding button","Добавить следующий этап рефинансирования");
+        await wait(visible("#funding-refinance-2"),"Next refinance step available");
         await click("#situation-funding button","Сохранить текущий расчёт");
         await submit("#funding-save-calculation",{label:"Расчёт UI "+width});
         await wait("document.querySelector('#situation-funding').textContent.includes('Сохранено: Расчёт UI "+width+"')","Calculation saved");

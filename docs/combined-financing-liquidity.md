@@ -42,3 +42,23 @@ aggregate cannot hide the second account's deficit. Manual prepayment
 replacement, both stale tokens, missing/wrong account, conflicting
 edits, owner isolation, exact unchanged export and real mobile/desktop
 browser path are also exercised.
+
+## Existing owner-paid fees
+
+Original contract fees inside the cash horizon must be separately linked
+non-generated outflow plans on the contract's bound cash account. Reconcile
+them by date, currency and exact gross amount independently from generated
+repayments; all must be fully unpaid. Fees already represented by a plan
+stay unchanged when replacing amortization. Report verified fee plan IDs.
+Reject missing, extra, matched or consumed plans and changes to existing
+fee assumptions in an alternative; no silent double-count. A new
+hypothetical successor fee remains an explicitly generated outflow.
+The same-day fee fixture distinguishes a 50 fee from a 500 installment,
+keeps the original fee identity when replacing the debt payment, and
+rejects missing and surplus manual plans.
+
+For a loan or mortgage with an automatic schedule, the object movement form
+allows an explicit one-off owner-paid fee (`separate_fee: true`) on the bound
+cash account. It is an expense and a non-generated plan. Regular manual
+installments remain forbidden while the schedule is bound. Fees are not
+regenerated, and must be reconciled or removed before rebinding the schedule.

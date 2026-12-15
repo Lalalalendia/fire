@@ -40,3 +40,24 @@ one account. It checks exact separate debt/cash/capital deltas, explicit
 charges and conditional rate, unchanged plans, profile isolation, stale
 tokens, partial matches and immutable scenario history. The browser
 fixture configures both paths from linked payments at 375 and 1440 px.
+
+## Explicit conditional grace and minimums
+
+Each path may specify one grace deadline and an explicit required
+statement payment within the opening debt. If cumulative payments
+through the deadline meet it, waive simple interest on the modeled
+principal through that date; otherwise use the explicitly specified
+conditional rate start (which can be earlier than the deadline).
+A deadline beyond the horizon is rejected rather than guessed. No
+new purchases, tranches, compounding, revolving credit limit or bank
+penalty assumptions. This is a declared contract sensitivity rule,
+not automatic interpretation of a bank's grace policy.
+
+Up to 24 non-overlapping payment windows (after, due_on] may use a
+fixed minimum or a percentage of an explicitly supplied statement
+balance, rounded to cents and capped at that balance after applying
+a floor. Report required, paid and shortfall; no fictional penalty
+or automatic payment. Both paths and saved assumptions carry rules.
+Integer/cent fixtures check met and missed grace, inclusive interest,
+minimum shortfall, overlap, floor cap and exact cash/debt/capital
+conservation. The cabinet exposes these optional rules per path.

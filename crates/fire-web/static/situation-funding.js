@@ -7,7 +7,11 @@ const eventNames={draw:"Выдача",statement_opening:"Исходный ост
   refinance_payoff:"Закрытие старого банка (внутреннее)",refinance_opening:"Новый договор (внутреннее)"};
 const rateStatus={no_root:"Нет решения",non_conventional:"Неоднозначный тип денежных потоков",
   outside_supported_range:"За пределами расчёта",incomplete_history:"Нет истории выдачи"};
-const percent=value=>value===null||value===undefined?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
+const percent=value=>{
+  if(value===null||value===undefined)return "—";
+  const rate=Number(value),roundedZero=Math.abs(rate)<0.00005?0:rate;
+  return roundedZero.toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
+};
 const irr=row=>row.status==="unique"?percent(row.annual_percent):(rateStatus[row.status]??row.status);
 const dateShift=(day,n)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const NS="http://www.w3.org/2000/svg";
@@ -148,6 +152,7 @@ function report(parent,data){
     if(data.allocation_days){
       const section=node("section",undefined,"panel stack"),names=new Map(p.contracts.map(row=>[row.id,row.label]));
       section.dataset.fundingAllocationResult="";
+      if(data.strategy_allocation_after)section.append(node("p","Распределение после фиксированных этапов: "+data.strategy_allocation_after));
       section.append(node("h4","Распределение досрочных платежей"),
         node("p","Освобождённые плановые платежи — условный бюджет, а не гарантия наличия денег на счёте. Неиспользованная сумма не переносится автоматически.","muted-copy"));
       table(section,["Дата","Валюта","Заданный бюджет","Освобождённый бюджет","Направлено","Осталось"],data.allocation_days.map(row=>[
@@ -174,12 +179,12 @@ function report(parent,data){
   }else if(p.contracts.length){chart(parent,p);calendar(parent,p);}
 }
 
-function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[]){
+function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[],amendments=null){
   const area=node("div",undefined,"stack");parent.append(area);
-  area.append(button(steps.length?"Добавить следующий этап рефинансирования":"Подготовить рефинансирование",()=>{
+  area.append(button(amendments!==null?"Добавить рефинансирование к варианту":steps.length?"Добавить следующий этап рефинансирования":"Подготовить рефинансирование",()=>{
     area.replaceChildren();
     const successorId=crypto.randomUUID(),targets=node("div",undefined,"stack"),rows=[];
-    const el=form(area,steps.length?"funding-refinance-"+(steps.length+1):"funding-refinance","Рефинансирование · этап "+(steps.length+1),()=>state.run(async()=>{
+    const el=form(area,amendments!==null?"funding-refinance-combined-"+(steps.length+1):steps.length?"funding-refinance-"+(steps.length+1):"funding-refinance","Рефинансирование · этап "+(steps.length+1),()=>state.run(async()=>{
       const v=fields(el),selected=rows.filter(row=>row.check.checked);
       if(!selected.length)throw Error("Выберите закрываемые договоры.");
       const currency=selected[0].currency;
@@ -195,16 +200,18 @@ function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[])
           payment_day:null,months:Number(v.refinance_months),kind:v.refinance_kind,day_count:v.refinance_basis}
       }};
       const chain=[...steps,step];
-      const payload=chain.length===1&&quotes.every(row=>!row.mode)
+      const payload=amendments!==null?{...request,strategy:{amendments,refinance_chain:chain}}
+        :chain.length===1&&quotes.every(row=>!row.mode)
         ? {...request,refinance:{...step,targets:quotes.map(row=>({contract_id:row.contract_id,quote:row.amount}))}}
         : {...request,refinance_chain:chain};
       const result=await state.api(endpoint+"/preview",payload);
       if(!state.active()||!area.isConnected)return;
       show(result,payload);
+      if(!area.isConnected)return;
       if(area.nextStage)area.nextStage.remove();
       if(chain.length<8&&result.alternative.contracts.length<32){
         area.nextStage=node("div",undefined,"stack");area.append(area.nextStage);
-        refinanceEditor(area.nextStage,result.alternative,request,state,endpoint,show,chain);
+        refinanceEditor(area.nextStage,result.alternative,request,state,endpoint,show,chain,amendments);
       }
     }));
     el.append(node("p","Полное закрытие требует точной суммы долга и процентов. Частичное — меньшей суммы с явным режимом пересчёта. Для цепочки добавьте следующий этап после успешного расчёта. Дата не должна пересекаться со списанием или отсечкой процентов.","muted-copy"));
@@ -234,17 +241,17 @@ function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[])
   }));
 }
 
-function allocationEditor(parent,projection,request,state,endpoint,show){
+function allocationEditor(parent,projection,request,state,endpoint,show,composition=null,boundary=request.as_of){
   const area=node("div",undefined,"stack");parent.append(area);
-  area.append(button("Распределить досрочные платежи",()=>{
+  area.append(button(composition?"Добавить распределение к варианту":"Распределить досрочные платежи",()=>{
     area.replaceChildren();
     const targets=node("div",undefined,"stack"),budgets=node("div",undefined,"stack"),selected=[];
-    const el=form(area,"funding-allocation","Стратегия досрочного погашения",()=>state.run(async()=>{
+    const el=form(area,composition?"funding-allocation-combined":"funding-allocation","Стратегия досрочного погашения",()=>state.run(async()=>{
       const v=fields(el);
       const allocation={contract_ids:selected.filter(row=>row.checked).map(row=>row.value),
         strategy:v.allocation_strategy,mode:v.allocation_mode,
         budgets:[...budgets.children].map(row=>row.read()),recycle_through:v.allocation_recycle||null};
-      const payload={...request,allocation};
+      const payload=composition?{...request,strategy:{...composition,allocation}}:{...request,allocation};
       const result=await state.api(endpoint+"/preview",payload);show(result,payload);
     }));
     el.append(node("p","Выберите договоры, бюджет и даты. Стратегия по ставке использует действующую номинальную ставку; это не доказательство минимальной переплаты.","muted-copy"));
@@ -257,12 +264,16 @@ function allocationEditor(parent,projection,request,state,endpoint,show){
     field(el,"allocation_strategy","Приоритет",{options:[["highest_rate","Сначала высокая ставка"],["smallest_payoff","Сначала меньший остаток"]],value:"highest_rate"});
     field(el,"allocation_mode","Режим",{options:[["reduce_term","Сократить срок"],["reduce_payment","Снизить платёж"]],value:"reduce_term"});
     const recycle=field(el,"allocation_recycle","Перенаправлять освобождённые платежи до (необязательно)",{type:"date",required:false});
-    recycle.min=dateShift(request.as_of,1);recycle.max=dateShift(request.as_of,366);
+    recycle.min=dateShift(boundary,1);recycle.max=dateShift(boundary,18300);
+    const maturity=projection.contracts.map(row=>row.last_payment).filter(Boolean).sort().at(-1);
+    el.append(button("До конца исходных графиков",()=>{
+      recycle.value=maturity&&maturity<recycle.max?maturity:recycle.max;
+    }));
     function add(){
       if(budgets.children.length>=128)return;
       const row=node("div",undefined,"event-editor stack");
-      const date=field(row,"allocation_date","Дата бюджета",{type:"date",value:dateShift(request.as_of,1)});
-      date.min=dateShift(request.as_of,1);
+      const date=field(row,"allocation_date","Дата бюджета",{type:"date",value:dateShift(boundary,1)});
+      date.min=dateShift(boundary,1);
       const amount=field(row,"allocation_amount","Дополнительная сумма");
       const currency=field(row,"allocation_currency","Валюта",{options:projection.totals.map(t=>[t.currency,t.currency]),value:projection.totals[0].currency});
       row.read=()=>({date:date.value,amount:money(amount.value,currency.value)});
@@ -412,6 +423,31 @@ function stressEditor(parent,data,request,state,endpoint,show){
   el.append(button("Рассчитать стресс-тест",null,"submit"));
 }
 
+function continueStrategy(parent,data,payload,state,endpoint,show){
+  if(!data.alternative||payload.allocation||payload.strategy?.allocation)return;
+  const amendments=payload.strategy?.amendments??payload.amendments??[];
+  const steps=payload.strategy?.refinance_chain??payload.refinance_chain??(payload.refinance?[{
+    ...payload.refinance,targets:payload.refinance.targets.map(row=>({contract_id:row.contract_id,amount:row.quote,mode:null}))
+  }]:[]);
+  if(!amendments.length&&!steps.length)return;
+  const request={revision:payload.revision,as_of:payload.as_of};
+  const composition={amendments,refinance_chain:steps};
+  const afterRefinance=steps.at(-1)?.on??request.as_of;
+  const boundary=[afterRefinance,...data.alternative.events.filter(row=>row.kind==="prepayment").map(row=>row.date)].sort().at(-1);
+  function openAt(date){
+    const active=new Set(data.alternative.events.filter(row=>row.date>date&&["regular_payment","prepayment"].includes(row.kind)).map(row=>row.contract_id));
+    const contracts=data.alternative.contracts.filter(row=>active.has(row.id));
+    return {...data.alternative,contracts,totals:data.alternative.totals.filter(row=>contracts.some(c=>c.currency===row.currency))};
+  }
+  const refi=openAt(afterRefinance),allocation=openAt(boundary);
+  if(!refi.contracts.length&&!allocation.contracts.length)return;
+  const area=node("section",undefined,"panel stack");area.dataset.fundingStrategyContinuation="";
+  area.append(node("h4","Продолжить текущий вариант"),node("p","Сначала фиксированные условия и рефинансирование. Автораспределение начинается после "+boundary+" и использует уже пересчитанный график.","muted-copy"));parent.append(area);
+  if(refi.contracts.length&&steps.length<8&&data.alternative.contracts.length<32)
+    refinanceEditor(area,refi,request,state,endpoint,show,steps,amendments);
+  if(allocation.contracts.length)allocationEditor(area,allocation,request,state,endpoint,show,composition,boundary);
+}
+
 function previewPanel(parent,state,snapshot,group,endpoint){
   parent.replaceChildren(node("h3",group.label+" · версия "+group.revision),node("p",group.description));
   const output=node("div",undefined,"stack"),alternatives=node("div",undefined,"stack"),stressArea=node("div",undefined,"stack");
@@ -429,7 +465,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
   const remember=savedPanel(parent,state,endpoint,output,group);
   function show(data,payload){
     if(!state.active()||!output.isConnected)return;
-    report(output,data);liquidityPanel(output,state,snapshot,data,payload);remember(data,payload);
+    report(output,data);liquidityPanel(output,state,snapshot,data,payload);continueStrategy(output,data,payload,state,endpoint,show);remember(data,payload);
   }
   function editor(projection){
     alternatives.replaceChildren();const rows=node("div",undefined,"stack");

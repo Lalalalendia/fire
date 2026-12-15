@@ -39,6 +39,8 @@ pub(super) struct NewMovement {
     kind: MovementKind,
     #[serde(default = "one")]
     occurrences: u32,
+    #[serde(default)]
+    separate_fee: bool,
 }
 
 fn one() -> u32 {
@@ -203,15 +205,28 @@ pub(super) async fn create(
                 .into(),
         ));
     }
-    if planned_only {
-        let bound: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM financial_schedule_bindings WHERE profile_id=$1 AND object_id=$2)",
+    if planned_only || request.separate_fee {
+        let bound: Option<Uuid> = sqlx::query_scalar(
+            "SELECT account_id FROM financial_schedule_bindings WHERE profile_id=$1 AND object_id=$2",
         )
         .bind(owner)
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if bound {
+        // A linked non-generated plan can be an explicit owner-paid fee,
+        // never another copy of a generated loan installment.
+        if request.separate_fee {
+            if !matches!(kind.as_str(), "loan" | "mortgage")
+                || !matches!(request.kind, MovementKind::Planned)
+                || request.occurrences != 1
+                || !amount.is_sign_negative()
+                || bound != Some(request.account_id)
+            {
+                return Err(ApiError::Bad(
+                    "Комиссия должна быть отдельным расходом по кредиту на счёте автоматического графика.".into(),
+                ));
+            }
+        } else if bound.is_some() {
             return Err(ApiError::Bad(
                 "Объект уже связан с автоматическим графиком.".into(),
             ));

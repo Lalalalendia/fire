@@ -1,4 +1,5 @@
 mod rates;
+mod refinance;
 mod schedule;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use crate::{CalculationError, Currency, DatedLoanTerms, Money};
 
 pub use rates::{FundingRate, FundingRateStatus};
+pub use refinance::{
+    FundingPayoffQuote, FundingRefinance, FundingRefinanceResult, FundingSettledContract,
+    FundingSettlement, calculate_combined_refinance,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +60,8 @@ pub enum FundingEventKind {
     RegularPayment,
     Prepayment,
     Fee,
+    RefinancePayoff,
+    RefinanceOpening,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -96,6 +103,8 @@ pub struct FundingDay {
     pub principal_paid: Money,
     pub interest_paid: Money,
     pub fees: Money,
+    pub internal_principal_paid: Money,
+    pub internal_interest_paid: Money,
     pub closing_principal: Money,
     pub weighted_annual_percent: Option<Decimal>,
 }
@@ -110,6 +119,8 @@ pub struct FundingMonth {
     pub principal_paid: Money,
     pub interest_paid: Money,
     pub fees: Money,
+    pub internal_principal_paid: Money,
+    pub internal_interest_paid: Money,
     pub closing_principal: Money,
     pub weighted_annual_percent: Option<Decimal>,
 }
@@ -123,6 +134,8 @@ pub struct FundingPeriod {
     pub principal_paid: Money,
     pub interest_paid: Money,
     pub fees: Money,
+    pub internal_principal_paid: Money,
+    pub internal_interest_paid: Money,
     pub closing_principal: Money,
     pub weighted_annual_percent: Option<Decimal>,
 }
@@ -139,6 +152,8 @@ pub struct FundingTotals {
     pub scheduled_payments: Money,
     pub scheduled_interest: Money,
     pub known_fees: Money,
+    pub refinanced_principal: Money,
+    pub refinanced_interest: Money,
     pub remaining_payments: Money,
     pub remaining_interest: Money,
     pub remaining_fees: Money,
@@ -195,6 +210,8 @@ fn totals(
     let mut paid = Decimal::ZERO;
     let mut interest = Decimal::ZERO;
     let mut fees = Decimal::ZERO;
+    let mut refinanced_principal = Decimal::ZERO;
+    let mut refinanced_interest = Decimal::ZERO;
     let mut remaining = Decimal::ZERO;
     let mut remaining_interest = Decimal::ZERO;
     let mut remaining_fees = Decimal::ZERO;
@@ -205,6 +222,10 @@ fn totals(
         match row.kind {
             FundingEventKind::Draw => draws += row.cash.amount,
             FundingEventKind::StatementOpening => opening += row.principal_change.amount,
+            FundingEventKind::RefinancePayoff => {
+                refinanced_principal -= row.principal_change.amount;
+                refinanced_interest += row.interest_paid.amount;
+            }
             _ => {}
         }
         let payment = (-row.cash.amount).max(Decimal::ZERO);
@@ -242,6 +263,8 @@ fn totals(
         scheduled_payments: money(paid),
         scheduled_interest: money(interest),
         known_fees: money(fees),
+        refinanced_principal: money(refinanced_principal),
+        refinanced_interest: money(refinanced_interest),
         remaining_payments: money(remaining),
         remaining_interest: money(remaining_interest),
         remaining_fees: money(remaining_fees),
@@ -276,6 +299,8 @@ fn day_rows(
         let mut principal_paid = Decimal::ZERO;
         let mut interest_paid = Decimal::ZERO;
         let mut fees = Decimal::ZERO;
+        let mut internal_principal = Decimal::ZERO;
+        let mut internal_interest = Decimal::ZERO;
         for row in rows {
             let position = state
                 .entry((currency, row.contract_id.as_str()))
@@ -286,8 +311,13 @@ fn day_rows(
             }
             draws += row.cash.amount.max(Decimal::ZERO);
             payments += (-row.cash.amount).max(Decimal::ZERO);
-            principal_paid += (-row.principal_change.amount).max(Decimal::ZERO);
-            interest_paid += row.interest_paid.amount;
+            if row.kind == FundingEventKind::RefinancePayoff {
+                internal_principal -= row.principal_change.amount;
+                internal_interest += row.interest_paid.amount;
+            } else {
+                principal_paid += (-row.principal_change.amount).max(Decimal::ZERO);
+                interest_paid += row.interest_paid.amount;
+            }
             fees += row.fee.amount;
         }
         let positions = || {
@@ -304,6 +334,8 @@ fn day_rows(
             principal_paid: money(principal_paid),
             interest_paid: money(interest_paid),
             fees: money(fees),
+            internal_principal_paid: money(internal_principal),
+            internal_interest_paid: money(internal_interest),
             closing_principal: money(positions().map(|p| p.0).sum()),
             weighted_annual_percent: weighted(positions()),
         });
@@ -325,6 +357,8 @@ fn month_rows(days: &[FundingDay]) -> Vec<FundingMonth> {
             principal_paid: zero,
             interest_paid: zero,
             fees: zero,
+            internal_principal_paid: zero,
+            internal_interest_paid: zero,
             closing_principal: zero,
             weighted_annual_percent: None,
         });
@@ -333,6 +367,8 @@ fn month_rows(days: &[FundingDay]) -> Vec<FundingMonth> {
         row.principal_paid.amount += day.principal_paid.amount;
         row.interest_paid.amount += day.interest_paid.amount;
         row.fees.amount += day.fees.amount;
+        row.internal_principal_paid.amount += day.internal_principal_paid.amount;
+        row.internal_interest_paid.amount += day.internal_interest_paid.amount;
         row.closing_principal = day.closing_principal;
         row.weighted_annual_percent = day.weighted_annual_percent;
     }
@@ -359,6 +395,8 @@ fn period_rows(days: &[FundingDay], weekly: bool) -> Vec<FundingPeriod> {
                 principal_paid: zero,
                 interest_paid: zero,
                 fees: zero,
+                internal_principal_paid: zero,
+                internal_interest_paid: zero,
                 closing_principal: zero,
                 weighted_annual_percent: None,
             });
@@ -367,6 +405,8 @@ fn period_rows(days: &[FundingDay], weekly: bool) -> Vec<FundingPeriod> {
         row.principal_paid.amount += day.principal_paid.amount;
         row.interest_paid.amount += day.interest_paid.amount;
         row.fees.amount += day.fees.amount;
+        row.internal_principal_paid.amount += day.internal_principal_paid.amount;
+        row.internal_interest_paid.amount += day.internal_interest_paid.amount;
         row.closing_principal = day.closing_principal;
         row.weighted_annual_percent = day.weighted_annual_percent;
     }
@@ -386,7 +426,6 @@ pub fn calculate_combined_financing(
     let mut ids = BTreeSet::new();
     let mut contracts = Vec::new();
     let mut events = Vec::new();
-    let mut currencies = BTreeSet::new();
     for contract in &input.contracts {
         if contract.id.trim().is_empty()
             || contract.id.len() > 128
@@ -399,24 +438,32 @@ pub fn calculate_combined_financing(
             ));
         }
         let (position, rows) = schedule::project(contract, input.as_of)?;
-        currencies.insert(position.currency);
         contracts.push(position);
         events.extend(rows);
     }
+    Ok(assemble(input.as_of, contracts, events))
+}
+
+fn assemble(
+    as_of: NaiveDate,
+    mut contracts: Vec<FundingPosition>,
+    mut events: Vec<FundingEvent>,
+) -> FundingProjection {
+    let currencies: BTreeSet<_> = contracts.iter().map(|position| position.currency).collect();
     contracts.sort_by(|a, b| a.id.cmp(&b.id));
     events.sort_by(|a, b| (a.date, &a.contract_id, a.kind).cmp(&(b.date, &b.contract_id, b.kind)));
     let totals = currencies
         .iter()
-        .map(|&currency| totals(currency, input.as_of, &contracts, &events))
+        .map(|&currency| totals(currency, as_of, &contracts, &events))
         .collect();
-    let days = day_rows(&events, input.as_of, &currencies);
+    let days = day_rows(&events, as_of, &currencies);
     let months = month_rows(&days);
     let weeks = period_rows(&days, true);
     let years = period_rows(&days, false);
-    Ok(FundingProjection {
-        calculation_version: "cfin-dated-v1",
+    FundingProjection {
+        calculation_version: "cfin-dated-v2",
         basis: "contractual_projection_not_actual_payments",
-        as_of: input.as_of,
+        as_of,
         contracts,
         totals,
         events,
@@ -424,5 +471,5 @@ pub fn calculate_combined_financing(
         months,
         weeks,
         years,
-    })
+    }
 }

@@ -1,9 +1,10 @@
-import {node,field,button,form,fields,table,money,decimal} from "./distributed-loan-controls.js";
+import {node,field,button,form,fields,table,money,decimal,cents} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
 
 const fmt=formatMoney;
 const eventNames={draw:"Выдача",statement_opening:"Исходный остаток (не выдача)",rate_change:"Изменение ставки",
-  regular_payment:"Плановый платёж",prepayment:"Досрочный взнос",fee:"Комиссия"};
+  regular_payment:"Плановый платёж",prepayment:"Досрочный взнос",fee:"Комиссия",
+  refinance_payoff:"Закрытие старого банка (внутреннее)",refinance_opening:"Новый договор (внутреннее)"};
 const rateStatus={no_root:"Нет решения",non_conventional:"Неоднозначный тип денежных потоков",
   outside_supported_range:"За пределами расчёта",incomplete_history:"Нет истории выдачи"};
 const percent=value=>value===null||value===undefined?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
@@ -39,8 +40,8 @@ function calendar(parent,projection){
         row.date,names.get(row.contract_id),eventNames[row.kind]??row.kind,fmt(row.cash),fmt(row.principal_change),fmt(row.interest_paid),fmt(row.fee),row.scheduled_on??"—",row.accrual_through??"—"
       ]));
     }else{
-      table(output,["Период","Выдачи","Выплаты","Погашение тела","Проценты","Комиссии","Основной долг на конец","Средняя ставка"],selected.map(row=>[
-        row.date??row.period??(row.year+"-"+String(row.month).padStart(2,"0")),fmt(row.draws),fmt(row.payments),fmt(row.principal_paid),fmt(row.interest_paid),fmt(row.fees),fmt(row.closing_principal),percent(row.weighted_annual_percent)
+      table(output,["Период","Выдачи","Выплаты","Погашение тела","Проценты","Комиссии","Основной долг на конец","Средняя ставка","Тело: внутреннее закрытие","Проценты: внутреннее закрытие"],selected.map(row=>[
+        row.date??row.period??(row.year+"-"+String(row.month).padStart(2,"0")),fmt(row.draws),fmt(row.payments),fmt(row.principal_paid),fmt(row.interest_paid),fmt(row.fees),fmt(row.closing_principal),percent(row.weighted_annual_percent),fmt(row.internal_principal_paid),fmt(row.internal_interest_paid)
       ]));
     }
   }
@@ -88,7 +89,7 @@ function report(parent,data){
       ["Средневзвешенная годовая ставка",percent(r.weighted_annual_percent)],["Эффективная ставка по графику",irr(r.full_schedule_rate)],
       ["Эффективная ставка оставшегося долга",irr(r.remaining_schedule_rate)],["Выплаты по представленному графику",fmt(r.scheduled_payments)],
       ["Проценты по представленному графику",fmt(r.scheduled_interest)],["Известные комиссии",fmt(r.known_fees)],
-      ["Оставшиеся выплаты",fmt(r.remaining_payments)],["Проценты в будущих платежах",fmt(r.remaining_interest)],
+      ["Оставшиеся выплаты",fmt(r.remaining_payments)],["Проценты в будущих расчётах",fmt(r.remaining_interest)],
       ["Комиссии в будущих платежах",fmt(r.remaining_fees)],["Последний расчётный платёж",r.last_payment??"—"]
     ]);
     if(!r.fees_complete)box.append(node("p","Комиссии известны не полностью. Эффективная ставка условная и не является банковской ПСК.","muted-copy"));
@@ -110,12 +111,70 @@ function report(parent,data){
   }
   if(a){
     parent.append(node("h4","Альтернативный график"),node("p","Изменения не внесены в договоры, планы платежей и прогноз ликвидности ситуации.","muted-copy"));
-    table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
-      row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
+    table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Изменение комиссий","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
+      row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),fmt(row.remaining_fees_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
     ]));
+    if(data.refinance_settlement){
+      const r=data.refinance_settlement,names=new Map(p.contracts.map(row=>[row.id,row.label]));
+      const section=node("section",undefined,"panel stack");section.dataset.fundingRefinanceResult="";
+      section.append(node("h4","Рефинансирование на "+r.on),node("p","Сумма нового договора: "+fmt(r.new_principal)+" · из неё капитализированные проценты: "+fmt(r.settled_interest)));
+      table(section,["Закрываемый договор","Тело","Начисленные проценты","Точная сумма закрытия"],r.targets.map(row=>[
+        names.get(row.contract_id)??row.contract_id,fmt(row.principal),fmt(row.interest),fmt(row.payoff)
+      ]));
+      section.append(node("p","Выдача и закрытие старых договоров — внутренние расчёты банков, не поступление денег заёмщику. Комиссии учитываются отдельно.","muted-copy"));
+      parent.append(section);
+    }
     chart(parent,a);calendar(parent,a);
     const original=node("details");original.append(node("summary","Исходный график"));calendar(original,p);parent.append(original);
   }else{chart(parent,p);calendar(parent,p);}
+}
+
+function refinanceEditor(parent,projection,request,state,endpoint,output){
+  const area=node("div",undefined,"stack");parent.append(area);
+  area.append(button("Подготовить рефинансирование",()=>{
+    area.replaceChildren();
+    const successorId=crypto.randomUUID(),targets=node("div",undefined,"stack"),rows=[];
+    const el=form(area,"funding-refinance","Рефинансирование одного или нескольких договоров",()=>state.run(async()=>{
+      const v=fields(el),selected=rows.filter(row=>row.check.checked);
+      if(!selected.length)throw Error("Выберите закрываемые договоры.");
+      const currency=selected[0].currency;
+      if(selected.some(row=>row.currency!==currency))throw Error("Для рефинансирования нужна одна валюта.");
+      const quotes=selected.map(row=>({contract_id:row.id,quote:money(row.quote.value,currency)}));
+      const total=selected.reduce((sum,row)=>sum+cents(row.quote.value),0n);
+      const principal=money(String(total/100n)+"."+String(total%100n).padStart(2,"0"),currency);
+      const fee=money(v.refinance_fee,currency);
+      const refinance={on:v.refinance_on,targets:quotes,successor:{
+        id:successorId,label:v.refinance_label,basis:"origination",fees_complete:el.querySelector("[name=refinance_fees_complete]").checked,
+        fees:cents(v.refinance_fee)>0n?[{date:v.refinance_on,amount:fee}]:[],
+        terms:{principal,annual_percent:decimal(v.refinance_rate,8),issued_on:v.refinance_on,first_payment:v.refinance_first,
+          payment_day:null,months:Number(v.refinance_months),kind:v.refinance_kind,day_count:v.refinance_basis}
+      }};
+      const result=await state.api(endpoint+"/preview",{...request,refinance});
+      if(state.active()&&output.isConnected)report(output,result);
+    }));
+    el.append(node("p","Введите точную сумму закрытия каждого договора на выбранную дату. Новый договор полностью покрывает старый долг и начисленные проценты. Дата закрытия не должна пересекаться с очередным списанием или отсечкой процентов.","muted-copy"));
+    const date=field(el,"refinance_on","Дата закрытия",{type:"date",value:dateShift(request.as_of,1)});date.min=dateShift(request.as_of,1);
+    for(const contract of projection.contracts){
+      const row=node("div",undefined,"event-editor stack"),label=node("label",undefined,"inline-field"),check=node("input");
+      check.type="checkbox";check.name="refinance_target_"+contract.id;
+      label.append(check,node("span",contract.label+" · "+contract.currency));row.append(label);
+      const quote=field(row,"refinance_quote_"+contract.id,"Сумма закрытия по банку",{required:false});
+      quote.disabled=true;check.addEventListener("change",()=>{quote.disabled=!check.checked;quote.required=check.checked;});
+      rows.push({id:contract.id,currency:contract.currency,check,quote});targets.append(row);
+    }
+    el.append(targets);
+    field(el,"refinance_label","Название нового кредита",{value:"Новый кредит"});
+    field(el,"refinance_rate","Новая годовая ставка, %",{value:"0"});
+    const months=field(el,"refinance_months","Срок, месяцев",{type:"number",value:"12"});months.min="1";months.max="600";months.step="1";
+    const first=field(el,"refinance_first","Первый платёж",{type:"date",value:dateShift(date.value,30)});
+    first.min=dateShift(date.value,1);date.addEventListener("change",()=>{first.min=dateShift(date.value,1);if(first.value<first.min)first.value=dateShift(date.value,30);});
+    field(el,"refinance_kind","Тип платежа",{options:[["annuity","Аннуитетный"],["equal_principal","Дифференцированный"]],value:"annuity"});
+    field(el,"refinance_basis","Начисление процентов",{options:[["actual_365_fixed","Фактические дни / 365"],["actual_by_calendar_year","Фактические дни / календарный год"]],value:"actual_365_fixed"});
+    field(el,"refinance_fee","Комиссия из собственных средств",{value:"0"});
+    const fees=node("label",undefined,"inline-field"),complete=node("input");complete.type="checkbox";complete.name="refinance_fees_complete";
+    fees.append(complete,node("span","Все комиссии нового договора указаны"));el.append(fees);
+    el.append(button("Сравнить рефинансирование",null,"submit"),button("Отмена",()=>area.remove()));
+  }));
 }
 
 function previewPanel(parent,state,snapshot,group,endpoint){
@@ -157,6 +216,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
       row.append(button("Удалить изменение",()=>row.remove()));rows.append(row);
     }
     el.append(node("p","Условия и даты исходных договоров не меняются. Результат является условным сравнением.","muted-copy"),rows,button("+ Добавить изменение",add),button("Сравнить варианты",null,"submit"));
+    refinanceEditor(alternatives,projection,request,state,endpoint,output);
   }
 }
 function groupEditor(parent,state,snapshot,endpoint,group,done){

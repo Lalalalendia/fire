@@ -37,8 +37,10 @@ pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingBasis, FundingContract, FundingDay, FundingEvent, FundingEventKind, FundingFee,
-    FundingInput, FundingMonth, FundingPeriod, FundingPosition, FundingProjection, FundingRate,
-    FundingRateStatus, FundingTotals, calculate_combined_financing,
+    FundingInput, FundingMonth, FundingPayoffQuote, FundingPeriod, FundingPosition,
+    FundingProjection, FundingRate, FundingRateStatus, FundingRefinance, FundingRefinanceResult,
+    FundingSettledContract, FundingSettlement, FundingTotals, calculate_combined_financing,
+    calculate_combined_refinance,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

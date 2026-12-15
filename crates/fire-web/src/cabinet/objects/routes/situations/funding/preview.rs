@@ -4,8 +4,9 @@ use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::{
-    FundingBasis, FundingContract, FundingInput, FundingProjection, LoanRateChange, Money,
-    ScheduledLoanPrepayment, calculate_combined_financing,
+    FundingBasis, FundingContract, FundingInput, FundingProjection, FundingRefinance,
+    FundingSettlement, LoanRateChange, Money, ScheduledLoanPrepayment,
+    calculate_combined_financing, calculate_combined_refinance,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -34,6 +35,7 @@ pub(super) struct Request {
     as_of: NaiveDate,
     #[serde(default)]
     amendments: Vec<Amendment>,
+    refinance: Option<FundingRefinance>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -60,9 +62,10 @@ fn alternative(
     input: &FundingInput,
     baseline: &FundingProjection,
     changes: &[Amendment],
-) -> Result<Option<FundingProjection>, ApiError> {
-    if changes.is_empty() {
-        return Ok(None);
+    refinance: Option<&FundingRefinance>,
+) -> Result<(Option<FundingProjection>, Option<FundingSettlement>), ApiError> {
+    if changes.is_empty() && refinance.is_none() {
+        return Ok((None, None));
     }
     let mut next = input.clone();
     let mut ids = BTreeSet::new();
@@ -84,6 +87,21 @@ fn alternative(
                 "Изменения должны относиться к уникальным договорам и будущим датам.",
             ));
         }
+        if refinance.is_some_and(|request| {
+            request
+                .targets
+                .iter()
+                .any(|target| target.contract_id == row.object_id.to_string())
+                && (row
+                    .rate_changes
+                    .iter()
+                    .any(|event| event.effective_on >= request.on)
+                    || row.prepayments.iter().any(|event| event.date >= request.on))
+        }) {
+            return Err(invalid(
+                "Нельзя менять старый договор после даты его закрытия.",
+            ));
+        }
         let contract = next
             .contracts
             .iter_mut()
@@ -92,25 +110,33 @@ fn alternative(
         contract.terms.rate_changes.extend(&row.rate_changes);
         contract.terms.prepayments.extend(&row.prepayments);
     }
-    let result = calculate(&next)?;
+    let (result, settlement) = if let Some(request) = refinance {
+        let result = calculate_combined_refinance(&next, request)
+            .map_err(|error| invalid(&error.to_string()))?;
+        (result.alternative, Some(result.settlement))
+    } else {
+        (calculate(&next)?, None)
+    };
     if !baseline
         .events
         .iter()
         .filter(|row| row.date <= input.as_of)
         .eq(result.events.iter().filter(|row| row.date <= input.as_of))
-        || baseline
-            .contracts
-            .iter()
-            .zip(&result.contracts)
-            .any(|(a, b)| {
-                a.principal != b.principal
-                    || a.accrued_interest != b.accrued_interest
-                    || a.annual_percent != b.annual_percent
-            })
+        || baseline.contracts.iter().any(|a| {
+            result
+                .contracts
+                .iter()
+                .find(|b| b.id == a.id)
+                .is_none_or(|b| {
+                    a.principal != b.principal
+                        || a.accrued_interest != b.accrued_interest
+                        || a.annual_percent != b.annual_percent
+                })
+        })
     {
         return Err(invalid("Изменение затрагивает расчёт до выбранной даты."));
     }
-    Ok(Some(result))
+    Ok((Some(result), settlement))
 }
 
 pub(super) async fn preview(
@@ -193,7 +219,12 @@ pub(super) async fn preview(
     }
     tx.commit().await?;
     let baseline = calculate(&input)?;
-    let changes = alternative(&input, &baseline, &request.amendments)?;
+    let (changes, refinance_settlement) = alternative(
+        &input,
+        &baseline,
+        &request.amendments,
+        request.refinance.as_ref(),
+    )?;
     let reconciliation = sources.iter().filter(|row| row.role == "contract").map(|row| {
         let position = baseline.contracts.iter().find(|p| p.id == row.id.to_string()).ok_or(ApiError::Internal)?;
         let value = row.valuation.as_ref().map(|value| value.0);
@@ -213,6 +244,7 @@ pub(super) async fn preview(
             json!({"currency":a.currency,
                 "remaining_payments_delta":money(b.remaining_payments.amount-a.remaining_payments.amount),
                 "remaining_interest_delta":money(b.remaining_interest.amount-a.remaining_interest.amount),
+                "remaining_fees_delta":money(b.remaining_fees.amount-a.remaining_fees.amount),
                 "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
         }).collect();
     let asset_coverage = if !asset_values.is_empty()
@@ -239,7 +271,7 @@ pub(super) async fn preview(
     };
     Ok(Json(
         json!({"group":group,"baseline":baseline,"alternative":changes,
-        "asset_coverage":asset_coverage,
+        "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
         "liquidity_effect":"not_applied","accounting_effect":"none"}),

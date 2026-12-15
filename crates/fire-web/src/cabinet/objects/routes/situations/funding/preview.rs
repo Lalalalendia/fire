@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::cabinet::{auth, objects::calculations::scenario_loan};
 
-use super::{ApiError, Cabinet, Role, exposures, groups, invalid};
+use super::{ApiError, Cabinet, Role, exposures, groups, invalid, stress};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +41,8 @@ pub(in super::super) struct Request {
     allocation: Option<FundingAllocation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     refinance_chain: Vec<FundingRefinanceStep>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stress_cases: Vec<stress::Case>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -230,7 +232,9 @@ pub(in super::super) async fn compute(
             .find(|m| m.object_id == row.id)
             .ok_or(ApiError::Internal)?;
         if member.role == Role::Asset {
-            let value = row.valuation.as_ref().filter(|_| row.owned).map(|v| v.0);
+            let active = row.valid_from <= request.as_of
+                && row.valid_until.is_none_or(|end| request.as_of < end);
+            let value = row.valuation.as_ref().filter(|_| row.owned && active).map(|v| v.0);
             asset_values.push(value);
             assets.push(
                 json!({"id":row.id,"label":row.label,"kind":row.kind,"revision":row.revision,
@@ -337,7 +341,9 @@ pub(in super::super) async fn compute(
     } else {
         None
     };
+    let stress_results = stress::evaluate(&request.stress_cases, &input, &asset_values, &exposure_report)?;
     let mut result = json!({"group":group,"baseline":baseline,"alternative":changes,
+        "stress_results":stress_results,
         "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
         "allocation_days":allocation_days,"refinance_chain":refinance_chain,
         "exposures":exposure_report.rows,"debt_exposure_totals":exposure_report.totals,

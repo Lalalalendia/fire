@@ -20,3 +20,15 @@ Tests use 36500 at 10% for 31 days (310) and +10pp after ten days
 per-asset cent rounding and currency rejection. Also verify the
 original 1m/21% + 7m/8%, 30-year example with distinct dates, initial
 weighted rate 9.625% and full principal repayment.
+
+API supports eight named cases, independently applied to the original
+projection. Asset stress requires exact same-date owned active marks,
+reconciled dated principal and complete additional-debt exposure,
+all in one currency. Use full bank debt, not net debt after claims.
+Mixed debt 3950 against asset value 4000 at -25% gives -950 equity.
+Missing valuations and cross-currency marks reject rather than infer
+a ratio. UI offers explicit contract selection, shock effective date
+and asset decline; output and assumptions are saved like other reports.
+Rate and asset stresses are separate sensitivities, not a simultaneous
+market/liquidity prediction. Existing SITUATION cash stress scenarios
+remain separate. Added integration and browser assertions.

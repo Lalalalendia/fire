@@ -105,6 +105,19 @@ assert.equal(result.reconciliation.length,2);
 assert.ok(result.reconciliation.every(row=>row.status==="principal_matches"));
 eq(result.asset_coverage.asset_value,400000);eq(result.asset_coverage.equity,40000);
 assert.equal(Number(result.asset_coverage.debt_to_value_percent),90);
+const stressed=await post(preview,{...request,stress_cases:[{label:"Падение и ставка",asset_drop_bps:2500,
+    rate_shock:{contract_ids:[first],effective_on:date(1),increase_bps:1000}}]});
+assert.equal(stressed.stress_results.length,1);
+const stressResult=stressed.stress_results[0];
+eq(stressResult.asset_result.stressed_value,300000);
+eq(stressResult.asset_result.stressed_equity,-60000);
+eq(stressResult.asset_result.bank_debt,360000);
+assert.equal(Number(stressResult.asset_result.stressed_debt_to_value_percent),120);
+assert.ok(cents(stressResult.rate_results[0].interest_delta)>0);
+assert.deepEqual(stressed.baseline,result.baseline);
+assert.equal(stressed.alternative,null);
+await call(preview,422,{cookie,body:{...request,stress_cases:[{label:"Неверная ставка",
+    rate_shock:{contract_ids:[outside],effective_on:date(1),increase_bps:1000}}]}});
 const firstPayment=result.baseline.events.find(row=>row.contract_id===first&&row.kind==="regular_payment");
 const secondPayment=result.baseline.events.find(row=>row.contract_id===second&&row.kind==="regular_payment");
 assert.equal(firstPayment.date,date(5));assert.equal(secondPayment.date,date(12));
@@ -272,9 +285,14 @@ eq(extraResult.debt_exposure_totals[0].other_bank_debt,35000);
 eq(extraResult.debt_exposure_totals[0].bank_debt_subtotal,395000);
 assert.equal(extraResult.debt_exposure_complete,true);
 assert.equal(extraResult.asset_coverage,null,"do not report dated-only coverage for mixed group");
+const mixedStress=await post(extraPath+"/preview",{...request,stress_cases:[{label:"Смешанный долг",asset_drop_bps:2500}]});
+eq(mixedStress.stress_results[0].asset_result.bank_debt,395000);
+eq(mixedStress.stress_results[0].asset_result.stressed_equity,-95000);
 const priorExtra=await post(extraPath+"/preview",{revision:1,as_of:date(-1)});
 assert.equal(priorExtra.debt_exposure_complete,false);
 assert.ok(priorExtra.exposures.every(row=>!row.same_date));
+await call(extraPath+"/preview",422,{cookie,body:{revision:1,as_of:date(-1),
+    stress_cases:[{label:"Нет оценок",asset_drop_bps:2500}]}});
 const originalBalance=await get(url+"/balance?revision=2&on="+today);
 assert.equal(Number(originalBalance.totals.find(t=>t.currency==="RUB").bank_debt),3950);
 const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
@@ -325,6 +343,9 @@ for(const width of [375,1440]){
         });
         assert.ok(await run(days=>days.every(day=>document.querySelector("#funding-result [data-funding-calendar]").textContent.includes(day)),[date(5),date(12)]));
         await b.capture(join(folder,width+"-funding-calendar.png"),"#funding-result [data-funding-calendar]");
+        await submit("#funding-stress",{stress_label:"Падение на четверть",stress_drop:"25"});
+        await wait(visible("[data-funding-stress-result]"),"Asset stress calculated");
+        await b.capture(join(folder,width+"-funding-stress.png"),"[data-funding-stress-result]");
         await click("#funding-alternative button","+ Добавить изменение");
         await submit("#funding-alternative",{funding_contract:first,funding_change_kind:"prepayment",funding_change_date:date(1),funding_change_value:"600",funding_change_mode:"reduce_term"});
         await wait("document.querySelector('#funding-result').textContent.includes('Альтернативный график')","Alternative");

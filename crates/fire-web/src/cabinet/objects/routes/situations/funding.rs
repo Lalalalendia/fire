@@ -2,6 +2,7 @@ mod exposures;
 mod groups;
 pub(super) mod preview;
 mod saved;
+mod stress;
 
 use axum::Router;
 use axum::http::header;

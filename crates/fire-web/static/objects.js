@@ -330,7 +330,7 @@ function appendObjects(objects) {
   $("cabinet-help").hidden=empty;
   const button=$("new-object"), target=$(empty?"empty-object-action":"object-list-heading");
   if(button.parentElement!==target)target.append(button);
-  button.textContent=empty?"+ Добавить первый объект":"+ Добавить объект";
+  button.textContent=empty?"+ Добавить другую запись":"+ Добавить запись";
 }
 async function loadList(after=null,request=api) {
   const page=await request("/objects"+(after?"?after="+encodeURIComponent(after):""));
@@ -533,11 +533,14 @@ $("object-logout").addEventListener("click",async()=>{
   try{await api("/logout",{});signedOut();}
   catch(e){activity.activate();report(e.message,true);}
 });
-$("new-object").addEventListener("click",()=>{
-  createForm.reset();pendingId=null;suggestedName="";
+function openCreate(kind=""){
+  createForm.reset();pendingId=null;suggestedName=types[kind]??"";
+  createForm.elements.kind.value=kind;createForm.elements.label.value=suggestedName;
   $("create-status").textContent="";syncCreateName();createDialog.showModal();
   $("object-kind-scroll").scrollTop=0;
-});
+}
+$("new-object").addEventListener("click",()=>openCreate());
+for(const button of $("cabinet-quick-start").querySelectorAll("[data-create-kind]"))button.addEventListener("click",()=>openCreate(button.dataset.createKind));
 $("cancel-create").addEventListener("click",()=>createDialog.close());
 handle(createForm,async fields=>{
   pendingId??=crypto.randomUUID();

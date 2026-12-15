@@ -79,7 +79,15 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),0);
         assert.equal((await get("/export")).operations.length,0);
         await snapshot("01-empty");
-
+        const empty=await get("/export");
+        for(const [kind,label] of [["cash","Деньги и счета"],["loan","Кредит"],["mortgage","Ипотека"]]){
+            await click('[data-create-kind="'+kind+'"]');
+            await b.wait(visible("#object-create"),"Direct creation: "+kind);
+            assert.deepEqual(await run(()=>{const f=document.querySelector("#create-object-form").elements;
+                return [f.kind.value,f.label.value];}),[kind,label]);
+            await click("#cancel-create");
+            assert.deepEqual(await get("/export"),empty,"Opening or cancelling a shortcut must not write");
+        }
         const cashObject=await create("cash","Мой банковский счёт","#cash-account-create");
         await snapshot("02-account-form","#cash-account-create");
         await submit("#cash-account-create",{currency:"RUB",opening_amount:"25 000,01",opening_date:day});

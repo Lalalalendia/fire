@@ -1,5 +1,5 @@
 import {node,field,button,form,fields,table,money,decimal,cents} from "./distributed-loan-controls.js";
-import {formatMoney} from "./object-cards.js";
+import {formatMoney,metricGrid} from "./object-cards.js";
 
 const fmt=formatMoney;
 const eventNames={draw:"Выдача",statement_opening:"Исходный остаток (не выдача)",rate_change:"Изменение ставки",
@@ -81,13 +81,16 @@ function chart(parent,projection){
   }
   currency.addEventListener("change",show);metric.addEventListener("change",show);show();
 }
-function report(parent,data){
+function report(parent,data,actions=[]){
   const {baseline:p,alternative:a}=data;
-  parent.replaceChildren(node("h4","Сводка на "+p.as_of),node("p","Расчёт по текущим условиям договоров, не банковская выписка. Объединение не создаёт новый кредит.","muted-copy"));
+  parent.replaceChildren(node("h4","Сколько вы должны и сколько ещё платить"),node("p","Расчёт на "+p.as_of+" по введённым условиям, не банковская выписка. Кредиты остаются отдельными.","muted-copy"));
   for(const r of p.totals){
     const box=node("section",undefined,"panel stack");box.dataset.fundingSummary=r.currency;
     box.append(node("h4",r.currency+" · расчётная задолженность"),node("strong",fmt(r.debt)));
-    table(box,["Показатель","Значение"],[
+    metricGrid(box,[["Осталось выплатить",fmt(r.remaining_payments)],["Из них будущие проценты",fmt(r.remaining_interest)],
+      ["Средняя ставка",percent(r.weighted_annual_percent),"С учётом размера каждого долга"],["Последний платёж",r.last_payment??"—"]]);
+    const technical=node("details");technical.append(node("summary","Подробности: ставки, проценты и комиссии"));
+    table(technical,["Показатель","Значение"],[
       ["Выдачи по известной истории",fmt(r.original_draws)],["Исходные остатки без истории выдачи",fmt(r.statement_opening_principal)],
       ["Основной долг",fmt(r.principal)],["Начисленные проценты",fmt(r.accrued_interest)],
       ["Средневзвешенная годовая ставка",percent(r.weighted_annual_percent)],["Эффективная ставка по графику",irr(r.full_schedule_rate)],
@@ -97,8 +100,15 @@ function report(parent,data){
       ["Комиссии в будущих платежах",fmt(r.remaining_fees)],["Последний расчётный платёж",r.last_payment??"—"]
     ]);
     if(!r.fees_complete)box.append(node("p","Комиссии известны не полностью. Эффективная ставка условная и не является банковской ПСК.","muted-copy"));
-    parent.append(box);
+    box.append(technical);parent.append(box);
   }
+  if(a){
+    parent.append(node("h4","Альтернативный график"),node("p","Что изменится, если выбрать этот вариант? Фактические договоры и платежи не изменены.","muted-copy"));
+    table(parent,["Валюта","Осталось выплатить сейчас","По новому варианту","Разница","Последний платёж: сейчас","По новому варианту"],data.deltas.map(row=>[
+      row.currency,fmt(p.totals.find(t=>t.currency===row.currency)?.remaining_payments),fmt(a.totals.find(t=>t.currency===row.currency)?.remaining_payments),fmt(row.remaining_payments_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
+    ]));
+  }
+  parent.append(...actions);
   table(parent,["Договор","Дата исходной суммы","Основной долг","Проценты","Ставка","Последний платёж"],p.contracts.map(row=>[
     row.label,row.start,fmt(row.principal),fmt(row.accrued_interest),percent(row.annual_percent),row.last_payment??"—"
   ]));
@@ -145,9 +155,8 @@ function report(parent,data){
     parent.append(area);
   }
   if(a){
-    parent.append(node("h4","Альтернативный график"),node("p","Изменения не внесены в договоры, планы платежей и прогноз ликвидности ситуации.","muted-copy"));
-    table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Изменение комиссий","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
-      row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),fmt(row.remaining_fees_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
+    table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Изменение комиссий"],data.deltas.map(row=>[
+      row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),fmt(row.remaining_fees_delta)
     ]));
     if(data.allocation_days){
       const section=node("section",undefined,"panel stack"),names=new Map(p.contracts.map(row=>[row.id,row.label]));
@@ -461,11 +470,11 @@ function previewPanel(parent,state,snapshot,group,endpoint){
     stressEditor(stressArea,data,request,state,endpoint,show);
   }));
   const date=field(formEl,"as_of","Дата расчёта",{type:"date",value:request.as_of});date.min=snapshot.starts_on;
-  formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,stressArea,output);
+  formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(output,alternatives,stressArea);
   const remember=savedPanel(parent,state,endpoint,output,group);
   function show(data,payload){
     if(!state.active()||!output.isConnected)return;
-    report(output,data);liquidityPanel(output,state,snapshot,data,payload);continueStrategy(output,data,payload,state,endpoint,show);remember(data,payload);
+    report(output,data,[alternatives,stressArea]);liquidityPanel(output,state,snapshot,data,payload);continueStrategy(output,data,payload,state,endpoint,show);remember(data,payload);
   }
   function editor(projection){
     alternatives.replaceChildren();const rows=node("div",undefined,"stack");
@@ -558,7 +567,7 @@ export function fundingPanel(parent,state,snapshot){
   const listing=node("div",undefined,"stack"),edit=node("div",undefined,"stack"),detail=node("div",undefined,"stack");
   const endpoint="/situations/"+encodeURIComponent(snapshot.id)+"/funding-groups";
   const readonly=snapshot.revision!==snapshot.current_revision;
-  panel.append(node("h3","Составное финансирование"),node("p","Несколько самостоятельных договоров с разными сроками и датами. Все расчёты аналитические, отдельно от фактического баланса.","muted-copy"));
+  panel.append(node("h3","Посчитать кредиты вместе"),node("p","Например, кредит на первоначальный взнос и ипотека. Выберите договоры, чтобы узнать общий долг, среднюю ставку и будущие выплаты. Это расчёт, а не новый кредит.","muted-copy"));
   async function refresh(){
     const data=await state.api(endpoint);if(!state.active()||!panel.isConnected)return;
     listing.replaceChildren();

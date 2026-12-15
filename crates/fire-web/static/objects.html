@@ -30,11 +30,11 @@
     <div id="cabinet-toolbar" class="cabinet-toolbar" hidden>
         <nav id="cabinet-views" aria-label="Личный кабинет">
           <a href="#today" data-view="today">Сегодня</a>
-          <a href="#objects" data-view="objects" aria-current="page">Объекты</a>
-          <a href="#summary" data-view="summary">Сводка</a>
-          <a href="#calendar" data-view="calendar">Календарь</a>
-          <a href="#scenarios" data-view="scenarios">Сценарии</a>
-          <a href="#distributed" data-view="distributed">Кредиты</a><a href="#situations" data-view="situations">Ситуации</a>
+          <a href="#objects" data-view="objects" aria-current="page">Мои записи</a>
+          <a href="#summary" data-view="summary">Итоги</a>
+          <a href="#calendar" data-view="calendar">Платежи</a>
+          <a href="#scenarios" data-view="scenarios">Что если</a>
+          <a href="#distributed" data-view="distributed">Общие кредиты</a><a href="#situations" data-view="situations">Покупки и проекты</a>
           <a href="#settings" data-view="settings">Настройки</a>
         </nav>
       <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
@@ -53,16 +53,25 @@
         <section id="cabinet-view-today" class="cabinet-view stack" hidden></section>
         <section id="cabinet-view-objects" class="cabinet-view stack">
           <div id="object-list-heading" class="panel-heading view-heading">
-            <h2>Мои объекты</h2>
-            <button class="primary action-button" id="new-object" type="button">+ Добавить объект</button>
+            <h2>Мои счета, кредиты и имущество</h2>
+            <button class="primary action-button" id="new-object" type="button">+ Добавить запись</button>
+          </div>
+          <div class="panel parameters stack" id="cabinet-quick-start">
+            <h3>Что хотите сделать?</h3>
+            <div class="grid">
+              <button type="button" class="secondary" data-create-kind="cash">Добавить счёт</button>
+              <button type="button" class="secondary" data-create-kind="loan">Добавить кредит</button>
+              <button type="button" class="secondary" data-create-kind="mortgage">Добавить ипотеку</button>
+              <a class="secondary" href="#situations">Посчитать несколько кредитов вместе</a>
+            </div>
           </div>
           <section id="empty-objects" class="panel parameters stack" aria-labelledby="starter-title">
-            <h3 id="starter-title">Начните с одного объекта</h3>
-            <p class="muted-copy">Объект — это то, что вы хотите учитывать: счёт, кредит, вклад, квартира или регулярный доход. Не обязательно добавлять всё сразу.</p>
+            <h3 id="starter-title">Добавляйте только то, что вам нужно</h3>
+            <p class="muted-copy">Можно начать с одного кредита, счёта или вклада. Для расчёта кредита не нужно сначала заводить банковский счёт.</p>
             <ol class="starter-steps">
-              <li><strong>Деньги и счета</strong><p>Создайте счёт и укажите начальный остаток или подключите уже существующий счёт.</p></li>
-              <li><strong>Кредиты и накопления</strong><p>Добавьте действующие договоры, укажите условия и подключите графики платежей.</p></li>
-              <li><strong>Посмотрите результат</strong><p>Откройте сводку и календарь, чтобы увидеть капитал и предстоящие платежи.</p></li>
+              <li><strong>Сколько денег у меня есть?</strong><p>Добавьте счёт и укажите, сколько на нём сейчас.</p></li>
+              <li><strong>Сколько я должен банку?</strong><p>Добавьте кредит и заполните условия договора. График можно подключить к счёту позже.</p></li>
+              <li><strong>Хватит ли денег?</strong><p>После добавления счетов и будущих платежей откройте «Платежи».</p></li>
             </ol>
             <div id="empty-object-action"></div>
             <p class="muted-copy">FIRE ведёт учёт и прогнозы. Добавление объекта не переводит деньги и не открывает счёт в банке.</p>
@@ -581,7 +590,7 @@
     <dialog id="object-create" class="panel parameters" aria-labelledby="create-title">
       <form method="post" id="create-object-form" class="stack">
         <div class="panel-heading create-heading">
-          <h2 id="create-title">Создать объект</h2>
+          <h2 id="create-title">Что хотите добавить?</h2>
           <button type="button" class="secondary close-create" id="cancel-create" aria-label="Закрыть окно">×</button>
         </div>
         <div id="object-kind-scroll" class="create-scroll">

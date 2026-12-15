@@ -56,25 +56,16 @@
             <h2>Мои счета, кредиты и имущество</h2>
             <button class="primary action-button" id="new-object" type="button">+ Добавить запись</button>
           </div>
-          <div class="panel parameters stack" id="cabinet-quick-start">
-            <h3>Что хотите сделать?</h3>
-            <div class="grid">
-              <button type="button" class="secondary" data-create-kind="cash">Добавить счёт</button>
-              <button type="button" class="secondary" data-create-kind="loan">Добавить кредит</button>
-              <button type="button" class="secondary" data-create-kind="mortgage">Добавить ипотеку</button>
-              <a class="secondary" href="#situations">Посчитать несколько кредитов вместе</a>
+          <section id="cabinet-quick-start" class="panel parameters grid">
+            <h3 class="span">Что хотите сделать?</h3>
+            <button type="button" class="secondary" data-create-kind="cash">Добавить счёт</button>
+            <button type="button" class="secondary" data-create-kind="loan">Добавить кредит</button>
+            <button type="button" class="secondary" data-create-kind="mortgage">Добавить ипотеку</button>
+            <a class="secondary" href="#situations">Посчитать несколько кредитов вместе</a>
+            <div id="empty-objects" class="span stack">
+              <p class="muted-copy">Начните с одного кредита, счёта или вклада. Для расчёта кредита банковский счёт не нужен.</p>
+              <div id="empty-object-action"></div>
             </div>
-          </div>
-          <section id="empty-objects" class="panel parameters stack" aria-labelledby="starter-title">
-            <h3 id="starter-title">Добавляйте только то, что вам нужно</h3>
-            <p class="muted-copy">Можно начать с одного кредита, счёта или вклада. Для расчёта кредита не нужно сначала заводить банковский счёт.</p>
-            <ol class="starter-steps">
-              <li><strong>Сколько денег у меня есть?</strong><p>Добавьте счёт и укажите, сколько на нём сейчас.</p></li>
-              <li><strong>Сколько я должен банку?</strong><p>Добавьте кредит и заполните условия договора. График можно подключить к счёту позже.</p></li>
-              <li><strong>Хватит ли денег?</strong><p>После добавления счетов и будущих платежей откройте «Платежи».</p></li>
-            </ol>
-            <div id="empty-object-action"></div>
-            <p class="muted-copy">FIRE ведёт учёт и прогнозы. Добавление объекта не переводит деньги и не открывает счёт в банке.</p>
           </section>
           <details id="cabinet-help" class="explanation" hidden>
             <summary>Как пользоваться кабинетом</summary>

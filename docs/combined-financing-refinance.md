@@ -29,3 +29,14 @@ principal is 37600. With a 20 fee and zero successor interest, cash
 payments are 37620 against original funding 37500. Reject wrong
 quotes, wrong successor principal, duplicate targets and duplicate
 successor identity. No underlying loan, ledger or plan is written.
+
+The cabinet offers a separate full-refinance comparison using selected
+source contracts, their exact quotes, one prospective date, a new
+loan calendar/term/rate and explicit owner-paid fee. The API can also
+combine earlier prospective amendments with a refinance, but rejects
+edits to a closed target on or after the settlement date. The new
+contract is hypothetical and is not written to the group definition.
+The result includes internal principal/interest legs in separate
+period columns and a lineage settlement report. Added integration and
+browser assertions for exact two-contract payoff, cash, fee, wrong
+quote and no modification of the actual export/balance.

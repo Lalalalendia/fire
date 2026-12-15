@@ -110,6 +110,27 @@ for(const invalid of [{...request,amendments:[{object_id:outside,rate_changes:[{
     {...request,amendments:[{object_id:first,rate_changes:[{effective_on:today,annual_percent:"5"}]}]},
     {...request,amendments:[{object_id:first,prepayments:[{date:date(1),amount:money(1300),mode:"reduce_term"}]}]}])
     await call(preview,422,{cookie,body:invalid});
+const refiDate=date(15);
+const refinance={on:refiDate,targets:[{contract_id:first,quote:money(600)},{contract_id:second,quote:money(1800)}],
+    successor:{id:randomUUID(),label:"Общий новый кредит",basis:"origination",fees_complete:true,
+        fees:[{date:refiDate,amount:money(100)}],
+        terms:{principal:money(2400),annual_percent:"0",issued_on:refiDate,first_payment:date(45),months:2,
+            kind:"equal_principal",day_count:"actual_365_fixed"}}};
+const refi=await post(preview,{...request,refinance});
+eq(refi.refinance_settlement.new_principal,240000);eq(refi.refinance_settlement.settled_principal,240000);
+eq(refi.alternative.totals[0].original_draws,360000);
+eq(refi.alternative.totals[0].remaining_payments,370000);
+eq(refi.deltas[0].remaining_payments_delta,10000);
+eq(refi.deltas[0].remaining_fees_delta,10000);
+const refiDay=refi.alternative.days.find(row=>row.date===refiDate);
+eq(refiDay.draws,0);eq(refiDay.payments,10000);eq(refiDay.closing_principal,240000);
+eq(refiDay.internal_principal_paid,240000);
+assert.equal(refi.alternative.events.filter(row=>row.kind==="refinance_payoff").length,2);
+assert.equal(refi.alternative.events.filter(row=>row.kind==="refinance_opening").length,1);
+const wrong=structuredClone(refinance);wrong.targets[0].quote=money(601);
+await call(preview,422,{cookie,body:{...request,refinance:wrong}});
+await call(preview,422,{cookie,body:{...request,refinance,amendments:[{object_id:first,
+    rate_changes:[{effective_on:date(16),annual_percent:"10"}]}]}});
 await call(preview,404,{cookie:other,body:request});
 assert.deepEqual(await get("/export"),afterGroup,"previews must not write facts or assumptions");
 await post("/objects/"+first+"/valuations",{valued_on:today,value:money(1100)});
@@ -184,6 +205,18 @@ for(const width of [375,1440]){
         await submit("#funding-alternative",{funding_contract:first,funding_change_kind:"prepayment",funding_change_date:date(1),funding_change_value:"600",funding_change_mode:"reduce_term"});
         await wait("document.querySelector('#funding-result').textContent.includes('Альтернативный график')","Alternative");
         await b.capture(join(folder,width+"-funding-chart.png"),"#funding-result [data-funding-chart]");
+        await click("#situation-funding button","Подготовить рефинансирование");
+        await wait(visible("#funding-refinance"),"Refinancing editor");
+        await run(ids=>{
+            const form=document.querySelector("#funding-refinance");
+            for(const id of ids){const input=form.elements.namedItem("refinance_target_"+id);input.checked=true;
+                input.dispatchEvent(new Event("change",{bubbles:true}));}
+        },[first,second]);
+        await submit("#funding-refinance",{refinance_on:refiDate,refinance_first:date(45),
+            refinance_months:"2",refinance_kind:"equal_principal",refinance_fee:"100",
+            ["refinance_quote_"+first]:"600",["refinance_quote_"+second]:"1800"});
+        await wait(visible("#funding-result [data-funding-refinance-result]"),"Refinancing calculated");
+        await b.capture(join(folder,width+"-funding-refinance.png"),"#funding-result [data-funding-refinance-result]");
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}

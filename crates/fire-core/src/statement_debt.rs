@@ -43,8 +43,14 @@ pub struct StatementGrace {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StatementMinimumRule {
-    Fixed { amount: Money },
-    PercentOfStatement { statement_balance: Money, percent_bps: u32, floor: Money },
+    Fixed {
+        amount: Money,
+    },
+    PercentOfStatement {
+        statement_balance: Money,
+        percent_bps: u32,
+        floor: Money,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -172,32 +178,52 @@ fn effective_rate(
     let Some(grace) = path.grace else {
         return Ok((path.rate, None));
     };
-    let mut rate = path.rate.ok_or(CalculationError::InvalidTerms("льготный период требует условной ставки"))?;
+    let mut rate = path.rate.ok_or(CalculationError::InvalidTerms(
+        "льготный период требует условной ставки",
+    ))?;
     let c = input.opening_principal.currency;
-    let required = grace.required_payment.checked(c, "сумма для льготного периода")?;
-    if grace.pay_by <= input.as_of || grace.pay_by > input.through || required.is_zero() || required > opening {
-        return Err(CalculationError::InvalidTerms("сумма или срок льготного периода"));
+    let required = grace
+        .required_payment
+        .checked(c, "сумма для льготного периода")?;
+    if grace.pay_by <= input.as_of
+        || grace.pay_by > input.through
+        || required.is_zero()
+        || required > opening
+    {
+        return Err(CalculationError::InvalidTerms(
+            "сумма или срок льготного периода",
+        ));
     }
-    let paid: Decimal = path.steps.iter().filter(|row| row.date <= grace.pay_by)
-        .map(|row| row.payment.amount).sum();
+    let paid: Decimal = path
+        .steps
+        .iter()
+        .filter(|row| row.date <= grace.pay_by)
+        .map(|row| row.payment.amount)
+        .sum();
     let met = paid >= required;
     let effective = if met && grace.pay_by == input.through {
         None
     } else {
         if met {
-            rate.effective_on = rate.effective_on.max(grace.pay_by.succ_opt().ok_or(
-                CalculationError::InvalidDate("конец льготного периода")
-            )?);
+            rate.effective_on = rate.effective_on.max(
+                grace
+                    .pay_by
+                    .succ_opt()
+                    .ok_or(CalculationError::InvalidDate("конец льготного периода"))?,
+            );
         }
         Some(rate)
     };
-    Ok((effective, Some(StatementGraceReport {
-        pay_by: grace.pay_by,
-        required_payment: grace.required_payment,
-        paid: Money::new(paid, c),
-        met,
-        interest_from: effective.map(|row| row.effective_on),
-    })))
+    Ok((
+        effective,
+        Some(StatementGraceReport {
+            pay_by: grace.pay_by,
+            required_payment: grace.required_payment,
+            paid: Money::new(paid, c),
+            met,
+            interest_from: effective.map(|row| row.effective_on),
+        }),
+    ))
 }
 
 fn minimum_reports(
@@ -210,27 +236,40 @@ fn minimum_reports(
     let c = input.opening_principal.currency;
     let money = |amount| Money::new(amount, c);
     let mut windows = path.minimums.clone();
-    windows.sort_by_key(|row| (row.after,row.due_on));
+    windows.sort_by_key(|row| (row.after, row.due_on));
     let mut previous = input.as_of;
     let mut result = Vec::new();
     for row in windows {
         if row.after < previous || row.due_on <= row.after || row.due_on > input.through {
-            return Err(CalculationError::InvalidDate("непересекающиеся периоды минимальных платежей"));
+            return Err(CalculationError::InvalidDate(
+                "непересекающиеся периоды минимальных платежей",
+            ));
         }
         let required = match row.rule {
             StatementMinimumRule::Fixed { amount } => amount.checked(c, "минимальный платёж")?,
-            StatementMinimumRule::PercentOfStatement { statement_balance, percent_bps, floor } => {
+            StatementMinimumRule::PercentOfStatement {
+                statement_balance,
+                percent_bps,
+                floor,
+            } => {
                 let balance = statement_balance.checked(c, "остаток по выписке")?;
                 let floor = floor.checked(c, "нижний предел минимального платежа")?;
                 if percent_bps > 10_000 {
-                    return Err(CalculationError::InvalidTerms("процент минимального платежа"));
+                    return Err(CalculationError::InvalidTerms(
+                        "процент минимального платежа",
+                    ));
                 }
                 round_money(balance * Decimal::from(percent_bps) / Decimal::from(10_000))
-                    .max(floor).min(balance)
+                    .max(floor)
+                    .min(balance)
             }
         };
-        let paid: Decimal = path.steps.iter().filter(|step| row.after < step.date && step.date <= row.due_on)
-            .map(|step| step.payment.amount).sum();
+        let paid: Decimal = path
+            .steps
+            .iter()
+            .filter(|step| row.after < step.date && step.date <= row.due_on)
+            .map(|step| step.payment.amount)
+            .sum();
         result.push(StatementMinimumReport {
             after: row.after,
             due_on: row.due_on,
@@ -281,7 +320,9 @@ fn project(
         step.fees.checked(c, "начисленные комиссии")?;
         step.payment.checked(c, "погашение задолженности")?;
         if path.rate.is_some() && !step.interest.amount.is_zero() {
-            return Err(CalculationError::InvalidTerms("явные проценты вместе с условной ставкой"));
+            return Err(CalculationError::InvalidTerms(
+                "явные проценты вместе с условной ставкой",
+            ));
         }
         previous = step.date;
     }

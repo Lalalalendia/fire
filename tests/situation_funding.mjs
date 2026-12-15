@@ -383,6 +383,7 @@ for(const width of [375,1440]){
         await submit("#funding-preview",{as_of:today});
         await wait(visible('#funding-result [data-funding-summary="RUB"]'),"Summary");
         assert.ok(await run(()=>document.querySelector("#funding-result").textContent.includes("Средневзвешенная годовая ставка")));
+        assert.ok(await run(()=>!document.querySelector('[data-funding-summary="RUB"]').textContent.includes("-0%")));
         await b.capture(join(folder,width+"-funding-summary.png"),'#funding-result [data-funding-summary="RUB"]');
         await run(()=>{
             const field=document.querySelector("#funding-result [name=funding_period]");

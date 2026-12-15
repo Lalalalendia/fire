@@ -7,7 +7,11 @@ const eventNames={draw:"Выдача",statement_opening:"Исходный ост
   refinance_payoff:"Закрытие старого банка (внутреннее)",refinance_opening:"Новый договор (внутреннее)"};
 const rateStatus={no_root:"Нет решения",non_conventional:"Неоднозначный тип денежных потоков",
   outside_supported_range:"За пределами расчёта",incomplete_history:"Нет истории выдачи"};
-const percent=value=>value===null||value===undefined?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
+const percent=value=>{
+  if(value===null||value===undefined)return "—";
+  const rate=Number(value),roundedZero=Math.abs(rate)<0.00005?0:rate;
+  return roundedZero.toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
+};
 const irr=row=>row.status==="unique"?percent(row.annual_percent):(rateStatus[row.status]??row.status);
 const dateShift=(day,n)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const NS="http://www.w3.org/2000/svg";

@@ -176,6 +176,13 @@ pub fn calculate_funding_allocation(
     input: &FundingInput,
     request: &FundingAllocation,
 ) -> Result<FundingAllocationResult, CalculationError> {
+    allocate_input(input, request).map(|(_, result)| result)
+}
+
+pub(super) fn allocate_input(
+    input: &FundingInput,
+    request: &FundingAllocation,
+) -> Result<(FundingInput, FundingAllocationResult), CalculationError> {
     let baseline = calculate_combined_financing(input)?;
     if request.contract_ids.is_empty()
         || request.contract_ids.len() > MAX_TARGETS
@@ -370,5 +377,5 @@ pub fn calculate_funding_allocation(
             }
         }
     }
-    Ok(FundingAllocationResult { alternative, days })
+    Ok((next, FundingAllocationResult { alternative, days }))
 }

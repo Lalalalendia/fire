@@ -7,7 +7,7 @@ use fire_core::{
     FundingAllocation, FundingBasis, FundingContract, FundingInput, FundingProjection,
     FundingRefinance, FundingRefinanceStep, FundingSettlement, LoanRateChange, Money,
     ScheduledLoanPrepayment, calculate_combined_financing, calculate_combined_refinance,
-    calculate_funding_allocation, calculate_refinance_chain,
+    calculate_funding_allocation, calculate_funding_strategy, calculate_refinance_chain,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,16 @@ struct Amendment {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct Strategy {
+    #[serde(default)]
+    amendments: Vec<Amendment>,
+    #[serde(default)]
+    refinance_chain: Vec<FundingRefinanceStep>,
+    allocation: Option<FundingAllocation>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(in super::super) struct Request {
     pub(in super::super) revision: i64,
     pub(in super::super) as_of: NaiveDate,
@@ -43,6 +53,8 @@ pub(in super::super) struct Request {
     refinance_chain: Vec<FundingRefinanceStep>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     stress_cases: Vec<stress::Case>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    strategy: Option<Strategy>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -79,15 +91,12 @@ fn calculate(input: &FundingInput) -> Result<FundingProjection, ApiError> {
     calculate_combined_financing(input).map_err(|error| invalid(&error.to_string()))
 }
 
-fn alternative(
+fn amended_input(
     input: &FundingInput,
-    baseline: &FundingProjection,
     changes: &[Amendment],
     refinance: Option<&FundingRefinance>,
-) -> Result<(Option<FundingProjection>, Option<FundingSettlement>), ApiError> {
-    if changes.is_empty() && refinance.is_none() {
-        return Ok((None, None));
-    }
+    chain: &[FundingRefinanceStep],
+) -> Result<FundingInput, ApiError> {
     let mut next = input.clone();
     let mut ids = BTreeSet::new();
     for row in changes {
@@ -108,7 +117,12 @@ fn alternative(
                 "Изменения должны относиться к уникальным договорам и будущим датам.",
             ));
         }
-        if refinance.is_some_and(|request| {
+        let closes = chain.iter().filter(|step| step.targets.iter().any(|target|
+            target.contract_id == row.object_id.to_string() && target.mode.is_none()
+        )).map(|step| step.on).min();
+        if closes.is_some_and(|on| row.rate_changes.iter().any(|event| event.effective_on >= on)
+            || row.prepayments.iter().any(|event| event.date >= on))
+            || refinance.is_some_and(|request| {
             request
                 .targets
                 .iter()
@@ -131,18 +145,19 @@ fn alternative(
         contract.terms.rate_changes.extend(&row.rate_changes);
         contract.terms.prepayments.extend(&row.prepayments);
     }
-    let (result, settlement) = if let Some(request) = refinance {
-        let result = calculate_combined_refinance(&next, request)
-            .map_err(|error| invalid(&error.to_string()))?;
-        (result.alternative, Some(result.settlement))
-    } else {
-        (calculate(&next)?, None)
-    };
+    Ok(next)
+}
+
+fn preserves_opening(
+    baseline: &FundingProjection,
+    result: &FundingProjection,
+    as_of: NaiveDate,
+) -> Result<(), ApiError> {
     if !baseline
         .events
         .iter()
-        .filter(|row| row.date <= input.as_of)
-        .eq(result.events.iter().filter(|row| row.date <= input.as_of))
+        .filter(|row| row.date <= as_of)
+        .eq(result.events.iter().filter(|row| row.date <= as_of))
         || baseline.contracts.iter().any(|a| {
             result
                 .contracts
@@ -157,6 +172,27 @@ fn alternative(
     {
         return Err(invalid("Изменение затрагивает расчёт до выбранной даты."));
     }
+    Ok(())
+}
+
+fn alternative(
+    input: &FundingInput,
+    baseline: &FundingProjection,
+    changes: &[Amendment],
+    refinance: Option<&FundingRefinance>,
+) -> Result<(Option<FundingProjection>, Option<FundingSettlement>), ApiError> {
+    if changes.is_empty() && refinance.is_none() {
+        return Ok((None, None));
+    }
+    let next = amended_input(input, changes, refinance, &[])?;
+    let (result, settlement) = if let Some(request) = refinance {
+        let result = calculate_combined_refinance(&next, request)
+            .map_err(|error| invalid(&error.to_string()))?;
+        (result.alternative, Some(result.settlement))
+    } else {
+        (calculate(&next)?, None)
+    };
+    preserves_opening(baseline, &result, input.as_of)?;
     Ok((Some(result), settlement))
 }
 
@@ -277,7 +313,22 @@ pub(in super::super) async fn compute(
     }
     let baseline = calculate(&input)?;
     let mut refinance_chain = Vec::new();
-    let (changes, refinance_settlement, allocation_days) = if !request.refinance_chain.is_empty() {
+    let mut allocation_after = None;
+    let (changes, refinance_settlement, allocation_days) = if let Some(strategy) = &request.strategy {
+        if !request.amendments.is_empty() || request.refinance.is_some()
+            || !request.refinance_chain.is_empty() || request.allocation.is_some()
+            || (strategy.amendments.is_empty() && strategy.refinance_chain.is_empty() && strategy.allocation.is_none())
+        {
+            return Err(invalid("Составная стратегия должна задавать единственный порядок изменений."));
+        }
+        let next = amended_input(&input, &strategy.amendments, None, &strategy.refinance_chain)?;
+        let result = calculate_funding_strategy(&next, &strategy.refinance_chain, strategy.allocation.as_ref())
+            .map_err(|error| invalid(&error.to_string()))?;
+        preserves_opening(&baseline, &result.alternative, input.as_of)?;
+        refinance_chain = result.settlements;
+        allocation_after = result.allocation_after;
+        (Some(result.alternative), None, strategy.allocation.as_ref().map(|_| result.allocation_days))
+    } else if !request.refinance_chain.is_empty() {
         if !request.amendments.is_empty()
             || request.refinance.is_some()
             || request.allocation.is_some()
@@ -375,6 +426,9 @@ pub(in super::super) async fn compute(
         "liquidity_effect":"not_applied","accounting_effect":"none"});
     // Bind the exact server-side input, requested assumptions, and returned
     // calculation, not just revision numbers or a client-supplied result.
+    if let Some(boundary) = allocation_after {
+        result["strategy_allocation_after"] = json!(boundary);
+    }
     let bytes = serde_json::to_vec(&json!({"input":input,"request":request,"result":result}))
         .map_err(|_| ApiError::Internal)?;
     result["preview_token"] = json!(format!("{:x}", Sha256::digest(bytes)));

@@ -283,6 +283,21 @@ pub fn calculate_refinance_chain(
     input: &FundingInput,
     steps: &[FundingRefinanceStep],
 ) -> Result<FundingRefinanceChainResult, CalculationError> {
+    let ChainParts { projection, settlements, .. } = chain_parts(input, steps)?;
+    let alternative = finish_chain(projection, &settlements)?;
+    Ok(FundingRefinanceChainResult { alternative, settlements })
+}
+
+pub(super) struct ChainParts {
+    pub input: FundingInput,
+    pub projection: FundingProjection,
+    pub settlements: Vec<FundingSettlement>,
+}
+
+pub(super) fn chain_parts(
+    input: &FundingInput,
+    steps: &[FundingRefinanceStep],
+) -> Result<ChainParts, CalculationError> {
     if steps.is_empty() || steps.len() > 8 || input.contracts.len() + steps.len() > 32 {
         return Err(CalculationError::InvalidTerms(
             "число этапов рефинансирования",
@@ -314,12 +329,15 @@ pub fn calculate_refinance_chain(
         settlements.push(settlement);
         last = step.on;
     }
-    for settlement in &settlements {
+    Ok(ChainParts { input: next, projection, settlements })
+}
+
+pub(super) fn finish_chain(
+    mut projection: FundingProjection,
+    settlements: &[FundingSettlement],
+) -> Result<FundingProjection, CalculationError> {
+    for settlement in settlements {
         mark_internal(&mut projection, settlement)?;
     }
-    let alternative = assemble(input.as_of, projection.contracts, projection.events);
-    Ok(FundingRefinanceChainResult {
-        alternative,
-        settlements,
-    })
+    Ok(assemble(projection.as_of, projection.contracts, projection.events))
 }

@@ -55,20 +55,33 @@ async fn save(
     cabinet.check_origin(&headers)?;
     let profile = auth::profile(&cabinet, &headers).await?;
     let title = label(&input.label)?;
-    if input.id.is_nil() || !(0..MAX_VERSIONS).contains(&input.revision)
+    if input.id.is_nil()
+        || !(0..MAX_VERSIONS).contains(&input.revision)
         || input.preview_token.len() != 64
-        || !input.preview_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !input
+            .preview_token
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err(invalid("Некорректная версия или контрольный идентификатор расчёта."));
+        return Err(invalid(
+            "Некорректная версия или контрольный идентификатор расчёта.",
+        ));
     }
-    let result = preview::calculate_preview(&cabinet, profile, situation, group, &input.request).await?;
+    let result =
+        preview::calculate_preview(&cabinet, profile, situation, group, &input.request).await?;
     if result["preview_token"].as_str() != Some(input.preview_token.as_str()) {
         return Err(ApiError::Conflict);
     }
     let assumptions = serde_json::to_value(&input.request).map_err(|_| ApiError::Internal)?;
-    let calculation_version = result["baseline"]["calculation_version"].as_str().ok_or(ApiError::Internal)?;
-    let size = serde_json::to_vec(&result).map_err(|_| ApiError::Internal)?.len()
-        + serde_json::to_vec(&assumptions).map_err(|_| ApiError::Internal)?.len();
+    let calculation_version = result["baseline"]["calculation_version"]
+        .as_str()
+        .ok_or(ApiError::Internal)?;
+    let size = serde_json::to_vec(&result)
+        .map_err(|_| ApiError::Internal)?
+        .len()
+        + serde_json::to_vec(&assumptions)
+            .map_err(|_| ApiError::Internal)?
+            .len();
     if size > MAX_BYTES {
         return Err(invalid("Слишком большой отчёт для сохранения."));
     }
@@ -103,7 +116,9 @@ async fn save(
     .bind(situation)
     .fetch_one(&mut *tx)
     .await?;
-    if rows >= MAX_ROWS || bytes + i64::try_from(size).map_err(|_| ApiError::Internal)? > MAX_TOTAL_BYTES {
+    if rows >= MAX_ROWS
+        || bytes + i64::try_from(size).map_err(|_| ApiError::Internal)? > MAX_TOTAL_BYTES
+    {
         return Err(invalid("Достигнут лимит сохранённых расчётов ситуации."));
     }
     let revision = stored + 1;

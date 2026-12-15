@@ -10,8 +10,8 @@ use fire_core::{
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::types::Json as SqlJson;
 use uuid::Uuid;
 
@@ -148,7 +148,9 @@ pub(super) async fn preview(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let profile = auth::profile(&cabinet, &headers).await?;
-    Ok(Json(calculate_preview(&cabinet, profile, situation, id, &request).await?))
+    Ok(Json(
+        calculate_preview(&cabinet, profile, situation, id, &request).await?,
+    ))
 }
 
 pub(super) async fn calculate_preview(

@@ -177,7 +177,10 @@ fn portfolio_cash_and_market_value_are_not_double_counted() {
         Decimal::from(80)
     );
     assert_eq!(input.opening.trades.len(), 1);
-    assert_eq!(result.baseline.closing.positions[0].mark_date, Some(date(0)));
+    assert_eq!(
+        result.baseline.closing.positions[0].mark_date,
+        Some(date(0))
+    );
 }
 
 #[test]

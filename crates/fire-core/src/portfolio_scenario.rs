@@ -84,7 +84,9 @@ fn project(
     combined.marks.extend(path.marks.iter().cloned());
     let closing = calculate_portfolio(&combined)?;
     if closing.missing_marks > 0 {
-        return Err(CalculationError::InvalidTerms("нет оценки позиции портфеля"));
+        return Err(CalculationError::InvalidTerms(
+            "нет оценки позиции портфеля",
+        ));
     }
     let mut cash_events = Vec::new();
     let mut totals = BTreeMap::<Currency, Decimal>::new();

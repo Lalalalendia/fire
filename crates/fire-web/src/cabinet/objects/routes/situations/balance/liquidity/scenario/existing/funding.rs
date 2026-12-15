@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{ApiError, Context, Plan, Source, account_currency, generated, invalid, loan};
+use super::{
+    Amendment, ApiError, Context, Plan, Source, account_currency, generated, invalid, loan,
+};
 use crate::cabinet::objects::routes::situations::funding::preview;
 
 #[derive(Deserialize, Serialize)]
@@ -135,6 +137,7 @@ fn source_account(source: &Source, context: &Context<'_>) -> Result<Uuid, ApiErr
 
 pub(in super::super) fn apply(
     prepared: &Prepared,
+    amendments: &[Amendment],
     context: &Context<'_>,
     plans: &mut Vec<Plan>,
     used: &mut BTreeSet<Uuid>,
@@ -150,6 +153,25 @@ pub(in super::super) fn apply(
         .alternative
         .as_ref()
         .ok_or(ApiError::Internal)?;
+    // A contract may be projected by exactly one product adapter. Reject
+    // even a second amendment whose payments happen to remain unchanged.
+    for amendment in amendments {
+        let id = match amendment {
+            Amendment::Loan { object_id, .. }
+            | Amendment::Property { object_id, .. }
+            | Amendment::Market { object_id, .. } => object_id.to_string(),
+        };
+        if baseline
+            .contracts
+            .iter()
+            .chain(&alternative.contracts)
+            .any(|row| row.id == id)
+        {
+            return Err(invalid(
+                "Договор CFIN уже изменяется другим финансовым продуктом.",
+            ));
+        }
+    }
     let mut replaced = BTreeSet::new();
     let mut verified = BTreeSet::new();
     let mut inserted = Vec::new();
@@ -172,6 +194,11 @@ pub(in super::super) fn apply(
         for id in &ids {
             if !verified.insert(*id) {
                 return Err(invalid("Один план связан с несколькими договорами группы."));
+            }
+            if !plans.iter().any(|plan| plan.id == *id) {
+                return Err(invalid(
+                    "План CFIN уже заменён другим финансовым продуктом.",
+                ));
             }
         }
         let base_cash: Decimal = before.values().sum();

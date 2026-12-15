@@ -133,9 +133,36 @@ await call(preview,422,{cookie,body:{...request,refinance,amendments:[{object_id
     rate_changes:[{effective_on:date(16),annual_percent:"10"}]}]}});
 await call(preview,404,{cookie:other,body:request});
 assert.deepEqual(await get("/export"),afterGroup,"previews must not write facts or assumptions");
+const calculationId=randomUUID(),calculations=path+"/calculations",calculation=calculations+"/"+calculationId;
+const saveCalculation={id:calculationId,revision:0,label:"Вариант рефинансирования",preview_token:refi.preview_token,
+    request:{...request,refinance}};
+assert.match(refi.preview_token,/^[0-9a-f]{64}$/);
+assert.equal((await post(preview,{...request,refinance})).preview_token,refi.preview_token);
+assert.deepEqual((await get(calculations)).calculations,[]);
+await call(calculations,404,{cookie:other,body:saveCalculation});
+await call(calculations,409,{cookie,body:{...saveCalculation,request}});
+await call(calculations,422,{cookie,body:{...saveCalculation,result:refi}});
+const stored=await post(calculations,saveCalculation);
+assert.equal(stored.revision,1);assert.deepEqual(stored.result,refi);
+assert.deepEqual(stored.assumptions.refinance,refinance);
+assert.deepEqual(await get(calculation),stored);
+await call(calculation,404,{cookie:other});await call(calculations,404,{cookie:other});
+await call(calculation+"/revisions",404,{cookie:other});
+await call(calculations,409,{cookie,body:saveCalculation});
+const savedExport=await get("/export");
+for(const name of ["objects","operations","entries","plans","object_valuations","financial_funding_group_members"])
+    assert.deepEqual(savedExport[name],afterGroup[name],name+" unchanged by saved calculation");
+assert.equal(savedExport.financial_funding_calculations.length,1);
 await post("/objects/"+first+"/valuations",{valued_on:today,value:money(1100)});
 const discrepancy=await post(preview,request);
 assert.equal(discrepancy.reconciliation.find(row=>row.id===first).status,"principal_mismatch");
+await call(calculations,409,{cookie,body:{...saveCalculation,revision:1}});
+assert.deepEqual(await get(calculation),stored,"stored result never recomputed");
+const secondStored=await post(calculations,{...saveCalculation,revision:1,label:"Новый расчёт",request,
+    preview_token:discrepancy.preview_token});
+assert.equal(secondStored.revision,2);
+assert.deepEqual((await get(calculation+"/revisions")).revisions.map(v=>v.revision),[2,1]);
+assert.deepEqual(await get(calculation+"?revision=1"),stored);
 await post("/objects/"+first+"/valuations",{valued_on:today,value:money(1200)});
 const secondGroup=await post(endpoint,{...save,id:randomUUID(),label:"Аналитическое подмножество",members:[memberB,contract(statement)]});
 const multi=await post(endpoint+"/"+secondGroup.id+"/preview",{revision:1,as_of:today});
@@ -217,6 +244,12 @@ for(const width of [375,1440]){
             ["refinance_quote_"+first]:"600",["refinance_quote_"+second]:"1800"});
         await wait(visible("#funding-result [data-funding-refinance-result]"),"Refinancing calculated");
         await b.capture(join(folder,width+"-funding-refinance.png"),"#funding-result [data-funding-refinance-result]");
+        await click("#situation-funding button","Сохранить текущий расчёт");
+        await submit("#funding-save-calculation",{label:"Расчёт UI "+width});
+        await wait("document.querySelector('#situation-funding').textContent.includes('Сохранено: Расчёт UI "+width+"')","Calculation saved");
+        await click("#situation-funding button","Открыть расчёт");
+        await wait(visible("#funding-result [data-funding-saved-snapshot]"),"Immutable snapshot opened");
+        await b.capture(join(folder,width+"-funding-saved.png"),"#funding-result [data-funding-refinance-result]");
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}

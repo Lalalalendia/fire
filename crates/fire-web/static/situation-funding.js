@@ -129,7 +129,7 @@ function report(parent,data){
   }else{chart(parent,p);calendar(parent,p);}
 }
 
-function refinanceEditor(parent,projection,request,state,endpoint,output){
+function refinanceEditor(parent,projection,request,state,endpoint,show){
   const area=node("div",undefined,"stack");parent.append(area);
   area.append(button("Подготовить рефинансирование",()=>{
     area.replaceChildren();
@@ -149,8 +149,9 @@ function refinanceEditor(parent,projection,request,state,endpoint,output){
         terms:{principal,annual_percent:decimal(v.refinance_rate,8),issued_on:v.refinance_on,first_payment:v.refinance_first,
           payment_day:null,months:Number(v.refinance_months),kind:v.refinance_kind,day_count:v.refinance_basis}
       }};
-      const result=await state.api(endpoint+"/preview",{...request,refinance});
-      if(state.active()&&output.isConnected)report(output,result);
+      const payload={...request,refinance};
+      const result=await state.api(endpoint+"/preview",payload);
+      show(result,payload);
     }));
     el.append(node("p","Введите точную сумму закрытия каждого договора на выбранную дату. Новый договор полностью покрывает старый долг и начисленные проценты. Дата закрытия не должна пересекаться с очередным списанием или отсечкой процентов.","muted-copy"));
     const date=field(el,"refinance_on","Дата закрытия",{type:"date",value:dateShift(request.as_of,1)});date.min=dateShift(request.as_of,1);
@@ -177,6 +178,57 @@ function refinanceEditor(parent,projection,request,state,endpoint,output){
   }));
 }
 
+function savedPanel(parent,state,endpoint,output,group){
+  const area=node("section",undefined,"panel stack"),saveArea=node("div",undefined,"stack"),listArea=node("div",undefined,"stack");
+  area.append(node("h4","Сохранённые расчёты"),node("p","Снимок хранит точный результат на момент расчёта. Изменения договора не переписывают сохранённые версии.","muted-copy"));
+  let latest=null;
+  async function refresh(){
+    const data=await state.api(endpoint+"/calculations");
+    if(!state.active()||!area.isConnected)return;
+    listArea.replaceChildren();
+    if(!data.calculations.length)listArea.append(node("p","Нет сохранённых расчётов."));
+    for(const row of data.calculations){
+      const section=node("section",undefined,"panel stack"),versions=node("div",undefined,"stack"),path=endpoint+"/calculations/"+encodeURIComponent(row.id);
+      section.append(node("strong",row.label+" · версия "+row.revision),node("p","Состав "+row.group_revision+" · дата "+row.as_of));
+      const open=revision=>state.run(async()=>{
+        const saved=await state.api(path+"?revision="+revision);
+        if(!state.active()||!output.isConnected)return;
+        report(output,saved.result);
+        const heading=node("p","Сохранённый снимок: "+saved.label+" · версия "+saved.revision+" · "+saved.created_at,"muted-copy");
+        heading.dataset.fundingSavedSnapshot="";output.prepend(heading);saveArea.replaceChildren();
+      });
+      section.append(button("Открыть расчёт",()=>open(row.revision)),button("История расчёта",()=>state.run(async()=>{
+        const history=await state.api(path+"/revisions");
+        if(!state.active()||!versions.isConnected)return;
+        versions.replaceChildren();
+        for(const v of history.revisions)versions.append(button("Версия "+v.revision+" · "+v.label,()=>open(v.revision)));
+      })));
+      if(latest)section.append(button("Сохранить новой версией",()=>edit(row)));
+      section.append(versions);listArea.append(section);
+    }
+  }
+  function edit(existing=null){
+    if(!latest)return;
+    const captured=latest;saveArea.replaceChildren();
+    const el=form(saveArea,"funding-save-calculation",existing?"Сохранить новую версию":"Сохранить расчёт",formEl=>state.run(async()=>{
+      const v=fields(formEl);
+      const saved=await state.api(endpoint+"/calculations",{id:existing?.id??crypto.randomUUID(),
+        revision:existing?.revision??0,label:v.label,preview_token:captured.data.preview_token,request:captured.payload});
+      if(!state.active()||!area.isConnected)return;
+      saveArea.replaceChildren(node("p","Сохранено: "+saved.label+" · версия "+saved.revision));
+      await refresh();
+    }));
+    field(el,"label","Название расчёта",{value:existing?.label??group.label}).maxLength=120;
+    el.append(button("Записать снимок",null,"submit"));
+  }
+  area.append(button("Обновить сохранённые расчёты",()=>state.run(refresh)),saveArea,listArea);parent.append(area);
+  return (data,payload)=>{
+    latest={data,payload:structuredClone(payload)};
+    saveArea.replaceChildren(button("Сохранить текущий расчёт",()=>edit()));
+    listArea.replaceChildren(node("p","Обновите список для выбора существующей версии."));
+  };
+}
+
 function previewPanel(parent,state,snapshot,group,endpoint){
   parent.replaceChildren(node("h3",group.label+" · версия "+group.revision),node("p",group.description));
   const output=node("div",undefined,"stack"),alternatives=node("div",undefined,"stack");
@@ -186,10 +238,15 @@ function previewPanel(parent,state,snapshot,group,endpoint){
     request.as_of=fields(el).as_of;
     const data=await state.api(endpoint+"/preview",request);
     if(!state.active()||!output.isConnected)return;
-    report(output,data);editor(data.baseline);
+    show(data,request);editor(data.baseline);
   }));
   const date=field(formEl,"as_of","Дата расчёта",{type:"date",value:request.as_of});date.min=snapshot.starts_on;
   formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,output);
+  const remember=savedPanel(parent,state,endpoint,output,group);
+  function show(data,payload){
+    if(!state.active()||!output.isConnected)return;
+    report(output,data);remember(data,payload);
+  }
   function editor(projection){
     alternatives.replaceChildren();const rows=node("div",undefined,"stack");
     const el=form(alternatives,"funding-alternative","Изменить будущие условия",()=>state.run(async()=>{
@@ -199,8 +256,9 @@ function previewPanel(parent,state,snapshot,group,endpoint){
         if(!grouped.has(id))grouped.set(id,{object_id:id,rate_changes:[],prepayments:[]});
         grouped.get(id)[kind==="rate"?"rate_changes":"prepayments"].push(event);
       }
-      const result=await state.api(endpoint+"/preview",{...request,amendments:[...grouped.values()]});
-      if(state.active()&&output.isConnected)report(output,result);
+      const payload={...request,amendments:[...grouped.values()]};
+      const result=await state.api(endpoint+"/preview",payload);
+      show(result,payload);
     }));
     const byId=new Map(projection.contracts.map(row=>[row.id,row]));
     function add(){
@@ -216,7 +274,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
       row.append(button("Удалить изменение",()=>row.remove()));rows.append(row);
     }
     el.append(node("p","Условия и даты исходных договоров не меняются. Результат является условным сравнением.","muted-copy"),rows,button("+ Добавить изменение",add),button("Сравнить варианты",null,"submit"));
-    refinanceEditor(alternatives,projection,request,state,endpoint,output);
+    refinanceEditor(alternatives,projection,request,state,endpoint,show);
   }
 }
 function groupEditor(parent,state,snapshot,endpoint,group,done){

@@ -91,7 +91,9 @@ impl Balance {
         self.charges += step.interest.amount + step.fees.amount;
         check_amount(self.principal + self.charges, "сумма задолженности")?;
         if step.payment.amount > self.principal + self.charges {
-            return Err(CalculationError::InvalidAmount("платёж сверх задолженности"));
+            return Err(CalculationError::InvalidAmount(
+                "платёж сверх задолженности",
+            ));
         }
         let charges_paid = self.charges.min(step.payment.amount);
         let principal_paid = step.payment.amount - charges_paid;
@@ -121,7 +123,9 @@ fn project(
     let zero = money(Decimal::ZERO);
     let mut balance = Balance {
         principal: input.opening_principal.checked(c, "основной долг")?,
-        charges: input.opening_charges.checked(c, "непогашенные начисления")?,
+        charges: input
+            .opening_charges
+            .checked(c, "непогашенные начисления")?,
         interest: Decimal::ZERO,
         fees: Decimal::ZERO,
         payments: Decimal::ZERO,
@@ -158,13 +162,17 @@ fn project(
         step.payment.checked(c, "погашение задолженности")?;
         if let Some(rate) = path.rate {
             if !step.interest.amount.is_zero() {
-                return Err(CalculationError::InvalidTerms("явные проценты вместе с условной ставкой"));
+                return Err(CalculationError::InvalidTerms(
+                    "явные проценты вместе с условной ставкой",
+                ));
             }
             if step.date >= rate.effective_on {
                 // Interest accrues over (from, through], including the rate's effective date.
-                let from = previous.max(rate.effective_on.pred_opt().ok_or(
-                    CalculationError::InvalidDate("начало условной ставки"),
-                )?);
+                let from = previous.max(
+                    rate.effective_on
+                        .pred_opt()
+                        .ok_or(CalculationError::InvalidDate("начало условной ставки"))?,
+                );
                 step.interest = money(rate.day_count.interest(
                     balance.principal,
                     rate.annual_percent,

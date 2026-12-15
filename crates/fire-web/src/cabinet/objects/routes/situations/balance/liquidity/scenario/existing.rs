@@ -339,9 +339,9 @@ pub(super) fn apply(
                         sale,
                         ..
                     } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
-                    Amendment::StatementDebt { statement, .. } => statement::apply(
-                        source, statement, changes, context, plans, used,
-                    )?,
+                    Amendment::StatementDebt { statement, .. } => {
+                        statement::apply(source, statement, changes, context, plans, used)?
+                    }
                     Amendment::Market { .. } => return Err(ApiError::Internal),
                 };
                 (

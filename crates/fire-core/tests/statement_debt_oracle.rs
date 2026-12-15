@@ -93,7 +93,10 @@ fn conditional_simple_rate_excludes_old_charges_and_starts_inclusively() {
     assert_eq!(result.baseline.closing_charges, money(90));
     assert_eq!(result.baseline.interest, money(190));
     // Alternative reaches the same principal before the explicitly delayed rate.
-    assert_eq!(result.alternative.closing_debt, result.baseline.closing_debt);
+    assert_eq!(
+        result.alternative.closing_debt,
+        result.baseline.closing_debt
+    );
     assert_eq!(result.alternative.interest, money(90));
     assert_eq!(result.cash_delta, money(100));
     assert_eq!(result.capital_delta, money(100));

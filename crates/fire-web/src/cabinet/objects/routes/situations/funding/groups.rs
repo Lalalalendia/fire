@@ -130,12 +130,16 @@ pub(super) async fn save(
     }
     // Validate the entire requested composition before inserting any version.
     let matched: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM jsonb_to_recordset($4::jsonb) r(object_id uuid,role text)
+        "SELECT count(*) FROM jsonb_to_recordset($4::jsonb) r(object_id uuid,role text,fees jsonb)
          JOIN financial_situation_members m ON m.profile_id=$1 AND m.situation_id=$2
            AND m.revision=$3 AND m.kind='object' AND m.object_id=r.object_id
          JOIN financial_objects o ON o.profile_id=m.profile_id AND o.id=m.object_id
          WHERE (r.role='contract' AND o.kind IN ('loan','mortgage')
             AND o.settings->>'type'='dated_loan'
+            AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r.fees) fee
+                WHERE fee->'amount'->>'currency' IS DISTINCT FROM o.settings->'terms'->'principal'->>'currency'
+                  OR (fee->>'date')::date < (o.settings->'terms'->>'issued_on')::date
+                  OR (fee->>'date')::date - (o.settings->'terms'->>'issued_on')::date > 18300)
             AND NOT EXISTS(SELECT 1 FROM distributed_loan_contracts d
                 WHERE d.profile_id=$1 AND d.bank_object_id=o.id))
          OR (r.role='asset' AND o.kind IN ('property','portfolio'))",

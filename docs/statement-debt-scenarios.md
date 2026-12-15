@@ -22,3 +22,15 @@ steps per path. The first independent fixture has 1050 initial debt,
 repayments; closing balances are 520 and 260. The second fixture
 verifies 36500 principal at 10% Actual/365, inclusive rate start,
 charge-first settlement and no interest on unpaid charges.
+
+The SITUATION adapter covers credit cards, installments and legacy
+non-dated loans, excluding distributed bank aliases. Require a sole
+owned, active, same-date valued object, explicit split matching that
+valuation, eligible same-currency payment account and no later facts.
+Every future linked plan must be fully unpaid and exactly match the
+baseline gross outflows by date. Past linked plans must be fully
+settled. Reject generic edits to those plans and plans already removed
+by another adapter. Replace only changed cash schedules, with stable
+generated identities. Original data, journals and contract plans remain
+untouched. The UI preloads linked payment amounts but requires explicit
+charge assumptions. Saved SITUATION scenarios retain the model input.

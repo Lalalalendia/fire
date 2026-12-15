@@ -109,9 +109,33 @@ for(const width of [375,1440]){
         await submit("#situation-date",{on:"2026-01-10"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-01-10: 1 из 1")));
+        await run(person=>{
+            const select=document.querySelector("#situation-graph-focus");
+            select.value="person:"+person;
+            select.dispatchEvent(new Event("change",{bubbles:true}));
+        },person);
+        assert.equal(await run(()=>document.querySelectorAll("#situation-graph [data-graph-edge]").length),1);
+        assert.equal(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").dataset.direction),"out");
+        assert.ok(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").hasAttribute("marker-end")));
+        await layout("relationship-graph");
+        await run(asset=>{
+            const target=[...document.querySelectorAll("#situation-graph [data-graph-node]")]
+                .find(row=>row.dataset.graphNode==="object:"+asset);
+            target.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+        },asset);
+        assert.equal(await run(()=>document.querySelector("#situation-graph-focus").value),"object:"+asset);
+        assert.equal(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").dataset.direction),"in");
+        await run(()=>{
+            const filter=document.querySelector("#situation-graph-filter");
+            filter.value="collateral";filter.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        assert.ok(await run(()=>document.querySelector("#situation-graph-frame").textContent.includes("Связей по выбранному фильтру нет")));
+        assert.equal((await api(path)).revision,1);
         await submit("#situation-date",{on:"2026-02-01"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-02-01: 1 из 2')","End exclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-02-01: 0 из 1")));
+        assert.equal(await run(()=>document.querySelectorAll("#situation-graph [data-graph-edge]").length),0);
+        assert.equal(await run(()=>document.querySelector("#situation-graph-focus").options.length),1);
         await submit("#situation-edit",{label:"Ситуация изменена",description:"Вторая версия",starts_on:"2026-01-01",archived:false});
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Saved revision");
         assert.equal((await api(path)).revision,2);
@@ -122,6 +146,9 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Личное финансирование")));
+        await submit("#situation-date",{on:"2026-01-10"});
+        await wait("document.querySelector('#situation-graph').textContent.includes('экономических связей: 1')","Historical graph");
+        assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
         await wait("document.querySelector('#situation-timeline-result').textContent.includes('Исторический состав')","Historical timeline provenance");
         await layout("history");

@@ -1,3 +1,4 @@
+mod allocation;
 mod rates;
 mod refinance;
 mod schedule;
@@ -10,6 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CalculationError, Currency, DatedLoanTerms, Money};
 
+pub use allocation::{
+    FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,
+    FundingAllocationStrategy, FundingBudget, calculate_funding_allocation,
+};
 pub use rates::{FundingRate, FundingRateStatus};
 pub use refinance::{
     FundingPayoffQuote, FundingRefinance, FundingRefinanceResult, FundingSettledContract,

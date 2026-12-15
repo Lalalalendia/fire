@@ -36,11 +36,13 @@ mod utility;
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
-    FundingBasis, FundingContract, FundingDay, FundingEvent, FundingEventKind, FundingFee,
-    FundingInput, FundingMonth, FundingPayoffQuote, FundingPeriod, FundingPosition,
-    FundingProjection, FundingRate, FundingRateStatus, FundingRefinance, FundingRefinanceResult,
-    FundingSettledContract, FundingSettlement, FundingTotals, calculate_combined_financing,
-    calculate_combined_refinance,
+    FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,
+    FundingAllocationStrategy, FundingBasis, FundingBudget, FundingContract, FundingDay,
+    FundingEvent, FundingEventKind, FundingFee, FundingInput, FundingMonth, FundingPayoffQuote,
+    FundingPeriod, FundingPosition, FundingProjection, FundingRate, FundingRateStatus,
+    FundingRefinance, FundingRefinanceResult, FundingSettledContract, FundingSettlement,
+    FundingTotals, calculate_combined_financing, calculate_combined_refinance,
+    calculate_funding_allocation,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

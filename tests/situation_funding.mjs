@@ -110,6 +110,16 @@ for(const invalid of [{...request,amendments:[{object_id:outside,rate_changes:[{
     {...request,amendments:[{object_id:first,rate_changes:[{effective_on:today,annual_percent:"5"}]}]},
     {...request,amendments:[{object_id:first,prepayments:[{date:date(1),amount:money(1300),mode:"reduce_term"}]}]}])
     await call(preview,422,{cookie,body:invalid});
+const allocation={contract_ids:[first,second],strategy:"smallest_payoff",mode:"reduce_term",
+    budgets:[{date:date(1),amount:money(1200)}],recycle_through:date(120)};
+const allocated=await post(preview,{...request,allocation});
+eq(allocated.allocation_days[0].used,120000);
+assert.equal(allocated.allocation_days[0].payments[0].contract_id,first);
+eq(allocated.alternative.totals[0].remaining_payments,360000);
+eq(allocated.allocation_days.find(day=>day.date===date(5)).recycled_budget,60000);
+for(const day of allocated.allocation_days)
+    assert.equal(cents(day.explicit_budget)+cents(day.recycled_budget),cents(day.used)+cents(day.unused));
+await call(preview,422,{cookie,body:{...alternate,allocation}});
 const refiDate=date(15);
 const refinance={on:refiDate,targets:[{contract_id:first,quote:money(600)},{contract_id:second,quote:money(1800)}],
     successor:{id:randomUUID(),label:"Общий новый кредит",basis:"origination",fees_complete:true,
@@ -236,6 +246,12 @@ for(const width of [375,1440]){
         await submit("#funding-alternative",{funding_contract:first,funding_change_kind:"prepayment",funding_change_date:date(1),funding_change_value:"600",funding_change_mode:"reduce_term"});
         await wait("document.querySelector('#funding-result').textContent.includes('Альтернативный график')","Alternative");
         await b.capture(join(folder,width+"-funding-chart.png"),"#funding-result [data-funding-chart]");
+        await click("#situation-funding button","Распределить досрочные платежи");
+        await wait(visible("#funding-allocation"),"Allocation editor");
+        await submit("#funding-allocation",{allocation_strategy:"smallest_payoff",allocation_date:date(1),
+            allocation_amount:"1200",allocation_currency:"RUB",allocation_recycle:date(120)});
+        await wait(visible("#funding-result [data-funding-allocation-result]"),"Allocation calculated");
+        await b.capture(join(folder,width+"-funding-allocation.png"),"#funding-result [data-funding-allocation-result]");
         await click("#situation-funding button","Подготовить рефинансирование");
         await wait(visible("#funding-refinance"),"Refinancing editor");
         await run(ids=>{

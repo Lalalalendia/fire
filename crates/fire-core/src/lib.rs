@@ -24,8 +24,10 @@ mod loan_calendar;
 mod loan_payoff;
 mod loan_rates;
 mod margin;
+mod margin_scenario;
 mod money;
 mod portfolio;
+mod portfolio_scenario;
 mod saved_strategy;
 mod savings;
 mod utility;
@@ -105,9 +107,18 @@ pub use margin::{
     Charge, Collateral, DebtAt, MarginDay, MarginInput, MarginResult, MarginTariff, Tier,
     calculate_margin,
 };
+pub use margin_scenario::{
+    MarginScenarioComparison, MarginScenarioDay, MarginScenarioInput, MarginScenarioMovement,
+    MarginScenarioPath, MarginScenarioProjection, compare_margin_scenarios,
+};
 pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,
     calculate_portfolio, portfolio_trade_accounting,
+};
+pub use portfolio_scenario::{
+    PortfolioScenarioCash, PortfolioScenarioComparison, PortfolioScenarioDelta,
+    PortfolioScenarioInput, PortfolioScenarioPath, PortfolioScenarioProjection,
+    compare_portfolio_scenarios,
 };
 pub use saved_strategy::{
     SavedAccountInput, SavedAccountScope, SavedSavingsCredit, SavedSavingsInput,

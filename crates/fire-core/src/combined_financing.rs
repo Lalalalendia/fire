@@ -17,8 +17,9 @@ pub use allocation::{
 };
 pub use rates::{FundingRate, FundingRateStatus};
 pub use refinance::{
-    FundingPayoffQuote, FundingRefinance, FundingRefinanceResult, FundingSettledContract,
-    FundingSettlement, calculate_combined_refinance,
+    FundingPayoffQuote, FundingRefinance, FundingRefinanceChainResult, FundingRefinanceResult,
+    FundingRefinanceStep, FundingRefinanceTarget, FundingSettledContract, FundingSettlement,
+    calculate_combined_refinance, calculate_refinance_chain,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

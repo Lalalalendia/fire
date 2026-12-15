@@ -40,9 +40,10 @@ pub use combined_financing::{
     FundingAllocationStrategy, FundingBasis, FundingBudget, FundingContract, FundingDay,
     FundingEvent, FundingEventKind, FundingFee, FundingInput, FundingMonth, FundingPayoffQuote,
     FundingPeriod, FundingPosition, FundingProjection, FundingRate, FundingRateStatus,
-    FundingRefinance, FundingRefinanceResult, FundingSettledContract, FundingSettlement,
-    FundingTotals, calculate_combined_financing, calculate_combined_refinance,
-    calculate_funding_allocation,
+    FundingRefinance, FundingRefinanceChainResult, FundingRefinanceResult, FundingRefinanceStep,
+    FundingRefinanceTarget, FundingSettledContract, FundingSettlement, FundingTotals,
+    calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
+    calculate_refinance_chain,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

@@ -2,7 +2,8 @@ use chrono::NaiveDate;
 use fire_core::{
     Currency, DatedLoanTerms, FundingBasis, FundingContract, FundingEventKind, FundingFee,
     FundingInput, FundingPayoffQuote, FundingRefinance, InterestDayCount, LoanKind,
-    LoanPaymentCalendar, Money, calculate_combined_financing, calculate_combined_refinance,
+    LoanPaymentCalendar, Money, PrepaymentMode, FundingRefinanceStep, FundingRefinanceTarget,
+    calculate_combined_financing, calculate_combined_refinance, calculate_refinance_chain,
 };
 use rust_decimal::Decimal;
 
@@ -155,4 +156,87 @@ fn accrued_interest_is_financed_once_and_fee_is_external() {
     request.targets.pop();
     request.successor.id = "zero".into();
     assert!(calculate_combined_refinance(&input, &request).is_err());
+}
+
+#[test]
+fn partial_then_full_chain_preserves_external_cash_and_all_prior_payments() {
+    // At 0%, partial refinancing of 600 leaves 600 on the old
+    // 1200 loan. The new 600 loan later combines with the old 600.
+    let input = FundingInput { as_of:d(1,2), contracts:vec![
+        loan("old",1200,0,d(1,1),d(3,1),2),
+    ] };
+    let mut first = loan("intermediate",600,0,d(1,10),d(3,10),2);
+    first.fees.push(FundingFee {date:d(1,10),amount:money(10)});
+    let mut last = loan("final",1200,0,d(2,1),d(3,15),2);
+    last.fees.push(FundingFee {date:d(2,1),amount:money(20)});
+    let steps = vec![
+        FundingRefinanceStep {
+            on:d(1,10), targets:vec![FundingRefinanceTarget {
+                contract_id:"old".into(),amount:money(600),mode:Some(PrepaymentMode::ReducePayment),
+            }], successor:first,
+        },
+        FundingRefinanceStep {
+            on:d(2,1), targets:vec![
+                FundingRefinanceTarget {contract_id:"old".into(),amount:money(600),mode:None},
+                FundingRefinanceTarget {contract_id:"intermediate".into(),amount:money(600),mode:None},
+            ], successor:last,
+        },
+    ];
+    let partial = calculate_refinance_chain(&input,&steps[..1]).unwrap();
+    assert_eq!(partial.settlements[0].targets[0].remaining_principal,money(600));
+    assert!(!partial.settlements[0].targets[0].full_close);
+    assert_eq!(partial.alternative.events.iter().filter(|row|
+        row.contract_id=="old" && row.kind==FundingEventKind::RegularPayment
+    ).map(|row| -row.cash.amount).sum::<Decimal>(),Decimal::from(600));
+    let result = calculate_refinance_chain(&input,&steps).unwrap();
+    let r = &result.alternative;
+    assert_eq!(r.totals[0].original_draws,money(1200));
+    assert_eq!(r.totals[0].scheduled_payments,money(1230));
+    assert_eq!(r.totals[0].refinanced_principal,money(1800));
+    assert_eq!(r.totals[0].principal,money(1200));
+    assert_eq!(r.totals[0].known_fees,money(30));
+    assert_eq!(r.days.last().unwrap().closing_principal,money(0));
+    for (on,fee) in [(d(1,10),10),(d(2,1),20)] {
+        let day=r.days.iter().find(|row|row.date==on).unwrap();
+        assert_eq!(day.draws,money(0));
+        assert_eq!(day.payments,money(fee));
+        assert_eq!(day.closing_principal,money(1200));
+    }
+    assert!(r.events.iter().filter(|row|row.kind==FundingEventKind::RefinancePayoff
+        ||row.kind==FundingEventKind::RefinanceOpening).all(|row|row.cash.amount.is_zero()));
+    let mut bad=steps.clone();
+    bad.swap(0,1);
+    assert!(calculate_refinance_chain(&input,&bad).is_err());
+    let mut bad=steps.clone();
+    bad[0].targets[0].amount=money(1200);
+    assert!(calculate_refinance_chain(&input,&bad).is_err());
+    let mut bad=steps.clone();
+    bad[1].successor.id="intermediate".into();
+    assert!(calculate_refinance_chain(&input,&bad).is_err());
+    assert!(input.contracts[0].terms.prepayments.is_empty());
+}
+
+#[test]
+fn partial_refinance_transfers_interest_only_once() {
+    let input=FundingInput {as_of:d(1,5),contracts:vec![
+        loan("old",36500,10,d(1,1),d(2,1),12),
+    ]};
+    let step=FundingRefinanceStep {on:d(1,11),targets:vec![
+        FundingRefinanceTarget {contract_id:"old".into(),amount:money(1100),mode:Some(PrepaymentMode::ReducePayment)},
+    ],successor:loan("new",1100,0,d(1,11),d(2,11),2)};
+    let result=calculate_refinance_chain(&input,&[step.clone()]).unwrap();
+    let target=&result.settlements[0].targets[0];
+    assert_eq!(target.principal,money(1000));
+    assert_eq!(target.interest,money(100));
+    assert_eq!(target.remaining_principal,money(35500));
+    let day=result.alternative.days.iter().find(|row|row.date==step.on).unwrap();
+    assert_eq!(day.closing_principal,money(36600));
+    assert_eq!(day.payments,money(0));
+    assert_eq!(day.internal_interest_paid,money(100));
+    assert_eq!(result.alternative.totals[0].scheduled_payments.amount,
+        result.alternative.totals[0].original_draws.amount+result.alternative.totals[0].scheduled_interest.amount);
+    let mut bad=step;
+    bad.targets[0].amount=money(100);
+    bad.successor.terms.principal=money(100);
+    assert!(calculate_refinance_chain(&input,&[bad]).is_err());
 }

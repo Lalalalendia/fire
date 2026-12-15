@@ -134,7 +134,7 @@ async fn evaluate(
     let projection = model::project(&accounts, &plans, &reserves, scope.date)?;
     let comparison = if let Some(request) = scenario {
         let identity = json!({
-            "version":"sit-07e-v1","profile":scope.profile,"situation":scope.situation,
+            "version":"sit-07fg-v1","profile":scope.profile,"situation":scope.situation,
             "revision":scope.revision,"current_revision":current,"person":scope.person,
             "as_of":scope.date,"through":query.through,"accounts":accounts,
             "plans":plans,"reserves":reserves,"diagnostics":diagnostics,"existing":sources.existing,"distributions":sources.distributions,

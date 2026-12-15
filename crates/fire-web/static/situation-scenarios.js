@@ -74,6 +74,11 @@ function comparison(output,data){
       output.append(detail);
     }
   }
+  for(const row of (data.scenario.existing_effects??[]).filter(r=>r.details.kind==="market")){
+    const d=row.details,section=node("details");section.append(node("summary",row.label+" · Портфель и маржа: результаты"));
+    table(section,["Показатель","База","Вариант"],[["Стоимость бумаг",fmt(d.portfolio.baseline.closing.valued_market_by_currency[row.cash_delta.currency]),fmt(d.portfolio.alternative.closing.valued_market_by_currency[row.cash_delta.currency])],...(d.margin?[
+      ["Основной долг",fmt(d.margin.baseline.closing_principal),fmt(d.margin.alternative.closing_principal)],["Неоплаченные начисления",fmt(d.margin.baseline.closing_unpaid_fees),fmt(d.margin.alternative.closing_unpaid_fees)],["Запас обеспечения",fmt(d.margin.baseline.coverage_after_fees),fmt(d.margin.alternative.coverage_after_fees)],["Стрессовый запас",fmt(d.margin.baseline.stressed_coverage_after_fees),fmt(d.margin.alternative.stressed_coverage_after_fees)]]:[])]);output.append(section);
+  }
   if(data.scenario.distributed_effects?.length){
     output.append(node("h4","Распределённые кредиты: результаты"),node("p","Резерв учитывает максимальную сумму средств участников, удерживаемых в каждом графике. Это консервативный постоянный резерв, не поминутный доступный остаток.","muted-copy"));
     for(const row of data.scenario.distributed_effects){
@@ -399,6 +404,62 @@ function distributedEditor(parent,state,request,data,stale){
   return rows;
 }
 
+function marketEditor(parent,request,data,stale){
+  const sources=data.scenario.market_sources??[],rows=node("div",undefined,"stack");rows.id="situation-market-amendments";
+  parent.append(node("h4","Портфель и маржинальная задолженность"),node("p","Сравните сделки, цены, начисления и оплату маржи. Все исходные планы брокерского счёта должны совпадать с базовым вариантом по датам и направлениям.","muted-copy"),rows);
+  function add(){
+    if(rows.children.length>=10)return;
+    const row=node("div",undefined,"event-editor stack"),select=field(row,"market_object","Портфель",{options:[...empty,...sources.map(s=>[s.id,s.label+" · "+s.broker_account])]});
+    const body=node("div",undefined,"stack");row.append(body);
+    function build(){
+      body.replaceChildren();const source=sources.find(s=>s.id===select.value);
+      if(!source){row.read=()=>{throw Error("Выберите портфель.");};return;}
+      const c=source.currency,m=raw=>money(raw,c),dated=(p,name,title,optional=false)=>{
+        const date=field(p,name,title,{type:"date",value:optional?"":shift(request.as_of,1),required:!optional});date.min=shift(request.as_of,1);date.max=request.through;return date;
+      };
+      body.append(node("p","Брокерский счёт: "+source.broker_account+" · "+c));
+      const planned=data.plans.filter(p=>p.account_id===source.account_id);
+      if(planned.length)table(body,["Дата","Исходный план","Остаток"],planned.map(p=>[p.due_on,p.label,formatMoney({amount:p.amount,currency:c})]));
+      function events(title,key,margin=false){
+        const panel=node("div",undefined,"stack"),list=node("div",undefined,"stack");list.dataset.marketEvents=key;panel.append(node("h4",title),list);
+        function addEvent(){
+          if(list.children.length>=100)return;
+          const item=node("div",undefined,"event-editor stack"),date=dated(item,"market_date","Дата");
+          if(margin){
+            const draw=field(item,"market_draw","Получение маржи",{value:"0"}),repay=field(item,"market_repay","Погашение тела",{value:"0"}),pay=field(item,"market_pay","Оплата начислений",{value:"0"}),capital=field(item,"market_capitalize","Капитализация начислений",{value:"0"});
+            item.read=()=>({date:date.value,draw:m(draw.value),repay_principal:m(repay.value),pay_fees:m(pay.value),capitalize_fees:m(capital.value)});
+          }else{
+            const kind=field(item,"market_kind","Операция",{options:[["buy","Покупка"],["sell","Продажа"],["income","Доход"],["expense","Расход"],["mark","Оценка цены"]],value:"buy"}),symbol=field(item,"market_symbol","Инструмент"),quantity=field(item,"market_quantity","Количество",{value:"1"}),price=field(item,"market_price","Цена за штуку / сумма"),fee=field(item,"market_fee","Комиссия",{value:"0"});
+            const sync=()=>{const trade=["buy","sell"].includes(kind.value);quantity.disabled=!trade;fee.disabled=kind.value==="mark";};kind.addEventListener("change",sync);sync();
+            item.read=()=>kind.value==="mark"?{mark:{instrument:symbol.value,date:date.value,price:m(price.value)}}:{trade:{date:date.value,account:source.broker_account,instrument:symbol.value,kind:kind.value,quantity:quantity.disabled?"0":decimal(quantity.value,6),price:m(price.value),fee:m(fee.value)}};
+          }
+          item.append(button("Убрать операцию",()=>{item.remove();stale();}));list.append(item);stale();
+        }
+        panel.append(button("+ Добавить операцию",addEvent));body.append(panel);
+        return ()=>[...list.children].map(item=>item.read());
+      }
+      const baseline=events("Базовые сделки и цены","baseline"),alternative=events("Альтернативные сделки и цены","alternative");
+      let funding=()=>null;
+      if(source.margin){
+        body.append(node("p","Подтверждённый долг: "+formatMoney(source.margin.confirmed_debt)));
+        const fees=field(body,"market_opening_fees","Из него неоплаченные начисления",{value:"0"}),haircut=field(body,"market_haircut","Дисконт обеспечения, % (необязательно)",{required:false}),stress=field(body,"market_stress","Падение цены в стресс-тесте, %",{required:false});
+        const base=events("Базовые операции маржи","margin-baseline",true),alt=events("Альтернативные операции маржи","margin-alternative",true);
+        const date=dated(body,"market_tariff_date","Новый единый тариф с (необязательно)",true),rate=field(body,"market_rate","Новая годовая ставка, %",{required:false});
+        funding=()=>{if(Boolean(date.value)!==Boolean(rate.value.trim()))throw Error("Укажите дату и ставку.");
+          const tariff=source.margin.tariffs.filter(t=>t.effective_from<=date.value).at(-1)??source.margin.tariffs[0];
+          return {opening_unpaid_fees:m(fees.value),baseline_movements:base(),alternative_movements:alt(),alternative_tariffs:date.value?[{...tariff,effective_from:date.value,tiers:[{from_debt:m("0"),charge:{by:"annual_percent",value:decimal(rate.value,8)}}]}]:[],
+            collateral_haircut_percent:haircut.value.trim()?decimal(haircut.value,8):null,stress_drop_percent:stress.value.trim()?decimal(stress.value,8):null};};
+      }
+      const path=read=>{const events=read();return {trades:events.flatMap(e=>e.trade?[e.trade]:[]),marks:events.flatMap(e=>e.mark?[e.mark]:[])};};
+      row.read=()=>({kind:"market",object_id:source.id,market:{baseline:path(baseline),alternative:path(alternative),margin:funding()}});
+    }
+    select.addEventListener("change",build);build();row.append(button("Убрать портфель",()=>{row.remove();stale();}));rows.append(row);stale();
+  }
+  rows.addEventListener("input",stale);rows.addEventListener("change",stale);
+  if(sources.length)parent.append(button("+ Сравнить портфель и маржу",add));else parent.append(node("p","Нет подходящих портфелей с подтверждёнными оценками и привязанным денежным счётом."));
+  return rows;
+}
+
 function edits(parent,state,data,request,endpoint,output,saved){
   const accounts=data.scenario.accounts,plans=data.plans;
   const byAccount=new Map(accounts.map(row=>[row.id,row]));
@@ -409,11 +470,11 @@ function edits(parent,state,data,request,endpoint,output,saved){
   const token=data.scenario.baseline_token;
   const alive=()=>state.active()&&parent.isConnected;
   const rows=node("div",undefined,"stack");rows.id="situation-scenario-changes";
-  let productRows,amendmentRows,distributedRows;
+  let productRows,amendmentRows,distributedRows,marketRows;
   const el=form(parent,"situation-scenario-edit","Изменения только в варианте",el=>state.run(async()=>{
     const changes=[...rows.children].map(row=>row.read());
     const products=[...productRows.children].map(row=>row.read());
-    const amendments=[...amendmentRows.children].map(row=>row.read());
+    const amendments=[...amendmentRows.children,...marketRows.children].map(row=>row.read());
     const distributed_amendments=[...distributedRows.children].map(row=>row.read());
     output.replaceChildren(node("p","Сравнение вариантов…"));
     try{
@@ -480,9 +541,9 @@ function edits(parent,state,data,request,endpoint,output,saved){
   else el.append(node("p","Для альтернативы добавьте собственные денежные счета в ситуацию."));
   productRows=productEditor(el,request,accounts,stale);
   amendmentRows=existingEditor(el,request,data,stale);
-  distributedRows=distributedEditor(el,state,request,data,stale);
+  distributedRows=distributedEditor(el,state,request,data,stale);marketRows=marketEditor(el,request,data,stale);
   el.append(button("Сравнить сценарии",null,"submit"),button("Очистить вариант",()=>{
-    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();comparison(output,data);
+    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();marketRows.replaceChildren();comparison(output,data);
   }));
 }
 

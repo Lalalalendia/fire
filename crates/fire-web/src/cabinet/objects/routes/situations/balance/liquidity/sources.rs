@@ -6,7 +6,7 @@ use super::{ApiError, Scope};
 
 #[derive(Default)]
 pub(super) struct Sources {
-    pub(super) existing: Vec<existing::Source>,
+    pub(super) existing: existing::Sources,
     pub(super) distributions: Vec<distribution::Source>,
 }
 

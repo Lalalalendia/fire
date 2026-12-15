@@ -1,4 +1,5 @@
 mod loan;
+mod market;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,11 +54,17 @@ pub(in super::super) struct Source {
     linked_plans: Vec<LinkedPlan>,
 }
 
+#[derive(Default, Serialize)]
+pub(in super::super) struct Sources {
+    contracts: Vec<Source>,
+    market: Vec<market::Source>,
+}
+
 pub(in super::super) async fn load(
     tx: &mut Transaction<'_, Postgres>,
     scope: Scope,
     through: NaiveDate,
-) -> Result<Vec<Source>, ApiError> {
+) -> Result<Sources, ApiError> {
     let rows: Vec<RawSource> = sqlx::query_as(include_str!("existing.sql"))
         .bind(scope.profile)
         .bind(scope.situation)
@@ -67,7 +74,8 @@ pub(in super::super) async fn load(
         .bind(scope.person)
         .fetch_all(&mut **tx)
         .await?;
-    rows.into_iter()
+    let contracts = rows
+        .into_iter()
         .map(|row| {
             let currency: Currency =
                 serde_json::from_value(json!(row.currency)).map_err(|_| ApiError::Internal)?;
@@ -84,7 +92,11 @@ pub(in super::super) async fn load(
                 linked_plans: row.linked_plans.0,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    Ok(Sources {
+        contracts,
+        market: market::load(tx, scope, through).await?,
+    })
 }
 
 #[derive(Deserialize, Serialize)]
@@ -110,6 +122,10 @@ pub(super) enum Amendment {
         horizon_value: Option<Money>,
         sale: Option<Sale>,
     },
+    Market {
+        object_id: Uuid,
+        market: Box<market::Amendment>,
+    },
 }
 
 struct Effect {
@@ -127,7 +143,7 @@ struct Totals {
 }
 
 pub(super) fn catalog(context: &Context<'_>) -> Vec<Value> {
-    context.existing.iter().map(|source| {
+    context.existing.contracts.iter().map(|source| {
         let eligible_account = source.binding_account.is_some_and(|id|
             account_currency(context, id).ok() == Some(source.value.currency));
         json!({"id":source.id,"kind":source.kind,"label":source.label,"revision":source.revision,
@@ -135,6 +151,10 @@ pub(super) fn catalog(context: &Context<'_>) -> Vec<Value> {
             "loan_account_eligible":eligible_account,"sale_blocked":sale_blocked(source),
             "future_actuals":source.future_actuals})
     }).collect()
+}
+
+pub(super) fn market_catalog(context: &Context<'_>) -> Vec<Value> {
+    market::catalog(context)
 }
 
 fn sale_blocked(source: &Source) -> bool {
@@ -253,48 +273,74 @@ pub(super) fn apply(
     let mut totals = BTreeMap::<Currency, Totals>::new();
     for amendment in amendments {
         let id = match amendment {
-            Amendment::Loan { object_id, .. } | Amendment::Property { object_id, .. } => *object_id,
+            Amendment::Loan { object_id, .. }
+            | Amendment::Property { object_id, .. }
+            | Amendment::Market { object_id, .. } => *object_id,
         };
         if !objects.insert(id) {
             return Err(invalid("Повтор изменения существующего продукта."));
         }
-        let source = context
-            .existing
-            .iter()
-            .find(|source| source.id == id)
-            .ok_or_else(|| invalid("Нужен собственный продукт с оценкой на дату факта."))?;
-        let effect = match amendment {
-            Amendment::Loan {
-                rate_changes,
-                prepayments,
-                ..
-            } => loan::apply(
-                source,
-                rate_changes,
-                prepayments,
-                changes,
-                context,
-                plans,
-                used,
-            )?,
-            Amendment::Property {
-                horizon_value,
-                sale,
-                ..
-            } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
+        let (label, revision, currency, effect) = match amendment {
+            Amendment::Market { market, .. } => {
+                let source = context
+                    .existing
+                    .market
+                    .iter()
+                    .find(|source| source.id == id)
+                    .ok_or_else(|| invalid("Портфель не входит в подтверждённый контур."))?;
+                let effect = market::apply(source, market, changes, context, plans, used)?;
+                (
+                    source.label.as_str(),
+                    source.revision,
+                    source.currency()?,
+                    effect,
+                )
+            }
+            _ => {
+                let source = context
+                    .existing
+                    .contracts
+                    .iter()
+                    .find(|source| source.id == id)
+                    .ok_or_else(|| invalid("Нужен собственный продукт с оценкой на дату факта."))?;
+                let effect = match amendment {
+                    Amendment::Loan {
+                        rate_changes,
+                        prepayments,
+                        ..
+                    } => loan::apply(
+                        source,
+                        rate_changes,
+                        prepayments,
+                        changes,
+                        context,
+                        plans,
+                        used,
+                    )?,
+                    Amendment::Property {
+                        horizon_value,
+                        sale,
+                        ..
+                    } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
+                    Amendment::Market { .. } => return Err(ApiError::Internal),
+                };
+                (
+                    source.label.as_str(),
+                    source.revision,
+                    source.value.currency,
+                    effect,
+                )
+            }
         };
-        let currency = source.value.currency;
         let money = |amount| Money::new(amount, currency);
         let total = totals.entry(currency).or_default();
         total.cash += effect.cash;
         total.assets += effect.assets;
         total.debt += effect.debt;
-        results.push(
-            json!({"object_id":id,"label":source.label,"revision":source.revision,
+        results.push(json!({"object_id":id,"label":label,"revision":revision,
             "cash_delta":money(effect.cash),"assets_delta":money(effect.assets),
             "debt_delta":money(effect.debt),
-            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}),
-        );
+            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}));
     }
     let totals = totals.into_iter().map(|(currency,total)| {
         let money = |amount| Money::new(amount,currency);

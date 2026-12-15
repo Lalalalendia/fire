@@ -73,7 +73,7 @@ pub(super) struct Context<'a> {
     pub date: NaiveDate,
     pub through: NaiveDate,
     pub token: String,
-    pub existing: &'a [existing::Source],
+    pub existing: &'a existing::Sources,
     pub distributions: &'a [distribution::Source],
     pub future_postings: bool,
 }
@@ -331,7 +331,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "distributed_sources":distribution::catalog(context)?,
         "distributed_amendments":request.distributed_amendments,
         "distributed_effects":distributed.effects,"distributed_baseline":distributed_baseline,
-        "existing_sources":existing::catalog(context),"amendments":request.amendments,
+        "existing_sources":existing::catalog(context),"market_sources":existing::market_catalog(context),"amendments":request.amendments,
         "existing_effects":existing_effects,"existing_totals":existing_totals,
         "product_assumptions":request.products,"products":products.products,
         "capital_effects":products.capital_effects,"capital_basis":"incremental_new_products_only"

@@ -92,6 +92,15 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
+        .route(
+            "/situation-graph.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../../static/situation-graph.js"),
+                )
+            }),
+        )
         .route("/api/v1/cabinet/situations", get(read::list).post(create))
         .route(
             "/api/v1/cabinet/situations/{id}",

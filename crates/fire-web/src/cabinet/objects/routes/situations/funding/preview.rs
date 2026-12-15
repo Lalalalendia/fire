@@ -256,8 +256,13 @@ pub(in super::super) async fn compute(
     let baseline = calculate(&input)?;
     let mut refinance_chain = Vec::new();
     let (changes, refinance_settlement, allocation_days) = if !request.refinance_chain.is_empty() {
-        if !request.amendments.is_empty() || request.refinance.is_some() || request.allocation.is_some() {
-            return Err(invalid("Сравните цепочку рефинансирования отдельно от других стратегий."));
+        if !request.amendments.is_empty()
+            || request.refinance.is_some()
+            || request.allocation.is_some()
+        {
+            return Err(invalid(
+                "Сравните цепочку рефинансирования отдельно от других стратегий.",
+            ));
         }
         let result = calculate_refinance_chain(&input, &request.refinance_chain)
             .map_err(|error| invalid(&error.to_string()))?;

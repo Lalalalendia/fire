@@ -196,13 +196,17 @@ pub(in super::super) fn apply(
     let mut accounts = prepared.successor_accounts.clone();
     if let Some(account) = prepared.successor_account_id {
         if successors.len() != 1 || !accounts.is_empty() {
-            return Err(invalid("Укажите счёт отдельно для каждого нового договора."));
+            return Err(invalid(
+                "Укажите счёт отдельно для каждого нового договора.",
+            ));
         }
         accounts.insert(successors[0].id.clone(), account);
     }
     let ids: BTreeSet<_> = successors.iter().map(|row| row.id.as_str()).collect();
     if accounts.keys().map(String::as_str).collect::<BTreeSet<_>>() != ids {
-        return Err(invalid("Укажите отдельный денежный счёт каждого нового договора."));
+        return Err(invalid(
+            "Укажите отдельный денежный счёт каждого нового договора.",
+        ));
     }
     for position in successors {
         let account = *accounts.get(&position.id).ok_or(ApiError::Internal)?;

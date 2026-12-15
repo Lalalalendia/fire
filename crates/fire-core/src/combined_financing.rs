@@ -57,7 +57,7 @@ pub enum FundingEventKind {
     Fee,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FundingEvent {
     pub date: NaiveDate,
     pub contract_id: String,

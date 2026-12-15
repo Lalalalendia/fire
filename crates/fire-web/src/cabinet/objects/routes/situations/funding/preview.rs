@@ -1,0 +1,185 @@
+use std::collections::BTreeSet;
+
+use axum::extract::{Json, Path, State};
+use axum::http::HeaderMap;
+use chrono::{NaiveDate, Utc};
+use fire_core::{
+    FundingBasis, FundingContract, FundingInput, FundingProjection, LoanRateChange,
+    Money, ScheduledLoanPrepayment, calculate_combined_financing,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::types::Json as SqlJson;
+use uuid::Uuid;
+
+use crate::cabinet::{auth, objects::calculations::scenario_loan};
+
+use super::{ApiError, Cabinet, Role, groups, invalid};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Amendment {
+    object_id: Uuid,
+    #[serde(default)]
+    rate_changes: Vec<LoanRateChange>,
+    #[serde(default)]
+    prepayments: Vec<ScheduledLoanPrepayment>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Request {
+    revision: i64,
+    as_of: NaiveDate,
+    #[serde(default)]
+    amendments: Vec<Amendment>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Source {
+    id: Uuid,
+    label: String,
+    kind: String,
+    revision: i64,
+    settings: Option<Value>,
+    archived: bool,
+    role: String,
+    valid_from: NaiveDate,
+    valid_until: Option<NaiveDate>,
+    valuation: Option<SqlJson<Money>>,
+    owned: bool,
+    distributed: bool,
+}
+
+fn calculate(input: &FundingInput) -> Result<FundingProjection, ApiError> {
+    calculate_combined_financing(input).map_err(|error| invalid(&error.to_string()))
+}
+
+fn alternative(
+    input: &FundingInput,
+    baseline: &FundingProjection,
+    changes: &[Amendment],
+) -> Result<Option<FundingProjection>, ApiError> {
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let mut next = input.clone();
+    let mut ids = BTreeSet::new();
+    for row in changes {
+        if !ids.insert(row.object_id)
+            || row.rate_changes.len() > 100 || row.prepayments.len() > 100
+            || (row.rate_changes.is_empty() && row.prepayments.is_empty())
+            || row.rate_changes.iter().any(|event| event.effective_on <= input.as_of)
+            || row.prepayments.iter().any(|event| event.date <= input.as_of)
+        {
+            return Err(invalid("Изменения должны относиться к уникальным договорам и будущим датам."));
+        }
+        let contract = next.contracts.iter_mut().find(|c| c.id == row.object_id.to_string())
+            .ok_or_else(|| invalid("Договор отсутствует в группе."))?;
+        contract.terms.rate_changes.extend(&row.rate_changes);
+        contract.terms.prepayments.extend(&row.prepayments);
+    }
+    let result = calculate(&next)?;
+    if !baseline.events.iter().filter(|row| row.date <= input.as_of)
+        .eq(result.events.iter().filter(|row| row.date <= input.as_of))
+        || baseline.contracts.iter().zip(&result.contracts).any(|(a,b)| {
+            a.principal != b.principal || a.accrued_interest != b.accrued_interest
+                || a.annual_percent != b.annual_percent
+        })
+    {
+        return Err(invalid("Изменение затрагивает расчёт до выбранной даты."));
+    }
+    Ok(Some(result))
+}
+
+pub(super) async fn preview(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path((situation,id)): Path<(Uuid,Uuid)>,
+    Json(request): Json<Request>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let profile = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let group = groups::load(&mut tx, profile, situation, id, Some(request.revision)).await?;
+    let starts_on: NaiveDate = sqlx::query_scalar(
+        "SELECT starts_on FROM financial_situation_revisions
+         WHERE profile_id=$1 AND situation_id=$2 AND revision=$3",
+    )
+    .bind(profile)
+    .bind(situation)
+    .bind(group.situation_revision)
+    .fetch_one(&mut *tx)
+    .await?;
+    if request.as_of < starts_on {
+        return Err(invalid("Дата раньше начала выбранной ситуации."));
+    }
+    let sources: Vec<Source> = sqlx::query_as(include_str!("preview.sql"))
+        .bind(profile)
+        .bind(situation)
+        .bind(id)
+        .bind(group.revision)
+        .bind(request.as_of)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut input = FundingInput { as_of: request.as_of, contracts: Vec::new() };
+    let mut assets = Vec::new();
+    for row in &sources {
+        let member = group.members.iter().find(|m| m.object_id == row.id).ok_or(ApiError::Internal)?;
+        if member.role == Role::Asset {
+            assets.push(json!({"id":row.id,"label":row.label,"kind":row.kind,"revision":row.revision,
+                "same_date_value":row.valuation.as_ref().filter(|_| row.owned).map(|v| v.0),
+                "sole_owned":row.owned,"archived":row.archived}));
+            continue;
+        }
+        if !row.owned || row.distributed || !matches!(row.kind.as_str(),"loan"|"mortgage") {
+            return Err(invalid("Группа содержит неподдерживаемый договор или договор другого собственника."));
+        }
+        let settings = row.settings.as_ref().ok_or_else(|| invalid("У договора нет условий."))?;
+        let terms = scenario_loan(settings, request.as_of.min(Utc::now().date_naive()))?;
+        let basis = if settings["loan_origin"] == "original" {
+            FundingBasis::Origination
+        } else {
+            FundingBasis::StatementBalance
+        };
+        input.contracts.push(FundingContract {
+            id: row.id.to_string(),
+            label: row.label.clone(),
+            basis,
+            terms,
+            fees: member.fees.clone(),
+            fees_complete: member.fees_complete,
+        });
+    }
+    tx.commit().await?;
+    let baseline = calculate(&input)?;
+    let changes = alternative(&input, &baseline, &request.amendments)?;
+    let reconciliation = sources.iter().filter(|row| row.role == "contract").map(|row| {
+        let position = baseline.contracts.iter().find(|p| p.id == row.id.to_string()).ok_or(ApiError::Internal)?;
+        let value = row.valuation.as_ref().map(|value| value.0);
+        let status = match value {
+            Some(money) if money == position.principal => "principal_matches",
+            Some(_) => "principal_mismatch",
+            None => "no_same_date_valuation",
+        };
+        Ok(json!({"id":row.id,"label":row.label,"revision":row.revision,"status":status,
+            "model_principal":position.principal,"same_date_valuation":value,"archived":row.archived,
+            "member_from":row.valid_from,"member_until":row.valid_until,
+            "active_on_date":row.valid_from<=request.as_of&&row.valid_until.is_none_or(|end| request.as_of<end)}))
+    }).collect::<Result<Vec<_>,ApiError>>()?;
+    let deltas: Vec<_> = changes.iter().flat_map(|next| baseline.totals.iter().zip(&next.totals))
+        .map(|(a,b)| {
+            let money = |value| Money::new(value,a.currency);
+            json!({"currency":a.currency,
+                "remaining_payments_delta":money(b.remaining_payments.amount-a.remaining_payments.amount),
+                "remaining_interest_delta":money(b.remaining_interest.amount-a.remaining_interest.amount),
+                "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
+        }).collect();
+    Ok(Json(json!({"group":group,"baseline":baseline,"alternative":changes,
+        "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
+        "source_history":"current_contract_settings_not_historical_facts",
+        "liquidity_effect":"not_applied","accounting_effect":"none"})))
+}

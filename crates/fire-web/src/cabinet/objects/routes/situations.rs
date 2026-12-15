@@ -1,5 +1,6 @@
 mod balance;
 mod catalog;
+mod funding;
 mod links;
 mod read;
 mod timeline;
@@ -128,6 +129,7 @@ pub(super) fn routes() -> Router<Cabinet> {
             get(timeline::list),
         )
         .merge(balance::routes())
+        .merge(funding::routes())
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }
 

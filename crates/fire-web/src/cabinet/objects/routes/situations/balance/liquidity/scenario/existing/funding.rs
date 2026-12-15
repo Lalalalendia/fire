@@ -176,11 +176,7 @@ pub(in super::super) fn apply(
     // A contract may be projected by exactly one product adapter. Reject
     // even a second amendment whose payments happen to remain unchanged.
     for amendment in amendments {
-        let id = match amendment {
-            Amendment::Loan { object_id, .. }
-            | Amendment::Property { object_id, .. }
-            | Amendment::Market { object_id, .. } => object_id.to_string(),
-        };
+        let id = amendment.object_id().to_string();
         if baseline
             .contracts
             .iter()

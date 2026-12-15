@@ -224,6 +224,7 @@ pub(super) fn routes() -> axum::Router<Cabinet> {
             axum::routing::get(liquidity::get),
         )
         .merge(liquidity::scenario::routes())
+        .merge(liquidity::scenario::saved::routes())
 }
 
 async fn get(

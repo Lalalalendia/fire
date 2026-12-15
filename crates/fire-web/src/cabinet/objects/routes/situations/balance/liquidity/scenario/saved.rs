@@ -30,7 +30,7 @@ struct Selected {
     revision: Option<i64>,
 }
 
-pub(super) fn routes() -> Router<Cabinet> {
+pub(in super::super::super) fn routes() -> Router<Cabinet> {
     Router::new()
         .route(
             "/api/v1/cabinet/situations/{id}/scenarios",

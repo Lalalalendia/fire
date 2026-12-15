@@ -1,7 +1,7 @@
 pub(super) mod distribution;
 pub(super) mod existing;
 mod products;
-mod saved;
+pub(in super::super) mod saved;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -89,7 +89,6 @@ pub(in super::super::super) fn routes() -> axum::Router<Cabinet> {
             "/api/v1/cabinet/situations/{id}/scenario-preview",
             axum::routing::post(preview),
         )
-        .merge(saved::routes())
 }
 
 async fn preview(

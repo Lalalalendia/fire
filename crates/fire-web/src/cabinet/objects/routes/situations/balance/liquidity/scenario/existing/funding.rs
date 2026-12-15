@@ -64,14 +64,32 @@ pub(in super::super) async fn prepare(
     })
 }
 
+#[derive(Default)]
+struct CashFlows {
+    payments: BTreeMap<NaiveDate, Decimal>,
+    fees: BTreeMap<NaiveDate, Decimal>,
+}
+
+impl CashFlows {
+    fn total(&self) -> Decimal {
+        self.payments.values().chain(self.fees.values()).sum()
+    }
+
+    fn combined(mut self) -> BTreeMap<NaiveDate, Decimal> {
+        for (date, amount) in self.fees {
+            *self.payments.entry(date).or_default() += amount;
+        }
+        self.payments
+    }
+}
+
 fn cash(
     projection: &FundingProjection,
     id: &str,
     currency: Currency,
     context: &Context<'_>,
-    successor: bool,
-) -> Result<BTreeMap<NaiveDate, Decimal>, ApiError> {
-    let mut rows = BTreeMap::<NaiveDate, Decimal>::new();
+) -> Result<CashFlows, ApiError> {
+    let mut rows = CashFlows::default();
     for row in projection.events.iter().filter(|row| row.contract_id == id) {
         if row.cash.currency != currency {
             return Err(ApiError::Internal);
@@ -88,10 +106,7 @@ fn cash(
         if row.date <= context.date || row.date > context.through || row.cash.amount.is_zero() {
             continue;
         }
-        // Known existing fees are analytical assumptions, not necessarily
-        // linked generated plans. Do not silently duplicate an owner expense.
         if row.cash.amount.is_sign_positive()
-            || (row.kind == FundingEventKind::Fee && !successor)
             || !matches!(
                 row.kind,
                 FundingEventKind::RegularPayment
@@ -100,10 +115,15 @@ fn cash(
             )
         {
             return Err(invalid(
-                "Для денежного прогноза нужны сверенные списания; будущие комиссии старых договоров и выдачи требуют отдельного учёта.",
+                "Для денежного прогноза нужны сверенные списания; новые внешние выдачи требуют отдельного учёта.",
             ));
         }
-        *rows.entry(row.date).or_default() += row.cash.amount;
+        let target = if row.kind == FundingEventKind::Fee {
+            &mut rows.fees
+        } else {
+            &mut rows.payments
+        };
+        *target.entry(row.date).or_default() += row.cash.amount;
     }
     Ok(rows)
 }
@@ -174,6 +194,7 @@ pub(in super::super) fn apply(
     }
     let mut replaced = BTreeSet::new();
     let mut verified = BTreeSet::new();
+    let mut verified_fees = BTreeSet::new();
     let mut inserted = Vec::new();
     let mut effects = Vec::new();
     let mut base_ids = BTreeSet::new();
@@ -188,10 +209,13 @@ pub(in super::super) fn apply(
             ));
         }
         let account = source_account(source, context)?;
-        let before = cash(baseline, &position.id, position.currency, context, false)?;
-        let after = cash(alternative, &position.id, position.currency, context, false)?;
-        let ids = loan::verify_plans(source, account, &before, &[], context)?;
-        for id in &ids {
+        let before = cash(baseline, &position.id, position.currency, context)?;
+        let after = cash(alternative, &position.id, position.currency, context)?;
+        if before.fees != after.fees {
+            return Err(invalid("Изменение комиссий действующего договора требует отдельного сценария."));
+        }
+        let ids = loan::verify_plans_with_fees(source, account, &before.payments, &before.fees, &[], context)?;
+        for id in ids.installments.iter().chain(&ids.fees) {
             if !verified.insert(*id) {
                 return Err(invalid("Один план связан с несколькими договорами группы."));
             }
@@ -201,11 +225,12 @@ pub(in super::super) fn apply(
                 ));
             }
         }
-        let base_cash: Decimal = before.values().sum();
-        let alternative_cash: Decimal = after.values().sum();
-        if before != after {
-            replaced.extend(ids);
-            for (date, amount) in after {
+        verified_fees.extend(ids.fees);
+        let base_cash = before.total();
+        let alternative_cash = after.total();
+        if before.payments != after.payments {
+            replaced.extend(ids.installments);
+            for (date, amount) in after.payments {
                 let plan = generated(source, account, date, amount, "CFIN", used)?;
                 inserted.push(plan);
             }
@@ -244,9 +269,9 @@ pub(in super::super) fn apply(
                 "Новый договор должен быть будущим и в валюте выбранного счёта.",
             ));
         }
-        let after = cash(alternative, &position.id, position.currency, context, true)?;
-        let alternative_cash: Decimal = after.values().sum();
-        for (date, amount) in after {
+        let after = cash(alternative, &position.id, position.currency, context)?;
+        let alternative_cash = after.total();
+        for (date, amount) in after.combined() {
             let key = format!("cfin-successor:{}:{}:{}", position.id, account, date);
             let id = Uuid::new_v5(&prepared.group_id, key.as_bytes());
             if !used.insert(id) {
@@ -275,7 +300,7 @@ pub(in super::super) fn apply(
     plans.extend(inserted);
     Ok(
         json!({"group_id":prepared.group_id,"preview_token":prepared.computed.report["preview_token"],
-        "verified_plan_ids":verified,"replaced_plan_ids":replaced,"generated_plan_ids":generated_ids,
+        "verified_plan_ids":verified,"verified_fee_plan_ids":verified_fees,"replaced_plan_ids":replaced,"generated_plan_ids":generated_ids,
         "effects":effects,"basis":"exact_verified_contract_cash_plan_replacement","accounting_effect":"none"}),
     )
 }

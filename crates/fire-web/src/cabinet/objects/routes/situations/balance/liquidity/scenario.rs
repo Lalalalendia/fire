@@ -126,14 +126,27 @@ pub(super) async fn prepare_funding(
     let Some(funding) = &request.funding else {
         return Ok(None);
     };
-    if scope.person != scope.profile || !request.changes.is_empty() || !request.products.is_empty()
-        || !request.amendments.is_empty() || !request.distributed_amendments.is_empty()
+    if scope.person != scope.profile
+        || !request.changes.is_empty()
+        || !request.products.is_empty()
+        || !request.amendments.is_empty()
+        || !request.distributed_amendments.is_empty()
     {
-        return Err(invalid("Сравните CFIN отдельно от иных изменений и только в собственном денежном контуре."));
+        return Err(invalid(
+            "Сравните CFIN отдельно от иных изменений и только в собственном денежном контуре.",
+        ));
     }
-    Ok(Some(existing::funding::prepare(
-        conn, scope.profile, scope.situation, scope.revision, scope.date, funding,
-    ).await?))
+    Ok(Some(
+        existing::funding::prepare(
+            conn,
+            scope.profile,
+            scope.situation,
+            scope.revision,
+            scope.date,
+            funding,
+        )
+        .await?,
+    ))
 }
 
 pub(super) fn token(value: &Value) -> Result<String, ApiError> {
@@ -330,9 +343,10 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         &mut plans,
         &mut used,
     )?;
-    let funding_effect = context.funding.map(|prepared| existing::funding::apply(
-        prepared, context, &mut plans, &mut used,
-    )).transpose()?;
+    let funding_effect = context
+        .funding
+        .map(|prepared| existing::funding::apply(prepared, context, &mut plans, &mut used))
+        .transpose()?;
     let distributed_baseline = if distributed.effects.is_empty() {
         None
     } else {

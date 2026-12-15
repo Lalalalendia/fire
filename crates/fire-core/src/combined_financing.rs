@@ -148,9 +148,10 @@ pub struct FundingProjection {
 }
 
 fn weighted(values: impl Iterator<Item = (Decimal, Decimal)>) -> Option<Decimal> {
-    let (principal, numerator) = values.fold((Decimal::ZERO, Decimal::ZERO), |(sum, weight), (p, r)| {
-        (sum + p, weight + p * r)
-    });
+    let (principal, numerator) = values
+        .fold((Decimal::ZERO, Decimal::ZERO), |(sum, weight), (p, r)| {
+            (sum + p, weight + p * r)
+        });
     if principal.is_zero() {
         None
     } else {
@@ -165,9 +166,15 @@ fn totals(
     events: &[FundingEvent],
 ) -> FundingTotals {
     let money = |value| Money::new(value, currency);
-    let positions: Vec<_> = contracts.iter().filter(|row| row.currency == currency).collect();
+    let positions: Vec<_> = contracts
+        .iter()
+        .filter(|row| row.currency == currency)
+        .collect();
     let principal: Decimal = positions.iter().map(|row| row.principal.amount).sum();
-    let accrued: Decimal = positions.iter().map(|row| row.accrued_interest.amount).sum();
+    let accrued: Decimal = positions
+        .iter()
+        .map(|row| row.accrued_interest.amount)
+        .sum();
     let mut draws = Decimal::ZERO;
     let mut opening = Decimal::ZERO;
     let mut paid = Decimal::ZERO;
@@ -197,7 +204,10 @@ fn totals(
             *future.entry(row.date).or_default() += row.cash.amount;
         }
     }
-    let full = if positions.iter().any(|row| row.basis == FundingBasis::StatementBalance) {
+    let full = if positions
+        .iter()
+        .any(|row| row.basis == FundingBasis::StatementBalance)
+    {
         FundingRate::unavailable(FundingRateStatus::IncompleteHistory)
     } else {
         rates::effective_rate(&flows)
@@ -209,9 +219,11 @@ fn totals(
         principal: money(principal),
         accrued_interest: money(accrued),
         debt: money(principal + accrued),
-        weighted_annual_percent: weighted(positions.iter().filter_map(|row| {
-            row.annual_percent.map(|rate| (row.principal.amount, rate))
-        })),
+        weighted_annual_percent: weighted(
+            positions
+                .iter()
+                .filter_map(|row| row.annual_percent.map(|rate| (row.principal.amount, rate))),
+        ),
         scheduled_payments: money(paid),
         scheduled_interest: money(interest),
         known_fees: money(fees),
@@ -225,10 +237,17 @@ fn totals(
     }
 }
 
-fn day_rows(events: &[FundingEvent], as_of: NaiveDate, currencies: &BTreeSet<Currency>) -> Vec<FundingDay> {
+fn day_rows(
+    events: &[FundingEvent],
+    as_of: NaiveDate,
+    currencies: &BTreeSet<Currency>,
+) -> Vec<FundingDay> {
     let mut dates = BTreeMap::<(NaiveDate, Currency), Vec<&FundingEvent>>::new();
     for row in events {
-        dates.entry((row.date, row.cash.currency)).or_default().push(row);
+        dates
+            .entry((row.date, row.cash.currency))
+            .or_default()
+            .push(row);
     }
     for &currency in currencies {
         dates.entry((as_of, currency)).or_default();
@@ -243,7 +262,9 @@ fn day_rows(events: &[FundingEvent], as_of: NaiveDate, currencies: &BTreeSet<Cur
         let mut interest_paid = Decimal::ZERO;
         let mut fees = Decimal::ZERO;
         for row in rows {
-            let position = state.entry((currency, row.contract_id.as_str())).or_default();
+            let position = state
+                .entry((currency, row.contract_id.as_str()))
+                .or_default();
             position.0 += row.principal_change.amount;
             if let Some(rate) = row.annual_percent {
                 position.1 = rate;
@@ -254,7 +275,12 @@ fn day_rows(events: &[FundingEvent], as_of: NaiveDate, currencies: &BTreeSet<Cur
             interest_paid += row.interest_paid.amount;
             fees += row.fee.amount;
         }
-        let positions = || state.iter().filter(|((c, _), _)| *c == currency).map(|(_, p)| *p);
+        let positions = || {
+            state
+                .iter()
+                .filter(|((c, _), _)| *c == currency)
+                .map(|(_, p)| *p)
+        };
         result.push(FundingDay {
             date,
             currency,
@@ -300,20 +326,28 @@ fn month_rows(days: &[FundingDay]) -> Vec<FundingMonth> {
 
 /// Combines contractual projections only. Does not create a new liability,
 /// infer paid historical installments, or modify any source contract.
-pub fn calculate_combined_financing(input: &FundingInput) -> Result<FundingProjection, CalculationError> {
+pub fn calculate_combined_financing(
+    input: &FundingInput,
+) -> Result<FundingProjection, CalculationError> {
     if input.contracts.is_empty() || input.contracts.len() > 32 {
-        return Err(CalculationError::InvalidTerms("число договоров финансирования"));
+        return Err(CalculationError::InvalidTerms(
+            "число договоров финансирования",
+        ));
     }
     let mut ids = BTreeSet::new();
     let mut contracts = Vec::new();
     let mut events = Vec::new();
     let mut currencies = BTreeSet::new();
     for contract in &input.contracts {
-        if contract.id.trim().is_empty() || contract.id.len() > 128
-            || contract.label.trim().is_empty() || contract.label.chars().count() > 120
+        if contract.id.trim().is_empty()
+            || contract.id.len() > 128
+            || contract.label.trim().is_empty()
+            || contract.label.chars().count() > 120
             || !ids.insert(contract.id.as_str())
         {
-            return Err(CalculationError::InvalidTerms("идентификатор договора финансирования"));
+            return Err(CalculationError::InvalidTerms(
+                "идентификатор договора финансирования",
+            ));
         }
         let (position, rows) = schedule::project(contract, input.as_of)?;
         currencies.insert(position.currency);
@@ -322,7 +356,10 @@ pub fn calculate_combined_financing(input: &FundingInput) -> Result<FundingProje
     }
     contracts.sort_by(|a, b| a.id.cmp(&b.id));
     events.sort_by(|a, b| (a.date, &a.contract_id, a.kind).cmp(&(b.date, &b.contract_id, b.kind)));
-    let totals = currencies.iter().map(|&currency| totals(currency, input.as_of, &contracts, &events)).collect();
+    let totals = currencies
+        .iter()
+        .map(|&currency| totals(currency, input.as_of, &contracts, &events))
+        .collect();
     let days = day_rows(&events, input.as_of, &currencies);
     let months = month_rows(&days);
     Ok(FundingProjection {

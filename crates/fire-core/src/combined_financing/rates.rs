@@ -23,7 +23,10 @@ pub struct FundingRate {
 
 impl FundingRate {
     pub(super) fn unavailable(status: FundingRateStatus) -> Self {
-        Self { status, annual_percent: None }
+        Self {
+            status,
+            annual_percent: None,
+        }
     }
 }
 
@@ -62,8 +65,15 @@ pub(super) fn effective_rate(flows: &BTreeMap<NaiveDate, Decimal>) -> FundingRat
     }
     // Log-sum-exp avoids overflow/underflow even for 50-year schedules.
     let log_pv = |rows: &[(f64, f64)], x: f64| {
-        let max = rows.iter().map(|(log, years)| log - years * x).fold(f64::NEG_INFINITY, f64::max);
-        max + rows.iter().map(|(log, years)| (log - years * x - max).exp()).sum::<f64>().ln()
+        let max = rows
+            .iter()
+            .map(|(log, years)| log - years * x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        max + rows
+            .iter()
+            .map(|(log, years)| (log - years * x - max).exp())
+            .sum::<f64>()
+            .ln()
     };
     let difference = |x| log_pv(&positive, x) - log_pv(&negative, x);
     let mut low = -16.0;
@@ -79,5 +89,8 @@ pub(super) fn effective_rate(flows: &BTreeMap<NaiveDate, Decimal>) -> FundingRat
             high = mid;
         }
     }
-    FundingRate { status: Unique, annual_percent: Some(((low + high) / 2.0).exp_m1() * 100.0) }
+    FundingRate {
+        status: Unique,
+        annual_percent: Some(((low + high) / 2.0).exp_m1() * 100.0),
+    }
 }

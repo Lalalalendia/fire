@@ -43,7 +43,8 @@ pub use combined_financing::{
     FundingRefinance, FundingRefinanceChainResult, FundingRefinanceResult, FundingRefinanceStep,
     FundingRefinanceTarget, FundingSettledContract, FundingSettlement, FundingTotals,
     calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
-    calculate_refinance_chain,
+    calculate_refinance_chain, FundingAssetStress, FundingRateShock, FundingRateStressCurrency,
+    calculate_funding_asset_stress, calculate_funding_rate_stress,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

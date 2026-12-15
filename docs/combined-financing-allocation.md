@@ -27,3 +27,11 @@ days; 1200 budget closes first, 600 on Feb 5 and Mar 5 are recycled,
 the remaining loan closes Mar 20, and total cash stays 3600. Another
 fixture demonstrates two different priorities, exact 200 accrued
 interest, capping at payoff and currency/identity validation.
+
+The API and cabinet expose selected contracts, priority, prepayment mode,
+multiple dated budgets, and optional recycling end. The alternative and
+budget conservation table can be saved using the immutable calculation
+mechanism. This strategy is compared separately from manual amendments
+and refinancing until combined action ordering is explicitly supported.
+PostgreSQL and desktop/mobile tests include exact budget, freed payment,
+no write and incompatible amendment rejection.

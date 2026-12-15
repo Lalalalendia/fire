@@ -114,6 +114,19 @@ function report(parent,data){
     table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Изменение комиссий","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
       row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),fmt(row.remaining_fees_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
     ]));
+    if(data.allocation_days){
+      const section=node("section",undefined,"panel stack"),names=new Map(p.contracts.map(row=>[row.id,row.label]));
+      section.dataset.fundingAllocationResult="";
+      section.append(node("h4","Распределение досрочных платежей"),
+        node("p","Освобождённые плановые платежи — условный бюджет, а не гарантия наличия денег на счёте. Неиспользованная сумма не переносится автоматически.","muted-copy"));
+      table(section,["Дата","Валюта","Заданный бюджет","Освобождённый бюджет","Направлено","Осталось"],data.allocation_days.map(row=>[
+        row.date,row.currency,fmt(row.explicit_budget),fmt(row.recycled_budget),fmt(row.used),fmt(row.unused)
+      ]));
+      const detail=node("details");detail.append(node("summary","Распределение по договорам"));
+      table(detail,["Дата","Договор","Досрочный взнос","Долг до взноса","Ставка"],data.allocation_days.flatMap(day=>day.payments.map(row=>[
+        day.date,names.get(row.contract_id)??row.contract_id,fmt(row.amount),fmt(row.payoff_before),percent(row.annual_percent)
+      ])));section.append(detail);parent.append(section);
+    }
     if(data.refinance_settlement){
       const r=data.refinance_settlement,names=new Map(p.contracts.map(row=>[row.id,row.label]));
       const section=node("section",undefined,"panel stack");section.dataset.fundingRefinanceResult="";
@@ -175,6 +188,45 @@ function refinanceEditor(parent,projection,request,state,endpoint,show){
     const fees=node("label",undefined,"inline-field"),complete=node("input");complete.type="checkbox";complete.name="refinance_fees_complete";
     fees.append(complete,node("span","Все комиссии нового договора указаны"));el.append(fees);
     el.append(button("Сравнить рефинансирование",null,"submit"),button("Отмена",()=>area.remove()));
+  }));
+}
+
+function allocationEditor(parent,projection,request,state,endpoint,show){
+  const area=node("div",undefined,"stack");parent.append(area);
+  area.append(button("Распределить досрочные платежи",()=>{
+    area.replaceChildren();
+    const targets=node("div",undefined,"stack"),budgets=node("div",undefined,"stack"),selected=[];
+    const el=form(area,"funding-allocation","Стратегия досрочного погашения",()=>state.run(async()=>{
+      const v=fields(el);
+      const allocation={contract_ids:selected.filter(row=>row.checked).map(row=>row.value),
+        strategy:v.allocation_strategy,mode:v.allocation_mode,
+        budgets:[...budgets.children].map(row=>row.read()),recycle_through:v.allocation_recycle||null};
+      const payload={...request,allocation};
+      const result=await state.api(endpoint+"/preview",payload);show(result,payload);
+    }));
+    el.append(node("p","Выберите договоры, бюджет и даты. Стратегия по ставке использует действующую номинальную ставку; это не доказательство минимальной переплаты.","muted-copy"));
+    for(const contract of projection.contracts){
+      const label=node("label",undefined,"inline-field"),check=node("input");
+      check.type="checkbox";check.name="allocation_target_"+contract.id;check.value=contract.id;check.checked=true;
+      label.append(check,node("span",contract.label+" · "+contract.currency));targets.append(label);selected.push(check);
+    }
+    el.append(targets);
+    field(el,"allocation_strategy","Приоритет",{options:[["highest_rate","Сначала высокая ставка"],["smallest_payoff","Сначала меньший остаток"]],value:"highest_rate"});
+    field(el,"allocation_mode","Режим",{options:[["reduce_term","Сократить срок"],["reduce_payment","Снизить платёж"]],value:"reduce_term"});
+    const recycle=field(el,"allocation_recycle","Перенаправлять освобождённые платежи до (необязательно)",{type:"date",required:false});
+    recycle.min=dateShift(request.as_of,1);recycle.max=dateShift(request.as_of,366);
+    function add(){
+      if(budgets.children.length>=128)return;
+      const row=node("div",undefined,"event-editor stack");
+      const date=field(row,"allocation_date","Дата бюджета",{type:"date",value:dateShift(request.as_of,1)});
+      date.min=dateShift(request.as_of,1);
+      const amount=field(row,"allocation_amount","Дополнительная сумма");
+      const currency=field(row,"allocation_currency","Валюта",{options:projection.totals.map(t=>[t.currency,t.currency]),value:projection.totals[0].currency});
+      row.read=()=>({date:date.value,amount:money(amount.value,currency.value)});
+      row.append(button("Удалить бюджет",()=>row.remove()));budgets.append(row);
+    }
+    el.append(budgets,button("+ Добавить бюджет",add),button("Сравнить распределение",null,"submit"),button("Отмена",()=>area.remove()));
+    add();
   }));
 }
 
@@ -274,6 +326,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
       row.append(button("Удалить изменение",()=>row.remove()));rows.append(row);
     }
     el.append(node("p","Условия и даты исходных договоров не меняются. Результат является условным сравнением.","muted-copy"),rows,button("+ Добавить изменение",add),button("Сравнить варианты",null,"submit"));
+    allocationEditor(alternatives,projection,request,state,endpoint,show);
     refinanceEditor(alternatives,projection,request,state,endpoint,show);
   }
 }

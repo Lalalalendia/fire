@@ -4,9 +4,9 @@ use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::{
-    FundingBasis, FundingContract, FundingInput, FundingProjection, FundingRefinance,
+    FundingAllocation, FundingBasis, FundingContract, FundingInput, FundingProjection, FundingRefinance,
     FundingSettlement, LoanRateChange, Money, ScheduledLoanPrepayment,
-    calculate_combined_financing, calculate_combined_refinance,
+    calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,7 @@ pub(super) struct Request {
     #[serde(default)]
     amendments: Vec<Amendment>,
     refinance: Option<FundingRefinance>,
+    allocation: Option<FundingAllocation>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -232,12 +233,22 @@ pub(super) async fn calculate_preview(
     }
     tx.commit().await?;
     let baseline = calculate(&input)?;
-    let (changes, refinance_settlement) = alternative(
-        &input,
-        &baseline,
-        &request.amendments,
-        request.refinance.as_ref(),
-    )?;
+    let (changes, refinance_settlement, allocation_days) = if let Some(allocation) = &request.allocation {
+        if !request.amendments.is_empty() || request.refinance.is_some() {
+            return Err(invalid("Сравните автоматическое распределение отдельно от ручных изменений и рефинансирования."));
+        }
+        let result = calculate_funding_allocation(&input, allocation)
+            .map_err(|error| invalid(&error.to_string()))?;
+        (Some(result.alternative), None, Some(result.days))
+    } else {
+        let (changes, settlement) = alternative(
+            &input,
+            &baseline,
+            &request.amendments,
+            request.refinance.as_ref(),
+        )?;
+        (changes, settlement, None)
+    };
     let reconciliation = sources.iter().filter(|row| row.role == "contract").map(|row| {
         let position = baseline.contracts.iter().find(|p| p.id == row.id.to_string()).ok_or(ApiError::Internal)?;
         let value = row.valuation.as_ref().map(|value| value.0);
@@ -284,6 +295,7 @@ pub(super) async fn calculate_preview(
     };
     let mut result = json!({"group":group,"baseline":baseline,"alternative":changes,
         "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
+        "allocation_days":allocation_days,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
         "liquidity_effect":"not_applied","accounting_effect":"none"});

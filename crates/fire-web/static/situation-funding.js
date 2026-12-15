@@ -230,6 +230,54 @@ function allocationEditor(parent,projection,request,state,endpoint,show){
   }));
 }
 
+function liquidityPanel(parent,state,snapshot,data,payload){
+  if(!data.alternative)return;
+  const area=node("section",undefined,"panel stack"),stage=node("div",undefined,"stack"),result=node("div",undefined,"stack");
+  area.dataset.fundingLiquidity="";
+  area.append(node("h4","Влияние на ликвидность ситуации"),
+    node("p","Сценарий заменяет только сверенные будущие банковские планы. Счета и валюты не покрывают друг друга автоматически; фактические операции не меняются.","muted-copy"));
+  parent.append(area);
+  const el=form(area,"funding-liquidity","Горизонт денежного прогноза",()=>state.run(async()=>{
+    const base={revision:data.group.situation_revision,as_of:payload.as_of,through:through.value};
+    const endpoint="/situations/"+encodeURIComponent(snapshot.id)+"/scenario-preview";
+    stage.replaceChildren();result.replaceChildren();
+    const before=await state.api(endpoint,base);
+    if(!state.active()||!area.isConnected)return;
+    const funding={group_id:data.group.id,preview_token:data.preview_token,request:payload};
+    async function compare(account){
+      if(through.value!==base.through)throw Error("Обновите денежный контур после изменения горизонта.");
+      const next=await state.api(endpoint,{...base,baseline_token:before.scenario.baseline_token,
+        funding:{...funding,successor_account_id:account??null}});
+      if(!state.active()||!result.isConnected)return;
+      result.replaceChildren(node("h4","Сравнение денежных счетов"));
+      result.dataset.fundingLiquidityResult="";
+      const old=new Map(next.projection.accounts.map(row=>[row.id,row]));
+      table(result,["Счёт","До: остаток","После: остаток","После: минимум","Первый дефицит","Без поступлений: остаток"],
+        next.scenario.alternative.accounts.map(row=>[
+          row.label,fmt(old.get(row.id).result.expected.closing),fmt(row.result.expected.closing),
+          fmt(row.result.expected.minimum),row.result.expected.first_shortfall??"—",fmt(row.result.without_inflows.closing)
+        ]));
+      const effect=next.scenario.funding_effect;
+      result.append(node("p","Сверено планов: "+effect.verified_plan_ids.length+
+        " · заменено: "+effect.replaced_plan_ids.length+" · новых расчётных планов: "+effect.generated_plan_ids.length));
+      if(next.warnings.length||next.distributed_warnings.length)result.append(node("p","У денежного прогноза есть ограничения. Откройте раздел ликвидности ситуации для подробной диагностики.","muted-copy"));
+    }
+    if(data.refinance_settlement){
+      const currency=data.refinance_settlement.new_principal.currency;
+      const candidates=before.scenario.accounts.filter(row=>row.opening.currency===currency);
+      if(!candidates.length)throw Error("Нет доступного счёта в валюте нового договора.");
+      const account=field(stage,"funding_successor_account","Счёт нового кредита",{options:[["","Выберите счёт"],...candidates.map(row=>[row.id,row.label+" · "+row.opening.currency])],value:""});
+      stage.append(button("Сравнить денежные потоки",()=>state.run(async()=>{
+        if(!account.value)throw Error("Выберите счёт нового кредита.");await compare(account.value);
+      })));
+    }else await compare(null);
+  }));
+  const through=field(el,"funding_through","Прогноз по",{type:"date",value:dateShift(payload.as_of,90)});
+  through.min=payload.as_of;through.max=dateShift(payload.as_of,366);
+  through.addEventListener("change",()=>{stage.replaceChildren();result.replaceChildren();});
+  el.append(button("Проверить ликвидность",null,"submit"));area.append(stage,result);
+}
+
 function savedPanel(parent,state,endpoint,output,group){
   const area=node("section",undefined,"panel stack"),saveArea=node("div",undefined,"stack"),listArea=node("div",undefined,"stack");
   area.append(node("h4","Сохранённые расчёты"),node("p","Снимок хранит точный результат на момент расчёта. Изменения договора не переписывают сохранённые версии.","muted-copy"));
@@ -297,7 +345,7 @@ function previewPanel(parent,state,snapshot,group,endpoint){
   const remember=savedPanel(parent,state,endpoint,output,group);
   function show(data,payload){
     if(!state.active()||!output.isConnected)return;
-    report(output,data);remember(data,payload);
+    report(output,data);liquidityPanel(output,state,snapshot,data,payload);remember(data,payload);
   }
   function editor(projection){
     alternatives.replaceChildren();const rows=node("div",undefined,"stack");

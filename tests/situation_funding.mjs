@@ -50,9 +50,18 @@ const statement=await loan("loan","Кредит без истории выдач
 const property=await object("property","Квартира");
 await post("/objects/"+property+"/valuations",{valued_on:today,value:money(4000)});
 const outside=await object("loan","Вне состава");
+const cashA=await object("cash","Исходный счёт CFIN"),cashB=await object("cash","Счёт рефинансирования CFIN");
+const accountA=(await post("/objects/"+cashA+"/cash",{revision:1,action:"create",currency:"RUB",
+    opening_balance:{date:date(-15),amount:"2000"}})).account_id;
+const accountB=(await post("/objects/"+cashB+"/cash",{revision:1,action:"create",currency:"RUB",
+    opening_balance:{date:date(-15),amount:"1000"}})).account_id;
+for(const id of [first,second]){
+    const current=(await get("/objects/"+id)).revision;
+    await post("/objects/"+id+"/schedule",{revision:current,account_id:accountA,starts_on:today});
+}
 const sit=randomUUID(),url="/situations/"+sit,endpoint=url+"/funding-groups";
 const definition={label:"Составная покупка",starts_on:date(-15),
-    members:[first,second,statement,property].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))};
+    members:[first,second,statement,property,cashA,cashB].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))};
 await post("/situations",{id:sit,definition});
 assert.deepEqual((await get(endpoint)).groups,[]);
 const contract=id=>({object_id:id,role:"contract",fees:[],fees_complete:true});
@@ -137,6 +146,37 @@ eq(refiDay.draws,0);eq(refiDay.payments,10000);eq(refiDay.closing_principal,2400
 eq(refiDay.internal_principal_paid,240000);
 assert.equal(refi.alternative.events.filter(row=>row.kind==="refinance_payoff").length,2);
 assert.equal(refi.alternative.events.filter(row=>row.kind==="refinance_opening").length,1);
+const scenarioUrl=url+"/scenario-preview",cashRequest={revision:1,as_of:today,through:date(50)};
+const cashBase=await post(scenarioUrl,cashRequest);
+const funding={group_id:groupId,preview_token:refi.preview_token,request:{...request,refinance},successor_account_id:accountB};
+const cashVariant={...cashRequest,baseline_token:cashBase.scenario.baseline_token,funding};
+const cashResult=await post(scenarioUrl,cashVariant);
+assert.equal(cashResult.scenario.scope,"cash_and_combined_financing");
+assert.deepEqual(cashResult.projection,cashBase.projection);
+const closing=(projection,account)=>cents(projection.accounts.find(row=>row.id===account).result.expected.closing);
+assert.equal(closing(cashBase.projection,accountA),-40000);
+assert.equal(closing(cashBase.projection,accountB),100000);
+assert.equal(closing(cashResult.scenario.alternative,accountA),80000);
+assert.equal(closing(cashResult.scenario.alternative,accountB),-30000);
+assert.equal(cashResult.scenario.alternative.accounts.find(row=>row.id===accountB).result.expected.first_shortfall,date(45));
+const cashEffect=cashResult.scenario.funding_effect;
+assert.equal(cashEffect.verified_plan_ids.length,4);
+assert.equal(cashEffect.replaced_plan_ids.length,4);
+assert.equal(cashEffect.generated_plan_ids.length,4);
+assert.ok(cashResult.scenario.alternative_plans.every(row=>Number(row.amount)<0));
+assert.equal(cashResult.scenario.alternative_plans.filter(row=>row.account_id===accountB)
+    .reduce((sum,row)=>sum+Math.round(Number(row.amount)*100),0),-130000);
+const simpleCash=await post(scenarioUrl,{...cashVariant,funding:{group_id:groupId,
+    preview_token:compared.preview_token,request:alternate}});
+assert.equal(simpleCash.scenario.scope,"cash_and_combined_financing");
+assert.equal(simpleCash.scenario.funding_effect.replaced_plan_ids.length,2);
+assert.equal(closing(simpleCash.scenario.alternative,accountA),-40000);
+await call(scenarioUrl,409,{cookie,body:{...cashVariant,funding:{...funding,preview_token:"0".repeat(64)}}});
+await call(scenarioUrl,409,{cookie,body:{...cashVariant,baseline_token:"0".repeat(64)}});
+await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,successor_account_id:null}}});
+await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,successor_account_id:randomUUID()}}});
+await call(scenarioUrl,422,{cookie,body:{...cashVariant,changes:[{kind:"omit_plan",plan_id:cashBase.plans[0].id}]}});
+await call(scenarioUrl,404,{cookie:other,body:cashVariant});
 const wrong=structuredClone(refinance);wrong.targets[0].quote=money(601);
 await call(preview,422,{cookie,body:{...request,refinance:wrong}});
 await call(preview,422,{cookie,body:{...request,refinance,amendments:[{object_id:first,
@@ -264,6 +304,15 @@ for(const width of [375,1440]){
             ["refinance_quote_"+first]:"600",["refinance_quote_"+second]:"1800"});
         await wait(visible("#funding-result [data-funding-refinance-result]"),"Refinancing calculated");
         await b.capture(join(folder,width+"-funding-refinance.png"),"#funding-result [data-funding-refinance-result]");
+        await submit("#funding-liquidity",{funding_through:date(50)});
+        await wait(visible("[name=funding_successor_account]"),"Successor account");
+        await run(account=>{
+            const select=document.querySelector("[name=funding_successor_account]");select.value=account;
+            select.dispatchEvent(new Event("change",{bubbles:true}));
+        },accountB);
+        await click("#situation-funding button","Сравнить денежные потоки");
+        await wait(visible("[data-funding-liquidity-result]"),"Verified CFIN liquidity");
+        await b.capture(join(folder,width+"-funding-liquidity.png"),"[data-funding-liquidity-result]");
         await click("#situation-funding button","Сохранить текущий расчёт");
         await submit("#funding-save-calculation",{label:"Расчёт UI "+width});
         await wait("document.querySelector('#situation-funding').textContent.includes('Сохранено: Расчёт UI "+width+"')","Calculation saved");

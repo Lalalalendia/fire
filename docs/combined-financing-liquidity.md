@@ -30,3 +30,15 @@ liquidity and stress projection (including reserves). This is an
 analytical scenario only: no real plans, debt, ledger or transactions
 are changed. Existing cash horizons are at most 366 days. Saved
 SITUATION scenario versions recompute and check both tokens.
+
+The cabinet asks for a cash horizon and, for refinancing, an explicit
+successor account. It presents original and alternative closing balances,
+minimum balance, first deficit and no-inflow closing per account.
+A two-account fixture starts with 2000 and 1000, two staggered contracts
+and four old installments within the 50-day window. Baseline balances
+are -400 and 1000; after the full refinance, the first account is 800
+and the second -300 (100 fee plus 1200 new installment), so a positive
+aggregate cannot hide the second account's deficit. Manual prepayment
+replacement, both stale tokens, missing/wrong account, conflicting
+edits, owner isolation, exact unchanged export and real mobile/desktop
+browser path are also exercised.

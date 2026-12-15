@@ -93,7 +93,10 @@ impl CachedSchedule {
         for row in &schedule.prepayments {
             last_settlement = last_settlement.max(Some(row.allocation.date));
         }
-        Self { regular, last_settlement }
+        Self {
+            regular,
+            last_settlement,
+        }
     }
 }
 
@@ -105,9 +108,12 @@ fn rebuild(
 ) -> Result<DatedLoanSchedule, CalculationError> {
     let mut terms = input.contracts[index].terms.clone();
     check_horizon(terms.issued_on, date)?;
-    *work = work.saturating_add((terms.months as usize).saturating_mul(1 + terms.prepayments.len()));
+    *work =
+        work.saturating_add((terms.months as usize).saturating_mul(1 + terms.prepayments.len()));
     if *work > MAX_REBUILD_WORK {
-        return Err(CalculationError::InvalidTerms("слишком сложное распределение; сократите число договоров или горизонт"));
+        return Err(CalculationError::InvalidTerms(
+            "слишком сложное распределение; сократите число договоров или горизонт",
+        ));
     }
     terms.as_of = Some(date);
     dated_loan_schedule(terms)
@@ -123,7 +129,8 @@ fn day_candidates(
     let mut candidates = Vec::new();
     for (&index, cached) in cache {
         let contract = &input.contracts[index];
-        if contract.terms.principal.currency != currency || date <= contract.terms.issued_on
+        if contract.terms.principal.currency != currency
+            || date <= contract.terms.issued_on
             || cached.last_settlement.is_none_or(|last| last <= date)
         {
             continue;
@@ -134,7 +141,8 @@ fn day_candidates(
         if schedule.payments.iter().any(|row| {
             row.payment.date != row.accrual_through
                 && (row.payment.date.min(row.accrual_through)
-                    ..=row.payment.date.max(row.accrual_through)).contains(&date)
+                    ..=row.payment.date.max(row.accrual_through))
+                    .contains(&date)
         }) {
             continue;
         }
@@ -142,11 +150,21 @@ fn day_candidates(
         if payoff.is_zero() {
             continue;
         }
-        let rate = contract.terms.rate_changes.iter()
+        let rate = contract
+            .terms
+            .rate_changes
+            .iter()
             .filter(|change| change.effective_on <= date)
             .max_by_key(|change| change.effective_on)
-            .map_or(contract.terms.annual_percent, |change| change.annual_percent);
-        candidates.push(Candidate { index, id: contract.id.clone(), payoff, rate });
+            .map_or(contract.terms.annual_percent, |change| {
+                change.annual_percent
+            });
+        candidates.push(Candidate {
+            index,
+            id: contract.id.clone(),
+            payoff,
+            rate,
+        });
     }
     Ok(candidates)
 }
@@ -216,7 +234,9 @@ pub fn calculate_funding_allocation(
     if let Some(through) = request.recycle_through {
         check_horizon(input.as_of, through)?;
         if through <= input.as_of {
-            return Err(CalculationError::InvalidDate("период перенаправления платежей"));
+            return Err(CalculationError::InvalidDate(
+                "период перенаправления платежей",
+            ));
         }
         for row in baseline.events.iter().filter(|row| {
             row.date > input.as_of
@@ -236,7 +256,12 @@ pub fn calculate_funding_allocation(
     let mut work = 0;
     let mut cache = BTreeMap::new();
     for &index in &indexes {
-        let schedule = rebuild(input, index, input.contracts[index].terms.issued_on, &mut work)?;
+        let schedule = rebuild(
+            input,
+            index,
+            input.contracts[index].terms.issued_on,
+            &mut work,
+        )?;
         cache.insert(index, CachedSchedule::new(&schedule));
     }
     let mut days = Vec::new();
@@ -244,8 +269,11 @@ pub fn calculate_funding_allocation(
         let money = |amount| Money::new(amount, currency);
         // Unchanged schedules are reused. Dates without a funded extra
         // payment need no dated-engine snapshot at all.
-        let regular: Decimal = cache.iter().filter(|(index, _)| next.contracts[**index].terms.principal.currency == currency)
-            .map(|(_, cached)| cached.regular.get(&date).copied().unwrap_or_default()).sum();
+        let regular: Decimal = cache
+            .iter()
+            .filter(|(index, _)| next.contracts[**index].terms.principal.currency == currency)
+            .map(|(_, cached)| cached.regular.get(&date).copied().unwrap_or_default())
+            .sum();
         let recycled = (original_regular
             .get(&(date, currency))
             .copied()

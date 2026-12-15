@@ -1,6 +1,7 @@
 mod data;
 mod model;
 pub(in super::super) mod scenario;
+mod sources;
 
 use std::collections::BTreeMap;
 
@@ -124,19 +125,19 @@ async fn evaluate(
     if !reserves.is_empty() {
         warnings.push("held_funds_conservative_reserve");
     }
-    let existing = if scenario.is_some() {
-        scenario::existing::load(&mut tx, scope, query.through).await?
+    let sources = if scenario.is_some() {
+        sources::load(&mut tx, scope, query.through).await?
     } else {
-        Vec::new()
+        sources::Sources::default()
     };
     tx.commit().await?;
     let projection = model::project(&accounts, &plans, &reserves, scope.date)?;
     let comparison = if let Some(request) = scenario {
         let identity = json!({
-            "version":"sit-07d-v1","profile":scope.profile,"situation":scope.situation,
+            "version":"sit-07e-v1","profile":scope.profile,"situation":scope.situation,
             "revision":scope.revision,"current_revision":current,"person":scope.person,
             "as_of":scope.date,"through":query.through,"accounts":accounts,
-            "plans":plans,"reserves":reserves,"diagnostics":diagnostics,"existing":existing,
+            "plans":plans,"reserves":reserves,"diagnostics":diagnostics,"existing":sources.existing,"distributions":sources.distributions,
             "warnings":warnings,"distributed_warnings":distribution.warnings,
             "cash_reconciliation":distribution.reconciliation
         });
@@ -150,7 +151,9 @@ async fn evaluate(
                 date: scope.date,
                 through: query.through,
                 token,
-                existing: &existing,
+                existing: &sources.existing,
+                distributions: &sources.distributions,
+                future_postings: diagnostics.future_postings > 0,
             },
         )?)
     } else {

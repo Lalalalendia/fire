@@ -4,8 +4,8 @@ use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::{
-    FundingAllocation, FundingBasis, FundingContract, FundingInput, FundingProjection, FundingRefinance,
-    FundingSettlement, LoanRateChange, Money, ScheduledLoanPrepayment,
+    FundingAllocation, FundingBasis, FundingContract, FundingInput, FundingProjection,
+    FundingRefinance, FundingSettlement, LoanRateChange, Money, ScheduledLoanPrepayment,
     calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
 };
 use rust_decimal::Decimal;
@@ -233,9 +233,13 @@ pub(super) async fn calculate_preview(
     }
     tx.commit().await?;
     let baseline = calculate(&input)?;
-    let (changes, refinance_settlement, allocation_days) = if let Some(allocation) = &request.allocation {
+    let (changes, refinance_settlement, allocation_days) = if let Some(allocation) =
+        &request.allocation
+    {
         if !request.amendments.is_empty() || request.refinance.is_some() {
-            return Err(invalid("Сравните автоматическое распределение отдельно от ручных изменений и рефинансирования."));
+            return Err(invalid(
+                "Сравните автоматическое распределение отдельно от ручных изменений и рефинансирования.",
+            ));
         }
         let result = calculate_funding_allocation(&input, allocation)
             .map_err(|error| invalid(&error.to_string()))?;

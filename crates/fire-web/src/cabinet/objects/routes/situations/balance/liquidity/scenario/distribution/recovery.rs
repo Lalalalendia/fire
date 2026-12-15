@@ -30,10 +30,7 @@ struct Assessment {
     participants: BTreeMap<String, Claim>,
 }
 
-fn assess(
-    position: &Position,
-    assumptions: &BTreeMap<&str, u32>,
-) -> Result<Assessment, ApiError> {
+fn assess(position: &Position, assumptions: &BTreeMap<&str, u32>) -> Result<Assessment, ApiError> {
     let money = |value| Money::new(value, position.receivables.currency);
     let mut participants = BTreeMap::new();
     let mut loss = Decimal::ZERO;
@@ -91,9 +88,13 @@ pub(super) fn compare(
     for row in assumptions {
         if row.recovery_bps > 10_000
             || !ids.contains(row.participant_id.as_str())
-            || recovery.insert(row.participant_id.as_str(), row.recovery_bps).is_some()
+            || recovery
+                .insert(row.participant_id.as_str(), row.recovery_bps)
+                .is_some()
         {
-            return Err(invalid("Укажите уникального участника и долю возврата от 0 до 100%."));
+            return Err(invalid(
+                "Укажите уникального участника и долю возврата от 0 до 100%.",
+            ));
         }
     }
     let a = assess(baseline, &recovery)?;

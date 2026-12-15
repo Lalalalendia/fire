@@ -327,7 +327,11 @@ fn stress_case(
         || case.expense_increase_bps > 10_000
         || case.receipt_delay_days > 366
         || case.receipt_plan_ids.len() + case.expense_plan_ids.len() > 400
-        || case.receipt_plan_ids.iter().chain(&case.expense_plan_ids).any(|id| !ids.insert(*id))
+        || case
+            .receipt_plan_ids
+            .iter()
+            .chain(&case.expense_plan_ids)
+            .any(|id| !ids.insert(*id))
         || (case.receipt_plan_ids.is_empty() && case.expense_plan_ids.is_empty())
     {
         return Err(bad("Проверьте параметры стресс-теста и выбранные планы."));
@@ -341,14 +345,18 @@ fn stress_case(
         let mut plan = original.clone();
         if receipts.contains(&plan.id) {
             if !plan.amount.is_sign_positive() || plan.due_on < date || plan.remaining.is_zero() {
-                return Err(bad("Выберите неполученные поступления в пределах прогноза."));
+                return Err(bad(
+                    "Выберите неполученные поступления в пределах прогноза.",
+                ));
             }
             seen.insert(plan.id);
             let effect = effects.entry(plan.currency).or_default();
             let lost = stress_amount(plan.remaining, case.receipt_cut_bps);
             plan.remaining -= lost;
             effect.lost_receipts += lost;
-            plan.due_on = plan.due_on.checked_add_days(Days::new(case.receipt_delay_days))
+            plan.due_on = plan
+                .due_on
+                .checked_add_days(Days::new(case.receipt_delay_days))
                 .ok_or_else(|| bad("Дата переноса поступления недопустима."))?;
             plan.amount = plan.remaining;
             if plan.due_on > through {
@@ -368,7 +376,9 @@ fn stress_case(
         stressed.push(plan);
     }
     if seen != ids {
-        return Err(bad("План отсутствует в выбранном варианте или уже заменён."));
+        return Err(bad(
+            "План отсутствует в выбранном варианте или уже заменён.",
+        ));
     }
     let projection = project_with_transfers(accounts, &stressed, reserves, date, transfers)?;
     let effects: Vec<_> = effects.into_iter().map(|(currency, row)| {
@@ -377,8 +387,10 @@ fn stress_case(
             "deferred_receipts":money(row.deferred_receipts),"extra_expenses":money(row.extra_expenses),
             "closing_cash_delta":money(-row.lost_receipts-row.deferred_receipts-row.extra_expenses)})
     }).collect();
-    Ok(json!({"assumptions":case,"projection":projection,"cash_effects":effects,
-        "basis":"cash_sensitivity_only","contract_effects":false}))
+    Ok(
+        json!({"assumptions":case,"projection":projection,"cash_effects":effects,
+        "basis":"cash_sensitivity_only","contract_effects":false}),
+    )
 }
 
 pub(super) fn stress(
@@ -393,9 +405,10 @@ pub(super) fn stress(
     if cases.len() > 5 {
         return Err(ApiError::Bad("Не более пяти стресс-вариантов.".into()));
     }
-    cases.iter().map(|case| {
-        stress_case(case, accounts, plans, reserves, date, through, transfers)
-    }).collect()
+    cases
+        .iter()
+        .map(|case| stress_case(case, accounts, plans, reserves, date, through, transfers))
+        .collect()
 }
 
 #[cfg(test)]

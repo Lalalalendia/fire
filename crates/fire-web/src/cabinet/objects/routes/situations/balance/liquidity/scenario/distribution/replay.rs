@@ -62,13 +62,23 @@ impl Position {
             .claims
             .iter()
             .map(|claim| {
-                let amount = result.private.as_ref().and_then(|private| {
-                    private.participants.iter().find(|row| row.participant_id == claim.participant_id)
-                }).map_or(claim.total_obligation, |row| row.total_obligation);
+                let amount = result
+                    .private
+                    .as_ref()
+                    .and_then(|private| {
+                        private
+                            .participants
+                            .iter()
+                            .find(|row| row.participant_id == claim.participant_id)
+                    })
+                    .map_or(claim.total_obligation, |row| row.total_obligation);
                 (claim.participant_id.clone(), amount)
             })
             .collect();
-        let claims = claims_by_participant.values().map(|value| value.amount).sum();
+        let claims = claims_by_participant
+            .values()
+            .map(|value| value.amount)
+            .sum();
         let personal = result
             .private
             .as_ref()

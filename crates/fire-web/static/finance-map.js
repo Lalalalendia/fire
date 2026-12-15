@@ -214,6 +214,8 @@ export async function showFinanceMap(people,api,alive,create){
   }
   function render(){
     if(!active())return;
+    const focused=document.activeElement;
+    const restoreFocus=Boolean(focused?.closest(".map-center")&&board.contains(focused));
     const person=names.get(state.focus),orbit=node("div",undefined,"map-orbit"),center=node("div",undefined,"map-center");
     center.append(personButton(person,()=>choose(person.id),true,state.expanded),
       node("small",state.expanded?"Нажмите, чтобы свернуть":"Нажмите, чтобы раскрыть имущество и долги"));
@@ -222,7 +224,7 @@ export async function showFinanceMap(people,api,alive,create){
     orbit.append(center);
     if(state.expanded){
       const rows=state.summary?.details??[],debt=row=>debts.has(row.kind)||(row.kind==="cash"&&Number(row.allocated?.amount)<0);
-      orbit.append(sector("Моё имущество",rows.filter(row=>!debt(row)),false),sector("Мои обязательства",rows.filter(debt),true));
+      orbit.append(sector("Имущество",rows.filter(row=>!debt(row)),false),sector("Обязательства",rows.filter(debt),true));
     }
     board.replaceChildren(orbit);
     if(state.expanded){
@@ -237,8 +239,10 @@ export async function showFinanceMap(people,api,alive,create){
       }
     }
     board.append(neighbors(person));renderInspector();markSelection();
+    if(restoreFocus)focusControl(".map-center .map-person");
   }
-  const [loans]=await Promise.allSettled([pages(api,"/distributed-loans","loans"),loadSummary()]);
+  const relationsApi=path=>api(path+(path.includes("?")?"&":"?")+"include_relations=true");
+  const [loans]=await Promise.allSettled([pages(relationsApi,"/distributed-loans","loans"),loadSummary()]);
   if(!active())return;
   if(loans.status==="fulfilled")state.loans=loans.value;else state.loanError=loans.reason.message;
   render();

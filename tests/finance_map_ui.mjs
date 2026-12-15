@@ -37,20 +37,25 @@ for(const width of [375,1440]){
         await api("/register",{login:"map-"+randomUUID().slice(0,12),password:"synthetic map password"});
         const me=(await api("/people"))[0].id;
         const debtor=(await api("/people",{label:"Иван"})).id,unrelated=(await api("/people",{label:"Анна"})).id;
+        const shared=(await api("/people",{label:"Павел"})).id;
         const apartment=await fixture("property","Моя квартира",7000000);
         const bank=await fixture("mortgage","Ипотека",920);
+        const unknown=await fixture("property","Неоценённое имущество");
         const loan=randomUUID();
         await api("/distributed-loans",{id:loan,bank_object_id:bank,label:"Общий кредит",
-            terms:{owner:{owner_id:me,loan:{principal:money(1000),shares:[{participant_id:debtor,principal:money(1000)}],
+            terms:{owner:{owner_id:me,loan:{principal:money(1000),shares:[{participant_id:debtor,principal:money(800)},{participant_id:shared,principal:money(200)}],
                 annual_percent:"0",rate_changes:[],balance_on:start,as_of:today,day_count:"actual_365_fixed",
                 payments:[{date:start,bank_principal:money(80),bank_interest:money(0),
                     allocations:[{participant_id:debtor,principal:money(80),interest:money(0)}]}]},
                 advances:[{bank_payment_index:0,participant_id:debtor,principal:money(80),interest:money(0)}],reimbursements:[]},
                 movements:[]}});
         const before=await api("/export");
-        const list=(await api("/distributed-loans")).loans;
-        assert.equal(list[0].map_bank_participants[0].participant_id,debtor);
-        assert.equal(Number(list[0].map_owner_claims[0].principal.amount),80);
+        const plain=(await api("/distributed-loans")).loans;
+        assert.equal(plain[0].map_bank_participants,undefined);
+        const list=(await api("/distributed-loans?include_relations=true")).loans;
+        assert.equal(Number(list[0].map_bank_participants.find(p=>p.participant_id===debtor).principal.amount),720);
+        assert.equal(Number(list[0].map_owner_claims.find(p=>p.participant_id===debtor).principal.amount),80);
+        await b.navigate(origin+"/");
         await b.navigate(origin+"/cabinet#map",visible("#cabinet-view-map"));
         await wait(".map-center .map-person","Map displayed");
         const edge='[data-map-edge="'+loan+":"+debtor+'"]';
@@ -58,16 +63,19 @@ for(const width of [375,1440]){
         assert.ok(await run(edge=>document.querySelector(edge).textContent.includes("80,00 ₽"),edge));
         assert.equal(await b.evaluate("document.querySelector("+JSON.stringify(edge)+").dataset.mapDirection"),"in");
         assert.equal(await run(id=>document.querySelectorAll('[data-map-person="'+id+'"]').length>0,unrelated),true);
-        assert.equal(await b.evaluate("document.querySelectorAll('[data-map-edge]').length"),1,"No fabricated relationship");
+        assert.equal(await b.evaluate("document.querySelectorAll('[data-map-edge]').length"),2,"No fabricated relationship");
+        assert.equal(await run(id=>document.querySelector('[data-map-edge="'+id+'"]').dataset.mapDirection,loan+":"+shared),"shared");
+        assert.equal(await run(id=>document.querySelector('[data-map-edge="'+id+'"]')===null,loan+":"+unrelated),true);
         await click(".map-center .map-person");
         await wait('[data-map-object="'+apartment+'"]',"Assets opened");
         assert.equal(await run(id=>document.querySelector('[data-map-object="'+id+'"]').dataset.category,bank),"debt");
+        assert.ok(await run(id=>document.querySelector('[data-map-object="'+id+'"]').textContent.includes("Не указано"),unknown));
         await click('[data-map-object="'+apartment+'"]');
         assert.ok(await b.evaluate("document.querySelector('#finance-map-inspector').textContent.includes('Моя квартира')"));
         assert.equal(await b.evaluate("document.querySelector('#finance-map-inspector a').getAttribute('href')"),"/cabinet/objects/"+apartment);
         await click(edge);
         assert.ok(await b.evaluate("document.querySelector('#finance-map-inspector').textContent.includes('80,00 ₽')"));
-        assert.ok(await b.evaluate("document.querySelector('#finance-map-inspector').textContent.includes('920,00 ₽')"));
+        assert.ok(await b.evaluate("document.querySelector('#finance-map-inspector').textContent.includes('720,00 ₽')"));
         await b.capture(join(folder,width+"-finance-world.png"),"#cabinet-view-map");
         assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
         await click('[data-map-person="'+debtor+'"]');

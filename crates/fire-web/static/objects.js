@@ -1,5 +1,6 @@
 import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
 import {showSituations,clearSituations} from "./situations.js";
+import {showFinanceMap,clearFinanceMap} from "./finance-map.js";
 import {renderFields, readSettings, renderResult} from "./object-settings.js";
 import {cardStatus, renderCardPreview} from "./object-cards.js";
 import {showMovements} from "./object-movements.js";
@@ -150,7 +151,7 @@ function hidePrivate() {
   clearBills();
   clearCalendar();
   clearCalendarActivity();
-  clearSavedStrategies();clearDistributedLoans();clearSituations();
+  clearSavedStrategies();clearDistributedLoans();clearSituations();clearFinanceMap();
   hideCode();
 }
 function handle(form,action,errorTarget=null) {
@@ -182,7 +183,7 @@ function renderPeople() {
   }));
 }
 const viewLinks=[...$("cabinet-views").querySelectorAll("[data-view]")];
-const viewLabels={today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки",distributed:"распределённые кредиты",situations:"финансовые ситуации"};
+const viewLabels={map:"карту финансов",today:"обзор на сегодня",objects:"объекты",summary:"финансовую сводку",calendar:"календарь",scenarios:"сценарии",settings:"настройки",distributed:"распределённые кредиты",situations:"финансовые ситуации"};
 function selectedView() {
   const view=location.hash.slice(1);
   return viewLinks.some(link=>link.dataset.view===view)?view:"objects";
@@ -230,7 +231,8 @@ function ensureView(name) {
   const scopedReport=(...args)=>{if(alive()&&selectedView()===name)report(...args);};
   state.promise=Promise.resolve().then(async()=>{
     if(!alive())return;
-    if(name==="today"){
+    if(name==="map")await showFinanceMap(people,scopedApi,alive,()=>$("new-object").click());
+    else if(name==="today"){
       await showDaily(scopedApi,alive,()=>{
         if(alive()){viewStates.delete("today");showOverviewView();}
       },openQuickOperation);
@@ -248,7 +250,7 @@ function ensureView(name) {
         if(!alive())return;
         // A posting changes balances, forecasts and future strategy inputs.
         // Leave unvisited sections unloaded; invalidate any previously loaded copies.
-        for(const view of ["today","objects","summary","scenarios"])viewStates.delete(view);
+        for(const view of ["map","today","objects","summary","scenarios"])viewStates.delete(view);
         portfolioReport=null;linkedCards.clear();clearSavedStrategies();
         const active=selectedView();
         if(active!=="calendar")showOverviewView();
@@ -288,6 +290,7 @@ window.addEventListener("hashchange",()=>{
     if(selectedView()!=="settings")sessionPanel.close();
     if(selectedView()!=="distributed"){viewStates.delete("distributed");clearDistributedLoans();}
     if(selectedView()!=="situations"){viewStates.delete("situations");clearSituations();}
+    if(selectedView()!=="map"){viewStates.delete("map");clearFinanceMap();}
     report();
     showOverviewView();
   }
@@ -478,7 +481,7 @@ async function refresh() {
   showLoading("Загружаем кабинет…");
   if(!path){
     portfolioReport=null;linkedCards.clear();
-    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();clearDistributedLoans();clearSituations();
+    clearAssets();clearDaily();clearCalendar();clearCalendarActivity();clearSavedStrategies();clearDistributedLoans();clearSituations();clearFinanceMap();
   }
   try {
     // Both endpoints independently verify the session on the server.

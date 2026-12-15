@@ -39,14 +39,14 @@ pub(crate) async fn version() -> Json<Value> {
 }
 
 pub(crate) fn page(template: &str, active: Section, cabinet: bool) -> Html<String> {
-    let home = if cabinet { "/cabinet" } else { "/" };
+    let home = if cabinet { "/cabinet#map" } else { "/" };
     let mut header = format!(
         r#"<header class="topbar"><div class="topbar-inner">
 <a class="brand" href="{home}">FIRE<span aria-hidden="true">.</span></a>
 <nav aria-label="Разделы">"#
     );
     for (section, href, label) in [
-        (Section::Objects, "/cabinet", "Мои объекты"),
+        (Section::Objects, "/cabinet#map", "Мои финансы"),
         (Section::Ledger, "/cabinet/ledger", "Операции и календарь"),
         (Section::Strategies, "/", "Стратегии"),
         (Section::Tools, "/tools", "Расчёты"),

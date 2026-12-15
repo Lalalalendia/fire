@@ -351,7 +351,10 @@ async fn list(
             'owner_claims_total',r.result#>'{owner,owner_claims_total}',
             'private_claims_total',r.result#>'{private,remaining_claims}',
             'private_overdue',r.result#>'{private,overdue}',
-            'private_undated_claims',r.result#>'{private,undated_claims}')
+            'private_undated_claims',r.result#>'{private,undated_claims}',
+            'map_bank_participants',r.result#>'{owner,loan,participants}',
+            'map_owner_claims',r.result#>'{owner,claims}',
+            'map_private_participants',r.result#>'{private,participants}')
          FROM distributed_loans l JOIN distributed_loan_revisions r
            ON r.profile_id=l.profile_id AND r.loan_id=l.id AND r.revision=l.revision
          WHERE l.profile_id=$1 AND ($2::uuid IS NULL OR l.id>$2)

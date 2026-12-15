@@ -494,3 +494,66 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
   white-space: nowrap; overflow-wrap: normal; max-width: none;
 }
 #situation-graph-frame > svg { display: block; max-width: 100%; height: auto; }
+
+
+/* Finance world: one lightweight 2D scene; real controls, no canvas-only interaction. */
+.finance-map-board {
+  background-color: var(--selected-bg);
+  background-image: linear-gradient(90deg, #fff5 1px, transparent 1px), linear-gradient(#fff5 1px, transparent 1px);
+  background-size: 30px 30px;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-4);
+  min-width: 0; overflow-wrap: anywhere;
+}
+.finance-map-header { align-items: flex-start; }
+.finance-map-header p { color: var(--muted); margin: 0; }
+.map-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.map-toolbar label { min-width: 0; flex: 1 1 180px; }
+.map-orbit { display: grid; grid-template-columns: minmax(0,1fr) minmax(116px,.7fr) minmax(0,1fr); align-items: center; gap: var(--space-3); grid-template-areas: "assets person debts"; }
+.map-orbit > * { min-width: 0; }
+.map-assets { grid-area: assets; }
+.map-debts { grid-area: debts; }
+.map-center { grid-area: person; display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
+.map-sector { position: relative; display: grid; gap: var(--space-2); align-content: start; }
+.map-sector h3 { font-size: var(--font-small); margin: 0; color: var(--muted); text-align: center; }
+.map-sector::before { content:""; position: absolute; top: 50%; width: var(--space-3); height: 2px; background: var(--line); }
+.map-assets::before { right: calc(-1 * var(--space-3)); background: var(--accent); }
+.map-debts::before { left: calc(-1 * var(--space-3)); background: var(--error); }
+.map-person { display: grid; justify-items: center; align-content: center; gap: var(--space-1); min-width: 0; padding: var(--space-2); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.map-person[aria-expanded="true"], .map-person:hover { border-color: var(--accent); }
+.map-person strong { font-size: var(--font-small); overflow-wrap: anywhere; }
+.map-person small { font-size: var(--font-caption); color: var(--muted); }
+.map-avatar { width: 76px; height: 82px; max-width: 100%; }
+.map-center .map-person { width: 100%; max-width: 174px; padding: var(--space-3); box-shadow: 0 4px 12px #163a2220; }
+.map-center .map-avatar { width: 112px; height: 120px; }
+.map-node { display: grid; grid-template-columns: 28px minmax(0,1fr); align-items: center; text-align: left; gap: var(--space-2); width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius-tile); padding: var(--space-2); min-height: 50px; animation: map-reveal 220ms ease-out both; }
+.map-node[data-category="debt"] { border-color: var(--error); }
+.map-node[aria-pressed="true"] { outline: 2px solid var(--focus); outline-offset: 1px; }
+.map-node-text { display: grid; gap: 2px; min-width: 0; }
+.map-node-text strong { overflow-wrap: anywhere; font-size: var(--font-small); }
+.map-node-text small { font-size: var(--font-caption); color: var(--muted); }
+.map-node-text span { font-size: var(--font-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.map-node-icon { width: 26px; height: 26px; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.map-node[data-category="debt"] .map-node-icon { color: var(--error); }
+.map-neighbors { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,285px),1fr)); gap: var(--space-3); }
+.map-neighbor { display: grid; grid-template-columns: minmax(64px,.8fr) minmax(0,1.3fr) minmax(64px,.8fr); gap: var(--space-1); align-items: center; background: #ffffff8c; border-radius: var(--radius-tile); padding: var(--space-2); min-width: 0; }
+.map-neighbor .map-avatar { width: 58px; height: 63px; }
+.map-relations { display: grid; gap: var(--space-2); min-width: 0; }
+.map-edge { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-1); display: grid; justify-items: center; gap: 2px; min-width: 0; overflow-wrap: anywhere; text-align: center; }
+.map-edge:hover, .map-edge[aria-pressed="true"] { border-color: var(--accent); }
+.map-edge svg { width: 100%; height: 17px; color: var(--accent); }
+.map-edge[data-map-direction="out"] svg { color: var(--error); }
+.map-edge[data-map-direction="shared"] svg { color: var(--muted); }
+.map-edge small { font-size: var(--font-caption); color: var(--muted); }
+.map-edge strong { font-size: var(--font-label); font-variant-numeric: tabular-nums; }
+.map-inspector { border-left: 4px solid var(--accent); }
+.map-inspector h3 { overflow-wrap: anywhere; }
+@keyframes map-reveal { from { opacity: 0; transform: translateY(7px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (max-width: 620px) {
+  .finance-map-board { padding: var(--space-2); }
+  .map-orbit { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "person person" "assets debts"; align-items: start; gap: var(--space-2); }
+  .map-sector::before { display: none; }
+  .map-node { grid-template-columns: minmax(0,1fr); justify-items: start; padding: var(--space-2); }
+  .map-node-icon { width: 22px; height: 22px; }
+  .map-neighbors { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .map-node { animation: none; } }

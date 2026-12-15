@@ -30,13 +30,16 @@ pub(super) fn tariffs(
     context: &Context<'_>,
     changes: &[MarginTariff],
 ) -> Result<Vec<MarginTariff>, ApiError> {
-    let mut versions: BTreeMap<_, _> = terms.tariffs.iter()
+    let mut versions: BTreeMap<_, _> = terms
+        .tariffs
+        .iter()
         .filter(|row| row.effective_from <= context.through)
         .map(|row| (row.effective_from, row.clone()))
         .collect();
     let mut seen = BTreeSet::new();
     for row in changes {
-        if row.effective_from <= context.date || row.effective_from > context.through
+        if row.effective_from <= context.date
+            || row.effective_from > context.through
             || !seen.insert(row.effective_from)
         {
             return Err(invalid("Новые тарифы должны иметь разные будущие даты."));
@@ -44,10 +47,16 @@ pub(super) fn tariffs(
         versions.insert(row.effective_from, row.clone());
     }
     let start = context.date.succ_opt().ok_or(ApiError::Internal)?;
-    let opening = versions.range(..=start).next_back().map(|(date, _)| *date)
+    let opening = versions
+        .range(..=start)
+        .next_back()
+        .map(|(date, _)| *date)
         .ok_or_else(|| invalid("Нет тарифа на начало прогноза."))?;
-    Ok(versions.into_iter().filter(|(date, _)| *date >= opening)
-        .map(|(_, row)| row).collect())
+    Ok(versions
+        .into_iter()
+        .filter(|(date, _)| *date >= opening)
+        .map(|(_, row)| row)
+        .collect())
 }
 
 pub(super) fn compare(
@@ -60,18 +69,29 @@ pub(super) fn compare(
 ) -> Result<MarginScenarioComparison, ApiError> {
     let fees = request.opening_unpaid_fees;
     if fees.currency != currency || fees.amount < Decimal::ZERO || fees.amount > amount {
-        return Err(invalid("Начисленные проценты должны входить в подтверждённый остаток долга."));
+        return Err(invalid(
+            "Начисленные проценты должны входить в подтверждённый остаток долга.",
+        ));
     }
     let collateral = |path: &PortfolioScenarioProjection| -> Result<Vec<Collateral>, ApiError> {
-        match (request.collateral_haircut_percent, request.stress_drop_percent) {
+        match (
+            request.collateral_haircut_percent,
+            request.stress_drop_percent,
+        ) {
             (None, None) => Ok(Vec::new()),
             (Some(haircut), Some(stress)) => Ok(vec![Collateral {
-                mark: path.closing.valued_market_by_currency.get(&currency).copied()
+                mark: path
+                    .closing
+                    .valued_market_by_currency
+                    .get(&currency)
+                    .copied()
                     .unwrap_or(Money::new(Decimal::ZERO, currency)),
                 haircut_percent: haircut,
                 stress_drop_percent: stress,
             }]),
-            _ => Err(invalid("Укажите оба дисконта обеспечения или оставьте оба пустыми.")),
+            _ => Err(invalid(
+                "Укажите оба дисконта обеспечения или оставьте оба пустыми.",
+            )),
         }
     };
     compare_margin_scenarios(&MarginScenarioInput {
@@ -89,5 +109,6 @@ pub(super) fn compare(
             movements: request.alternative_movements.clone(),
             closing_collateral: collateral(&portfolio.alternative)?,
         },
-    }).map_err(|error| invalid(&error.to_string()))
+    })
+    .map_err(|error| invalid(&error.to_string()))
 }

@@ -33,9 +33,13 @@ pub(super) fn add_margin(legs: &mut Legs, movements: &[MarginScenarioMovement]) 
 }
 
 pub(super) fn signed(legs: &Legs) -> Decimal {
-    legs.iter().map(|((_, incoming), amount)| {
-        if *incoming { *amount } else { -*amount }
-    }).sum()
+    legs.iter()
+        .map(
+            |((_, incoming), amount)| {
+                if *incoming { *amount } else { -*amount }
+            },
+        )
+        .sum()
 }
 
 pub(super) fn replace(
@@ -50,24 +54,38 @@ pub(super) fn replace(
     let currency = source.currency()?;
     let mut expected = Legs::new();
     let mut ids = BTreeSet::new();
-    for plan in context.plans.iter().filter(|row| row.account_id == source.account_id) {
-        if plan.due_on <= context.date || plan.due_on > context.through
-            || plan.remaining != plan.amount.abs() || plan.currency != currency
+    for plan in context
+        .plans
+        .iter()
+        .filter(|row| row.account_id == source.account_id)
+    {
+        if plan.due_on <= context.date
+            || plan.due_on > context.through
+            || plan.remaining != plan.amount.abs()
+            || plan.currency != currency
         {
-            return Err(invalid("Брокерский план должен быть будущим и полностью неисполненным."));
+            return Err(invalid(
+                "Брокерский план должен быть будущим и полностью неисполненным.",
+            ));
         }
         ids.insert(plan.id);
         add(&mut expected, plan.due_on, plan.amount);
     }
     if expected != *baseline {
-        return Err(invalid("Базовые сделки и платежи должны точно покрывать планы брокерского счёта."));
+        return Err(invalid(
+            "Базовые сделки и платежи должны точно покрывать планы брокерского счёта.",
+        ));
     }
     if changes.iter().any(|change| match change {
         Change::ReplacePlan { plan_id, .. } | Change::OmitPlan { plan_id } => ids.contains(plan_id),
         _ => false,
-    }) || ids.iter().any(|id| !plans.iter().any(|plan| plan.id == *id))
+    }) || ids
+        .iter()
+        .any(|id| !plans.iter().any(|plan| plan.id == *id))
     {
-        return Err(invalid("Планы брокерского счёта уже изменены другим способом."));
+        return Err(invalid(
+            "Планы брокерского счёта уже изменены другим способом.",
+        ));
     }
     plans.retain(|row| !ids.contains(&row.id));
     for (&(date, incoming), &amount) in alternative {
@@ -78,10 +96,18 @@ pub(super) fn replace(
         plans.push(Plan {
             id,
             account_id: source.account_id,
-            label: format!("{} · {}", source.label, if incoming {"поступление"} else {"расход"}),
+            label: format!(
+                "{} · {}",
+                source.label,
+                if incoming {
+                    "поступление"
+                } else {
+                    "расход"
+                }
+            ),
             due_on: date,
             currency,
-            amount: if incoming {amount} else {-amount},
+            amount: if incoming { amount } else { -amount },
             remaining: amount,
         });
     }

@@ -74,7 +74,8 @@ pub(in super::super) async fn load(
         .bind(scope.person)
         .fetch_all(&mut **tx)
         .await?;
-    let contracts = rows.into_iter()
+    let contracts = rows
+        .into_iter()
         .map(|row| {
             let currency: Currency =
                 serde_json::from_value(json!(row.currency)).map_err(|_| ApiError::Internal)?;
@@ -288,7 +289,12 @@ pub(super) fn apply(
                     .find(|source| source.id == id)
                     .ok_or_else(|| invalid("Портфель не входит в подтверждённый контур."))?;
                 let effect = market::apply(source, market, changes, context, plans, used)?;
-                (source.label.as_str(), source.revision, source.currency()?, effect)
+                (
+                    source.label.as_str(),
+                    source.revision,
+                    source.currency()?,
+                    effect,
+                )
             }
             _ => {
                 let source = context
@@ -318,7 +324,12 @@ pub(super) fn apply(
                     } => property(source, *horizon_value, sale.as_ref(), context, plans, used)?,
                     Amendment::Market { .. } => return Err(ApiError::Internal),
                 };
-                (source.label.as_str(), source.revision, source.value.currency, effect)
+                (
+                    source.label.as_str(),
+                    source.revision,
+                    source.value.currency,
+                    effect,
+                )
             }
         };
         let money = |amount| Money::new(amount, currency);
@@ -326,12 +337,10 @@ pub(super) fn apply(
         total.cash += effect.cash;
         total.assets += effect.assets;
         total.debt += effect.debt;
-        results.push(
-            json!({"object_id":id,"label":label,"revision":revision,
+        results.push(json!({"object_id":id,"label":label,"revision":revision,
             "cash_delta":money(effect.cash),"assets_delta":money(effect.assets),
             "debt_delta":money(effect.debt),
-            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}),
-        );
+            "capital_delta":money(effect.cash+effect.assets-effect.debt),"details":effect.detail}));
     }
     let totals = totals.into_iter().map(|(currency,total)| {
         let money = |amount| Money::new(amount,currency);

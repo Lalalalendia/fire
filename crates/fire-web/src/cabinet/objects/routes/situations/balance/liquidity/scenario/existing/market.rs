@@ -60,11 +60,19 @@ pub(super) async fn load(
         let input = &row.input.0;
         if input.as_of != scope.date
             || input.trades.iter().any(|trade| {
-                trade.date > scope.date || trade.account != row.broker_account
-                    || trade.price.currency != c || trade.fee.currency != c
+                trade.date > scope.date
+                    || trade.account != row.broker_account
+                    || trade.price.currency != c
+                    || trade.fee.currency != c
             })
-            || input.marks.iter().any(|mark| mark.date > scope.date || mark.price.currency != c)
-            || row.margin_terms.as_ref().is_some_and(|terms| terms.0.currency != c)
+            || input
+                .marks
+                .iter()
+                .any(|mark| mark.date > scope.date || mark.price.currency != c)
+            || row
+                .margin_terms
+                .as_ref()
+                .is_some_and(|terms| terms.0.currency != c)
         {
             continue;
         }
@@ -124,9 +132,14 @@ fn validate_path(
         trade.account != source.broker_account
             || trade.price.currency != currency
             || trade.fee.currency != currency
-    }) || path.marks.iter().any(|mark| mark.price.currency != currency)
+    }) || path
+        .marks
+        .iter()
+        .any(|mark| mark.price.currency != currency)
     {
-        return Err(invalid("Сделки должны относиться к выбранному брокерскому счёту и валюте."));
+        return Err(invalid(
+            "Сделки должны относиться к выбранному брокерскому счёту и валюте.",
+        ));
     }
     Ok(())
 }
@@ -141,7 +154,9 @@ pub(super) fn apply(
 ) -> Result<Effect, ApiError> {
     let currency = source.currency()?;
     if context.future_postings || account_currency(context, source.account_id)? != currency {
-        return Err(invalid("Нужен доступный брокерский счёт без будущих фактических проводок."));
+        return Err(invalid(
+            "Нужен доступный брокерский счёт без будущих фактических проводок.",
+        ));
     }
     validate_path(source, &amendment.baseline, currency)?;
     validate_path(source, &amendment.alternative, currency)?;
@@ -150,7 +165,8 @@ pub(super) fn apply(
         through: context.through,
         baseline: amendment.baseline.clone(),
         alternative: amendment.alternative.clone(),
-    }).map_err(|error| invalid(&error.to_string()))?;
+    })
+    .map_err(|error| invalid(&error.to_string()))?;
     let mut baseline = cash::portfolio_legs(&result.baseline);
     let mut alternative = cash::portfolio_legs(&result.alternative);
     let margin = match (
@@ -161,23 +177,40 @@ pub(super) fn apply(
     ) {
         (None, None, None, None) => None,
         (Some(_), Some(amount), Some(terms), Some(request)) => {
-            let comparison = funding::compare(amount, &terms.0, request, &result, context, currency)?;
+            let comparison =
+                funding::compare(amount, &terms.0, request, &result, context, currency)?;
             cash::add_margin(&mut baseline, &request.baseline_movements);
             cash::add_margin(&mut alternative, &request.alternative_movements);
             Some(comparison)
         }
-        _ => return Err(invalid("Укажите отдельный остаток начисленных процентов для связанной маржи.")),
+        _ => {
+            return Err(invalid(
+                "Укажите отдельный остаток начисленных процентов для связанной маржи.",
+            ));
+        }
     };
     let market = result.deltas.iter().find(|row| row.currency == currency);
     let assets = market.map_or(Decimal::ZERO, |row| row.market_delta.amount);
     let portfolio_cash = market.map_or(Decimal::ZERO, |row| row.cash_delta.amount);
-    let debt = margin.as_ref().map_or(Decimal::ZERO, |row| row.debt_delta.amount);
-    let funding_cash = margin.as_ref().map_or(Decimal::ZERO, |row| row.broker_cash_delta.amount);
+    let debt = margin
+        .as_ref()
+        .map_or(Decimal::ZERO, |row| row.debt_delta.amount);
+    let funding_cash = margin
+        .as_ref()
+        .map_or(Decimal::ZERO, |row| row.broker_cash_delta.amount);
     let cash_delta = cash::signed(&alternative) - cash::signed(&baseline);
     if cash_delta != portfolio_cash + funding_cash {
         return Err(ApiError::Internal);
     }
-    let replaced = cash::replace(source, &baseline, &alternative, changes, context, plans, used)?;
+    let replaced = cash::replace(
+        source,
+        &baseline,
+        &alternative,
+        changes,
+        context,
+        plans,
+        used,
+    )?;
     Ok(Effect {
         cash: cash_delta,
         assets,

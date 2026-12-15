@@ -38,7 +38,8 @@ pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingBasis, FundingContract, FundingDay, FundingEvent, FundingEventKind, FundingFee,
     FundingInput, FundingMonth, FundingPeriod, FundingPosition, FundingProjection, FundingRate,
-    FundingRateStatus, FundingTotals, calculate_combined_financing,
+    FundingRateStatus, FundingTotals, FundingPayoffQuote, FundingRefinance, FundingRefinanceResult,
+    FundingSettlement, FundingSettledContract, calculate_combined_financing, calculate_combined_refinance,
 };
 pub use comparison::{Comparison, ComparisonInput, Strategy, Variant, compare};
 pub use credit_chain::{

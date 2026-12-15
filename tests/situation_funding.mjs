@@ -193,6 +193,15 @@ await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,succ
 await call(scenarioUrl,422,{cookie,body:{...cashVariant,funding:{...funding,successor_account_id:randomUUID()}}});
 await call(scenarioUrl,422,{cookie,body:{...cashVariant,changes:[{kind:"omit_plan",plan_id:cashBase.plans[0].id}]}});
 await call(scenarioUrl,404,{cookie:other,body:cashVariant});
+const joint=await post(scenarioUrl,{...cashVariant,amendments:[{kind:"property",object_id:property,horizon_value:money(3000)}]});
+assert.equal(joint.scenario.scope,"cash_and_combined_products");
+assert.deepEqual(joint.scenario.funding_effect,cashEffect);
+eq(joint.scenario.existing_effects[0].assets_delta,-100000);
+assert.deepEqual(joint.scenario.alternative,cashResult.scenario.alternative);
+await call(scenarioUrl,422,{cookie,body:{...cashVariant,amendments:[{
+    kind:"loan",object_id:first,rate_changes:[],prepayments:[{date:date(1),amount:money(600),mode:"reduce_term"}]
+}]}});
+
 const chainFirst=randomUUID(),chainLast=randomUUID();
 const chainTerms=(id,amount,on,firstDay,fee)=>({id,label:"Цепочка "+id,basis:"origination",fees_complete:true,
     fees:[{date:on,amount:money(fee)}],terms:{principal:money(amount),annual_percent:"0",issued_on:on,

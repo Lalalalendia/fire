@@ -38,6 +38,16 @@ function comparison(output,data){
           when(row.result.expected.first_shortfall),when(next.expected.first_shortfall),when(next.without_inflows.first_shortfall)];
       }));
   }
+  if(data.scenario.funding_effect){
+    const effect=data.scenario.funding_effect;
+    const section=node("section",undefined,"panel stack");section.dataset.scenarioFundingResult="";
+    section.append(node("h4","Финансирование CFIN: результаты"),
+      node("p","Сверено планов: "+effect.verified_plan_ids.length+" · заменено: "+effect.replaced_plan_ids.length));
+    table(section,["Договор","Счёт","Деньги: база","Деньги: вариант","Изменение"],
+      effect.effects.map(row=>[row.contract_id,data.scenario.accounts.find(a=>a.id===row.account_id)?.label??row.account_id,
+        fmt(row.baseline_cash),fmt(row.alternative_cash),fmt(row.cash_delta)]));
+    output.append(section);
+  }
   if(data.scenario.products?.length){
     output.append(node("h4","Экономика новых продуктов"),node("p","Условный эффект новых продуктов при исполнении их платежей. Это не прогноз полной стоимости уже имеющихся активов и обязательств.","muted-copy"));
     table(output,["Продукт","Деньги: изменение","Активы к горизонту","Основной долг","Начисленные проценты","Изменение капитала"],
@@ -338,6 +348,61 @@ function existingEditor(parent,request,data,stale){
   return rows;
 }
 
+function fundingEditor(parent,state,request,endpoint,accounts,stale){
+  let selected=null,controls=new Map();
+  const section=node("section",undefined,"panel stack"),body=node("div",undefined,"stack");
+  section.dataset.scenarioFundingEditor="";
+  const url=endpoint.replace(/\/scenario-preview$/,"/funding-groups");
+  const alive=()=>state.active()&&section.isConnected;
+  function clear(){selected=null;controls=new Map();body.replaceChildren();stale();}
+  section.append(node("h4","Объединённое финансирование"),
+    node("p","Подключите сохранённый альтернативный расчёт CFIN на ту же дату и версию ситуации. Не меняйте его планы вручную.","muted-copy"),
+    button("Загрузить группы финансирования",()=>state.run(async()=>{
+      clear();const result=await state.api(url);if(!alive())return;
+      const groups=result.groups.filter(g=>!g.archived&&g.situation_revision===request.revision);
+      const group=field(body,"scenario_funding_group","Группа",{options:[...empty,...groups.map(g=>[g.id,g.label])],required:false});
+      const detail=node("div",undefined,"stack");body.append(detail);
+      group.addEventListener("change",()=>{selected=null;controls=new Map();detail.replaceChildren();stale();});
+      body.insertBefore(button("Найти расчёты группы",()=>state.run(async()=>{
+        const id=group.value;if(!id)throw Error("Выберите группу.");
+        selected=null;controls=new Map();detail.replaceChildren();stale();
+        const result=await state.api(url+"/"+encodeURIComponent(id)+"/calculations");
+        if(!alive()||group.value!==id)return;
+        const rows=result.calculations.filter(c=>c.as_of===request.as_of);
+        const choice=field(detail,"scenario_funding_calculation","Расчёт",{options:[...empty,...rows.map(c=>[c.id,c.label+" · версия "+c.revision])],required:false});
+        const setup=node("div",undefined,"stack");detail.append(setup);
+        choice.addEventListener("change",()=>{selected=null;controls=new Map();setup.replaceChildren();stale();});
+        detail.insertBefore(button("Подключить расчёт",()=>state.run(async()=>{
+          const row=rows.find(c=>c.id===choice.value);
+          if(!row)throw Error("Выберите расчёт.");
+          selected=null;controls=new Map();setup.replaceChildren();stale();
+          const saved=await state.api(url+"/"+encodeURIComponent(id)+"/calculations/"+encodeURIComponent(row.id)+"?revision="+row.revision);
+          if(!alive()||group.value!==id||choice.value!==row.id)return;
+          if(!saved.result.alternative||saved.result.group.situation_revision!==request.revision||saved.as_of!==request.as_of)
+            throw Error("Нужен альтернативный расчёт на ту же дату и версию состава.");
+          const original=new Set(saved.result.baseline.contracts.map(c=>c.id));
+          const successors=saved.result.alternative.contracts.filter(c=>!original.has(c.id));
+          setup.append(node("p","Подключён: "+saved.label));
+          for(const contract of successors){
+            const options=accounts.filter(a=>a.opening.currency===contract.currency).map(a=>[a.id,a.label]);
+            controls.set(contract.id,field(setup,"scenario_funding_account_"+contract.id,"Счёт: "+contract.label,
+              {options:[...empty,...options],required:false}));
+          }
+          setup.addEventListener("change",stale);selected={group_id:id,preview_token:saved.preview_token,request:saved.assumptions};stale();
+        })),setup);
+      })),detail);
+    })),button("Не использовать CFIN",clear),body);
+  if(!request.person_id)parent.append(section);
+  return {clear,read:()=>{
+    if(!selected){
+      if(body.querySelector("select")?.value)throw Error("Подключите выбранный расчёт или очистите CFIN.");
+      return undefined;
+    }
+    if([...controls.values()].some(el=>!el.value))throw Error("Укажите счета новых договоров CFIN.");
+    return {...selected,successor_accounts:Object.fromEntries([...controls].map(([id,el])=>[id,el.value]))};
+  }};
+}
+
 function edits(parent,state,data,request,endpoint,output,saved){
   const accounts=data.scenario.accounts,plans=data.plans;
   const byAccount=new Map(accounts.map(row=>[row.id,row]));
@@ -348,7 +413,7 @@ function edits(parent,state,data,request,endpoint,output,saved){
   const token=data.scenario.baseline_token;
   const alive=()=>state.active()&&parent.isConnected;
   const rows=node("div",undefined,"stack");rows.id="situation-scenario-changes";
-  let productRows,amendmentRows,distributedRows,marketRows;
+  let productRows,amendmentRows,distributedRows,marketRows,fundingSelection;
   const el=form(parent,"situation-scenario-edit","Изменения только в варианте",el=>state.run(async()=>{
     const changes=[...rows.children].map(row=>row.read());
     const products=[...productRows.children].map(row=>row.read());
@@ -356,7 +421,8 @@ function edits(parent,state,data,request,endpoint,output,saved){
     const distributed_amendments=[...distributedRows.children].map(row=>row.read());
     output.replaceChildren(node("p","Сравнение вариантов…"));
     try{
-      const assumptions={...request,changes,products,amendments,distributed_amendments};
+      const funding=fundingSelection.read();
+      const assumptions={...request,changes,products,amendments,distributed_amendments,...(funding?{funding}:{})};
       const answer=await state.api(endpoint,{...assumptions,baseline_token:token});
       await renderCalculated(answer,assumptions);
     }catch(error){
@@ -429,8 +495,9 @@ function edits(parent,state,data,request,endpoint,output,saved){
   productRows=productEditor(el,request,accounts,stale);
   amendmentRows=existingEditor(el,request,data,stale);
   distributedRows=distributedEditor(el,state,request,data,stale);marketRows=marketEditor(el,request,data,stale);
+  fundingSelection=fundingEditor(el,state,request,endpoint,accounts,stale);
   el.append(button("Сравнить сценарии",null,"submit"),button("Очистить вариант",()=>{
-    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();marketRows.replaceChildren();comparison(output,data);
+    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();marketRows.replaceChildren();fundingSelection.clear();comparison(output,data);
   }));
 }
 

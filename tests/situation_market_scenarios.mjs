@@ -106,6 +106,46 @@ await call(preview,409,{cookie,body:request});
 assert.deepEqual((await get(url+"/scenarios/"+saved.id)).result,result);
 await valuation(1000);
 
+// Combined financing and broker scenario on independent cash accounts.
+const ordinary=await object("loan","Обычный кредит для CFIN"),ordinaryCash=await object("cash","Счёт обычного кредита");
+const ordinaryAccount=(await post("/objects/"+ordinaryCash+"/cash",{revision:1,action:"create",currency:"RUB",
+    opening_balance:{date:date(-2),amount:"2000"}})).account_id;
+await post("/objects/"+ordinary,{revision:1,label:"Обычный кредит для CFIN",archived:false,
+    settings:{type:"dated_loan",loan_origin:"original",balance_on:date(-1),terms:{
+        principal:money(1000),annual_percent:"0",issued_on:date(-1),first_payment:date(2),months:2,
+        kind:"equal_principal",day_count:"actual_365_fixed",as_of:today}}});
+await post("/objects/"+ordinary+"/valuations",{valued_on:today,value:money(1000)});
+await post("/objects/"+ordinary+"/schedule",{revision:(await get("/objects/"+ordinary)).revision,
+    account_id:ordinaryAccount,starts_on:today});
+const jointSit=randomUUID(),jointPath="/situations/"+jointSit,jointPreview=jointPath+"/scenario-preview";
+await post("/situations",{id:jointSit,definition:{label:"CFIN и брокер",starts_on:date(-2),
+    members:[...members,...[ordinary,ordinaryCash].map(id=>({kind:"object",id,valid_from:date(-2),valid_until:null}))]}});
+const jointGroup=randomUUID(),groups=jointPath+"/funding-groups",groupPath=groups+"/"+jointGroup;
+await post(groups,{id:jointGroup,group_revision:0,situation_revision:1,label:"CFIN: отдельный кредит",
+    members:[{object_id:ordinary,role:"contract",fees:[],fees_complete:true}]});
+const fundingRequest={revision:1,as_of:today,amendments:[{object_id:ordinary,prepayments:[
+    {date:date(1),amount:money(500),mode:"reduce_term"}]}]};
+const fundingReport=await post(groupPath+"/preview",fundingRequest);
+const funding={group_id:jointGroup,request:fundingRequest,preview_token:fundingReport.preview_token};
+const storedFunding=await post(groupPath+"/calculations",{id:randomUUID(),revision:0,label:"CFIN: досрочный взнос",
+    request:fundingRequest,preview_token:fundingReport.preview_token});
+const jointBase=await post(jointPreview,base),jointRequest={...base,baseline_token:jointBase.scenario.baseline_token,
+    funding,amendments:[amendment]};
+const jointBefore=await get("/export");
+const joint=await post(jointPreview,jointRequest);
+assert.equal(joint.scenario.scope,"cash_and_combined_products");
+const close=(projection,id)=>cents(projection.accounts.find(a=>a.id===id).result.expected.closing);
+assert.equal(close(joint.projection,ordinaryAccount),150000);
+assert.equal(close(joint.scenario.alternative,ordinaryAccount),100000);
+assert.equal(close(joint.scenario.alternative,cash),1237500);
+assert.deepEqual(joint.scenario.existing_effects,result.scenario.existing_effects);
+assert.equal(cents(joint.scenario.funding_effect.effects[0].cash_delta),-50000);
+assert.ok(joint.scenario.funding_effect.verified_plan_ids.every(id=>!details.replaced_plan_ids.includes(id)));
+assert.deepEqual(await get("/export"),jointBefore);
+const jointSaved=await post(jointPath+"/scenarios",{id:randomUUID(),scenario_revision:0,label:"CFIN и маржа",request:jointRequest});
+assert.deepEqual(jointSaved.result,joint);
+assert.equal(storedFunding.result.preview_token,fundingReport.preview_token);
+
 // Real cabinet: open the same fixed scenario and create an alternative sale
 // with the explicitly matched base fee and the same fee in the alternative.
 const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
@@ -155,6 +195,27 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
         assert.deepEqual(b.errors,[]);
         await b.capture(join(folder,width+"-market-scenario.png"),"#situation-scenario-result");
+        await run(()=>[...document.querySelectorAll("#cabinet-view-situations button")].find(el=>el.textContent==="К списку").click());
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('CFIN и брокер')","Combined situation list");
+        await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
+            el.querySelector("h3")?.textContent==="CFIN и брокер").querySelector("button").click());
+        await wait("Boolean(document.querySelector('#situation-scenario-base')?.getClientRects().length)","Combined situation open");
+        await submit("#situation-scenario-base",{as_of:today,through:date(3),person_id:""});
+        await wait("Boolean(document.querySelector('[data-scenario-funding-editor]')?.getClientRects().length)","Funding selector");
+        const fundingClick=label=>run(label=>[...document.querySelectorAll("[data-scenario-funding-editor] button")].find(el=>el.textContent===label).click(),label);
+        await fundingClick("Загрузить группы финансирования");
+        await wait("Boolean(document.querySelector('[name=scenario_funding_group]')?.getClientRects().length)","Funding groups loaded");
+        await run(id=>{const el=document.querySelector("[name=scenario_funding_group]");el.value=id;el.dispatchEvent(new Event("change",{bubbles:true}));},jointGroup);
+        await fundingClick("Найти расчёты группы");
+        await wait("Boolean(document.querySelector('[name=scenario_funding_calculation]')?.getClientRects().length)","Funding calculations loaded");
+        await run(id=>{const el=document.querySelector("[name=scenario_funding_calculation]");el.value=id;el.dispatchEvent(new Event("change",{bubbles:true}));},storedFunding.id);
+        await fundingClick("Подключить расчёт");
+        await wait("document.querySelector('[data-scenario-funding-editor]').textContent.includes('Подключён: CFIN: досрочный взнос')","Saved CFIN attached");
+        await submit("#situation-scenario-edit",{});
+        await wait("Boolean(document.querySelector('[data-scenario-funding-result]')?.getClientRects().length)","Funding applied to cash forecast");
+        assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+        assert.deepEqual(b.errors,[]);
+        await b.capture(join(folder,width+"-cfin-scenario-composition.png"),"#situation-scenario-result");
     }finally{await b.close();}
 }
 console.log("Market scenarios: exact gross cash replacement, fee and debt conservation, position delta, saved history, stale and ownership guards, 375/1440 browser PASS");

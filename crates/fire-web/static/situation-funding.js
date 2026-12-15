@@ -127,14 +127,15 @@ function report(parent,data){
         day.date,names.get(row.contract_id)??row.contract_id,fmt(row.amount),fmt(row.payoff_before),percent(row.annual_percent)
       ])));section.append(detail);parent.append(section);
     }
-    if(data.refinance_settlement){
-      const r=data.refinance_settlement,names=new Map(p.contracts.map(row=>[row.id,row.label]));
+    for(const r of data.refinance_settlement?[data.refinance_settlement]:(data.refinance_chain??[])){
+      const names=new Map(a.contracts.map(row=>[row.id,row.label]));
       const section=node("section",undefined,"panel stack");section.dataset.fundingRefinanceResult="";
-      section.append(node("h4","Рефинансирование на "+r.on),node("p","Сумма нового договора: "+fmt(r.new_principal)+" · из неё капитализированные проценты: "+fmt(r.settled_interest)));
-      table(section,["Закрываемый договор","Тело","Начисленные проценты","Точная сумма закрытия"],r.targets.map(row=>[
-        names.get(row.contract_id)??row.contract_id,fmt(row.principal),fmt(row.interest),fmt(row.payoff)
+      section.append(node("h4","Рефинансирование на "+r.on),node("p","Новый договор: "+names.get(r.successor_id)+" · "+fmt(r.new_principal)+" · капитализированные проценты: "+fmt(r.settled_interest)));
+      table(section,["Договор","Погашено тело","Проценты","Сумма перевода","Остаток тела","Режим"],r.targets.map(row=>[
+        names.get(row.contract_id)??row.contract_id,fmt(row.principal),fmt(row.interest),fmt(row.payoff),
+        fmt(row.remaining_principal),row.full_close===false?"Частично":"Полное закрытие"
       ]));
-      section.append(node("p","Выдача и закрытие старых договоров — внутренние расчёты банков, не поступление денег заёмщику. Комиссии учитываются отдельно.","muted-copy"));
+      section.append(node("p","Внутренние расчёты банков не являются поступлением денег заёмщику. Комиссии учитываются отдельно.","muted-copy"));
       parent.append(section);
     }
     chart(parent,a);calendar(parent,a);
@@ -142,39 +143,50 @@ function report(parent,data){
   }else{chart(parent,p);calendar(parent,p);}
 }
 
-function refinanceEditor(parent,projection,request,state,endpoint,show){
+function refinanceEditor(parent,projection,request,state,endpoint,show,steps=[]){
   const area=node("div",undefined,"stack");parent.append(area);
-  area.append(button("Подготовить рефинансирование",()=>{
+  area.append(button(steps.length?"Добавить следующий этап рефинансирования":"Подготовить рефинансирование",()=>{
     area.replaceChildren();
     const successorId=crypto.randomUUID(),targets=node("div",undefined,"stack"),rows=[];
-    const el=form(area,"funding-refinance","Рефинансирование одного или нескольких договоров",()=>state.run(async()=>{
+    const el=form(area,steps.length?"funding-refinance-"+(steps.length+1):"funding-refinance","Рефинансирование · этап "+(steps.length+1),()=>state.run(async()=>{
       const v=fields(el),selected=rows.filter(row=>row.check.checked);
       if(!selected.length)throw Error("Выберите закрываемые договоры.");
       const currency=selected[0].currency;
       if(selected.some(row=>row.currency!==currency))throw Error("Для рефинансирования нужна одна валюта.");
-      const quotes=selected.map(row=>({contract_id:row.id,quote:money(row.quote.value,currency)}));
+      const quotes=selected.map(row=>({contract_id:row.id,amount:money(row.quote.value,currency),mode:row.mode.value||null}));
       const total=selected.reduce((sum,row)=>sum+cents(row.quote.value),0n);
       const principal=money(String(total/100n)+"."+String(total%100n).padStart(2,"0"),currency);
       const fee=money(v.refinance_fee,currency);
-      const refinance={on:v.refinance_on,targets:quotes,successor:{
+      const step={on:v.refinance_on,targets:quotes,successor:{
         id:successorId,label:v.refinance_label,basis:"origination",fees_complete:el.querySelector("[name=refinance_fees_complete]").checked,
         fees:cents(v.refinance_fee)>0n?[{date:v.refinance_on,amount:fee}]:[],
         terms:{principal,annual_percent:decimal(v.refinance_rate,8),issued_on:v.refinance_on,first_payment:v.refinance_first,
           payment_day:null,months:Number(v.refinance_months),kind:v.refinance_kind,day_count:v.refinance_basis}
       }};
-      const payload={...request,refinance};
+      const chain=[...steps,step];
+      const payload=chain.length===1&&quotes.every(row=>!row.mode)
+        ? {...request,refinance:{...step,targets:quotes.map(row=>({contract_id:row.contract_id,quote:row.amount}))}}
+        : {...request,refinance_chain:chain};
       const result=await state.api(endpoint+"/preview",payload);
+      if(!state.active()||!area.isConnected)return;
       show(result,payload);
+      if(area.nextStage)area.nextStage.remove();
+      if(chain.length<8&&result.alternative.contracts.length<32){
+        area.nextStage=node("div",undefined,"stack");area.append(area.nextStage);
+        refinanceEditor(area.nextStage,result.alternative,request,state,endpoint,show,chain);
+      }
     }));
-    el.append(node("p","Введите точную сумму закрытия каждого договора на выбранную дату. Новый договор полностью покрывает старый долг и начисленные проценты. Дата закрытия не должна пересекаться с очередным списанием или отсечкой процентов.","muted-copy"));
-    const date=field(el,"refinance_on","Дата закрытия",{type:"date",value:dateShift(request.as_of,1)});date.min=dateShift(request.as_of,1);
+    el.append(node("p","Полное закрытие требует точной суммы долга и процентов. Частичное — меньшей суммы с явным режимом пересчёта. Для цепочки добавьте следующий этап после успешного расчёта. Дата не должна пересекаться со списанием или отсечкой процентов.","muted-copy"));
+    const lastDate=steps.at(-1)?.on??request.as_of;
+    const date=field(el,"refinance_on","Дата рефинансирования",{type:"date",value:dateShift(lastDate,1)});date.min=dateShift(lastDate,1);
     for(const contract of projection.contracts){
       const row=node("div",undefined,"event-editor stack"),label=node("label",undefined,"inline-field"),check=node("input");
       check.type="checkbox";check.name="refinance_target_"+contract.id;
       label.append(check,node("span",contract.label+" · "+contract.currency));row.append(label);
-      const quote=field(row,"refinance_quote_"+contract.id,"Сумма закрытия по банку",{required:false});
-      quote.disabled=true;check.addEventListener("change",()=>{quote.disabled=!check.checked;quote.required=check.checked;});
-      rows.push({id:contract.id,currency:contract.currency,check,quote});targets.append(row);
+      const quote=field(row,"refinance_quote_"+contract.id,"Сумма перевода банку",{required:false});
+      const mode=field(row,"refinance_mode_"+contract.id,"Режим",{options:[["","Полное закрытие"],["reduce_term","Частично: сократить срок"],["reduce_payment","Частично: снизить платёж"]],required:false});
+      quote.disabled=true;mode.disabled=true;check.addEventListener("change",()=>{quote.disabled=!check.checked;quote.required=check.checked;mode.disabled=!check.checked;});
+      rows.push({id:contract.id,currency:contract.currency,check,quote,mode});targets.append(row);
     }
     el.append(targets);
     field(el,"refinance_label","Название нового кредита",{value:"Новый кредит"});
@@ -244,10 +256,10 @@ function liquidityPanel(parent,state,snapshot,data,payload){
     const before=await state.api(endpoint,base);
     if(!state.active()||!area.isConnected)return;
     const funding={group_id:data.group.id,preview_token:data.preview_token,request:payload};
-    async function compare(account){
+    async function compare(account,accounts={}){
       if(through.value!==base.through)throw Error("Обновите денежный контур после изменения горизонта.");
       const next=await state.api(endpoint,{...base,baseline_token:before.scenario.baseline_token,
-        funding:{...funding,successor_account_id:account??null}});
+        funding:{...funding,successor_account_id:account??null,successor_accounts:accounts}});
       if(!state.active()||!result.isConnected)return;
       result.replaceChildren(node("h4","Сравнение денежных счетов"));
       result.dataset.fundingLiquidityResult="";
@@ -269,6 +281,18 @@ function liquidityPanel(parent,state,snapshot,data,payload){
       const account=field(stage,"funding_successor_account","Счёт нового кредита",{options:[["","Выберите счёт"],...candidates.map(row=>[row.id,row.label+" · "+row.opening.currency])],value:""});
       stage.append(button("Сравнить денежные потоки",()=>state.run(async()=>{
         if(!account.value)throw Error("Выберите счёт нового кредита.");await compare(account.value);
+      })));
+    }else if(data.refinance_chain?.length){
+      const controls=new Map(),names=new Map(data.alternative.contracts.map(row=>[row.id,row.label]));
+      for(const row of data.refinance_chain){
+        const currency=row.new_principal.currency,candidates=before.scenario.accounts.filter(a=>a.opening.currency===currency);
+        if(!candidates.length)throw Error("Нет доступного счёта в валюте "+currency+".");
+        controls.set(row.successor_id,field(stage,"funding_successor_"+row.successor_id,"Счёт: "+names.get(row.successor_id),
+          {options:[["","Выберите счёт"],...candidates.map(a=>[a.id,a.label+" · "+a.opening.currency])],value:""}));
+      }
+      stage.append(button("Сравнить денежные потоки",()=>state.run(async()=>{
+        if([...controls.values()].some(el=>!el.value))throw Error("Выберите счёт каждого нового договора.");
+        await compare(null,Object.fromEntries([...controls].map(([id,el])=>[id,el.value])));
       })));
     }else await compare(null);
   }));

@@ -5,8 +5,9 @@ use axum::http::HeaderMap;
 use chrono::{NaiveDate, Utc};
 use fire_core::{
     FundingAllocation, FundingBasis, FundingContract, FundingInput, FundingProjection,
-    FundingRefinance, FundingSettlement, LoanRateChange, Money, ScheduledLoanPrepayment,
-    calculate_combined_financing, calculate_combined_refinance, calculate_funding_allocation,
+    FundingRefinance, FundingRefinanceStep, FundingSettlement, LoanRateChange, Money,
+    ScheduledLoanPrepayment, calculate_combined_financing, calculate_combined_refinance,
+    calculate_funding_allocation, calculate_refinance_chain,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ pub(in super::super) struct Request {
     amendments: Vec<Amendment>,
     refinance: Option<FundingRefinance>,
     allocation: Option<FundingAllocation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    refinance_chain: Vec<FundingRefinanceStep>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -251,9 +254,16 @@ pub(in super::super) async fn compute(
         });
     }
     let baseline = calculate(&input)?;
-    let (changes, refinance_settlement, allocation_days) = if let Some(allocation) =
-        &request.allocation
-    {
+    let mut refinance_chain = Vec::new();
+    let (changes, refinance_settlement, allocation_days) = if !request.refinance_chain.is_empty() {
+        if !request.amendments.is_empty() || request.refinance.is_some() || request.allocation.is_some() {
+            return Err(invalid("Сравните цепочку рефинансирования отдельно от других стратегий."));
+        }
+        let result = calculate_refinance_chain(&input, &request.refinance_chain)
+            .map_err(|error| invalid(&error.to_string()))?;
+        refinance_chain = result.settlements;
+        (Some(result.alternative), None, None)
+    } else if let Some(allocation) = &request.allocation {
         if !request.amendments.is_empty() || request.refinance.is_some() {
             return Err(invalid(
                 "Сравните автоматическое распределение отдельно от ручных изменений и рефинансирования.",
@@ -317,7 +327,7 @@ pub(in super::super) async fn compute(
     };
     let mut result = json!({"group":group,"baseline":baseline,"alternative":changes,
         "asset_coverage":asset_coverage,"refinance_settlement":refinance_settlement,
-        "allocation_days":allocation_days,
+        "allocation_days":allocation_days,"refinance_chain":refinance_chain,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
         "liquidity_effect":"not_applied","accounting_effect":"none"});

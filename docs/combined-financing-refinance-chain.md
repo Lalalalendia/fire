@@ -25,3 +25,16 @@ Second oracle transfers 100 accrued interest and 1000 principal from
 36500 at 10%; balance after capitalization is 36600, no borrower cash
 on settlement day. Invalid dates, duplicate identity and invalid
 partial amounts are rejected. No writes to financial records.
+
+The cabinet preserves the original one-step editor, adds full/partial
+per-target selection and allows appending a later step after a
+successful preview. The API accepts a typed chain and saves it via
+the existing immutable snapshot contract. Separate strategy: no
+simultaneous manual changes or budget allocation until action order
+is explicitly defined. Cash forecasting requires an exact mapping
+from every hypothetical successor identity to its eligible cash
+account; the legacy single-account request is retained. The integrated
+fixture tests partial and full settlement, two successor account
+assignments, preserved original draws, exact future fees, rejected
+missing mappings and reversed dates. Browser test exercises creation
+of a next step after an accepted preview.

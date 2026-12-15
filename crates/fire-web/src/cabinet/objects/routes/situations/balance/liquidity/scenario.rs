@@ -127,11 +127,9 @@ pub(super) async fn prepare_funding(
     if scope.person != scope.profile
         || !request.changes.is_empty()
         || !request.products.is_empty()
-        || !request.amendments.is_empty()
-        || !request.distributed_amendments.is_empty()
     {
         return Err(invalid(
-            "Сравните CFIN отдельно от иных изменений и только в собственном денежном контуре.",
+            "CFIN допускает отдельные существующие продукты, но не ручную замену планов или новые продукты. Нужен собственный денежный контур.",
         ));
     }
     Ok(Some(
@@ -343,7 +341,9 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
     )?;
     let funding_effect = context
         .funding
-        .map(|prepared| existing::funding::apply(prepared, context, &mut plans, &mut used))
+        .map(|prepared| {
+            existing::funding::apply(prepared, &request.amendments, context, &mut plans, &mut used)
+        })
         .transpose()?;
     let distributed_baseline = if distributed.effects.is_empty() {
         None
@@ -378,7 +378,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
         "funding_effect":funding_effect,"funding":request.funding,
-        "scope":if request.funding.is_some() {"cash_and_combined_financing"} else if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
+        "scope":if request.funding.is_some() && (!request.amendments.is_empty() || !request.distributed_amendments.is_empty()) {"cash_and_combined_products"} else if request.funding.is_some() {"cash_and_combined_financing"} else if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
         "distributed_sources":distribution::catalog(context)?,
         "distributed_amendments":request.distributed_amendments,
         "distributed_effects":distributed.effects,"distributed_baseline":distributed_baseline,

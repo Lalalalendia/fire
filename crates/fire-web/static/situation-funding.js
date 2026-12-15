@@ -195,7 +195,7 @@ function savedPanel(parent,state,endpoint,output,group){
         if(!state.active()||!output.isConnected)return;
         report(output,saved.result);
         const heading=node("p","Сохранённый снимок: "+saved.label+" · версия "+saved.revision+" · "+saved.created_at,"muted-copy");
-        heading.dataset.fundingSavedSnapshot="";output.prepend(heading);saveArea.replaceChildren();
+        heading.dataset.fundingSavedSnapshot="";output.prepend(heading);latest=null;saveArea.replaceChildren();await refresh();
       });
       section.append(button("Открыть расчёт",()=>open(row.revision)),button("История расчёта",()=>state.run(async()=>{
         const history=await state.api(path+"/revisions");

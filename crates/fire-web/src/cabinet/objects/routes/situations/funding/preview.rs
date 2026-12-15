@@ -7,6 +7,7 @@ use fire_core::{
     FundingBasis, FundingContract, FundingInput, FundingProjection, LoanRateChange,
     Money, ScheduledLoanPrepayment, calculate_combined_financing,
 };
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as SqlJson;
@@ -127,12 +128,14 @@ pub(super) async fn preview(
         .await?;
     let mut input = FundingInput { as_of: request.as_of, contracts: Vec::new() };
     let mut assets = Vec::new();
+    let mut asset_values = Vec::new();
     for row in &sources {
         let member = group.members.iter().find(|m| m.object_id == row.id).ok_or(ApiError::Internal)?;
         if member.role == Role::Asset {
+            let value = row.valuation.as_ref().filter(|_| row.owned).map(|v| v.0);
+            asset_values.push(value);
             assets.push(json!({"id":row.id,"label":row.label,"kind":row.kind,"revision":row.revision,
-                "same_date_value":row.valuation.as_ref().filter(|_| row.owned).map(|v| v.0),
-                "sole_owned":row.owned,"archived":row.archived}));
+                "same_date_value":value,"sole_owned":row.owned,"archived":row.archived}));
             continue;
         }
         if !row.owned || row.distributed || !matches!(row.kind.as_str(),"loan"|"mortgage") {
@@ -178,7 +181,20 @@ pub(super) async fn preview(
                 "remaining_interest_delta":money(b.remaining_interest.amount-a.remaining_interest.amount),
                 "baseline_last_payment":a.last_payment,"alternative_last_payment":b.last_payment})
         }).collect();
+    let asset_coverage = if !asset_values.is_empty() && baseline.totals.len() == 1
+        && asset_values.iter().all(|value| value.is_some_and(|v| v.currency == baseline.totals[0].currency))
+    {
+        let debt = baseline.totals[0].debt;
+        let value: Decimal = asset_values.iter().flatten().map(|value| value.amount).sum();
+        let ratio = (!value.is_zero()).then(|| (debt.amount / value * Decimal::from(100)).round_dp(4));
+        Some(json!({"asset_value":Money::new(value,debt.currency),"modeled_debt":debt,
+            "equity":Money::new(value-debt.amount,debt.currency),"debt_to_value_percent":ratio,
+            "basis":"analytical_group_not_legal_collateral"}))
+    } else {
+        None
+    };
     Ok(Json(json!({"group":group,"baseline":baseline,"alternative":changes,
+        "asset_coverage":asset_coverage,
         "deltas":deltas,"reconciliation":reconciliation,"assets":assets,
         "source_history":"current_contract_settings_not_historical_facts",
         "liquidity_effect":"not_applied","accounting_effect":"none"})))

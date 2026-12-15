@@ -22,3 +22,18 @@ as a statement opening, not an actual draw. Alternative dated rate
 changes and prepayments modify cloned inputs and must preserve opening
 position and past model events. Preview never writes a financial object,
 plan, operation or valuation; it is not applied to situation liquidity.
+
+The cabinet can create/update/archive groups, open any version, choose the
+calculation date, inspect exact per-contract or daily/ISO-week/month/year
+rows (50 per page), and view projected balance, payments and weighted
+rate graphs. The period buckets include months/weeks/years with events
+and the selected as-of point; they are not fabricated cash transactions.
+Known dated fee assumptions are editable. A simple alternative editor
+adds future prepayments and rate changes without modifying the source.
+If all selected assets have same-date full-ownership values and the
+whole group's debt and assets are in a single currency, show analytical
+debt/value and equity; no claim of legal collateral. Otherwise omit the
+ratio. The result is not yet a saved immutable scenario and is not
+applied to the SITUATION liquidity plan. Actual payment reconciliation,
+refinancing chains, automatic reallocation of freed payments, and other
+debt product adapters are subsequent packages.

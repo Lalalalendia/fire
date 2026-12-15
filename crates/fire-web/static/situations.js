@@ -2,6 +2,7 @@ import {node,field,button,form,fields,table,pages,today} from "./distributed-loa
 import {formatMoney} from "./object-cards.js";
 import {scenarioPanel} from "./situation-scenarios.js";
 import {graphPanel} from "./situation-graph.js";
+import {fundingPanel} from "./situation-funding.js";
 import {stressPanel} from "./situation-scenario-editors.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
@@ -551,6 +552,7 @@ function details(parent,state){
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
   linkRows(parent,snapshot);
   graphPanel(parent,snapshot,relations,sourceName);
+  fundingPanel(parent,state,snapshot);
   balancePanel(parent,state,snapshot);
   liquidityPanel(parent,state,snapshot);
   scenarioPanel(parent,state,snapshot);

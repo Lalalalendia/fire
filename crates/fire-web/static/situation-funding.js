@@ -1,0 +1,239 @@
+import {node,field,button,form,fields,table,money,decimal} from "./distributed-loan-controls.js";
+import {formatMoney} from "./object-cards.js";
+
+const fmt=formatMoney;
+const eventNames={draw:"Выдача",statement_opening:"Исходный остаток (не выдача)",rate_change:"Изменение ставки",
+  regular_payment:"Плановый платёж",prepayment:"Досрочный взнос",fee:"Комиссия"};
+const rateStatus={no_root:"Нет решения",non_conventional:"Неоднозначный тип денежных потоков",
+  outside_supported_range:"За пределами расчёта",incomplete_history:"Нет истории выдачи"};
+const percent=value=>value===null||value===undefined?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:4})+"%";
+const irr=row=>row.status==="unique"?percent(row.annual_percent):(rateStatus[row.status]??row.status);
+const dateShift=(day,n)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const NS="http://www.w3.org/2000/svg";
+function svg(tag,attrs={},text){
+  const element=document.createElementNS(NS,tag);
+  for(const [name,value] of Object.entries(attrs))element.setAttribute(name,String(value));
+  if(text!==undefined)element.textContent=text;return element;
+}
+
+function calendar(parent,projection){
+  const section=node("section",undefined,"stack");section.dataset.fundingCalendar="";
+  section.append(node("h4","Календарь финансирования"),node("p","Весь договорный график, включая прошлые расчётные даты. Это не журнал подтверждённых операций.","muted-copy"));
+  const grid=node("div",undefined,"grid"),controls=node("div",undefined,"panel-heading"),output=node("div",undefined,"stack");
+  const currency=field(grid,"funding_currency","Валюта",{options:projection.totals.map(r=>[r.currency,r.currency]),value:projection.totals[0].currency});
+  const granularity=field(grid,"funding_period","Группировка",{options:[["events","По договорам"],["days","Дни"],["weeks","Недели"],["months","Месяцы"],["years","Годы"]],value:"months"});
+  const names=new Map(projection.contracts.map(row=>[row.id,row.label]));
+  section.append(grid,controls,output);parent.append(section);
+  let page=0;
+  function show(){
+    const kind=granularity.value,c=currency.value;
+    const rows=projection[kind].filter(row=>(row.currency??row.cash.currency)===c);
+    const last=Math.max(0,Math.ceil(rows.length/50)-1);page=Math.min(page,last);
+    const selected=rows.slice(page*50,(page+1)*50);
+    controls.replaceChildren();output.replaceChildren();
+    const prev=button("Предыдущие",()=>{page--;show();}),next=button("Следующие",()=>{page++;show();});
+    prev.disabled=page===0;next.disabled=page===last;
+    controls.append(prev,node("span","Страница "+(page+1)+" из "+(last+1)+" · "+rows.length+" записей"),next);
+    if(kind==="events"){
+      table(output,["Дата","Договор","Операция","Деньги","Изменение тела","Проценты","Комиссия","Дата по графику","Отсечка начисления"],selected.map(row=>[
+        row.date,names.get(row.contract_id),eventNames[row.kind]??row.kind,fmt(row.cash),fmt(row.principal_change),fmt(row.interest_paid),fmt(row.fee),row.scheduled_on??"—",row.accrual_through??"—"
+      ]));
+    }else{
+      table(output,["Период","Выдачи","Выплаты","Погашение тела","Проценты","Комиссии","Основной долг на конец","Средняя ставка"],selected.map(row=>[
+        row.date??row.period??(row.year+"-"+String(row.month).padStart(2,"0")),fmt(row.draws),fmt(row.payments),fmt(row.principal_paid),fmt(row.interest_paid),fmt(row.fees),fmt(row.closing_principal),percent(row.weighted_annual_percent)
+      ]));
+    }
+  }
+  for(const control of [currency,granularity])control.addEventListener("change",()=>{page=0;show();});show();
+}
+function chart(parent,projection){
+  const section=node("section",undefined,"stack");section.dataset.fundingChart="";
+  section.append(node("h4","Динамика"),node("p","Точки — расчётные итоги месяцев с событиями; отсутствие событий не означает новый платёж.","muted-copy"));
+  const controls=node("div",undefined,"grid"),frame=node("div",undefined,"scroll");
+  const currency=field(controls,"chart_currency","Валюта",{options:projection.totals.map(r=>[r.currency,r.currency]),value:projection.totals[0].currency});
+  const metric=field(controls,"chart_metric","Показатель",{options:[["closing_principal","Основной долг"],["payments","Платежи"],["weighted_annual_percent","Средняя ставка"]],value:"closing_principal"});
+  section.append(controls,frame);parent.append(section);
+  function show(){
+    const rows=projection.months.filter(r=>r.currency===currency.value),rate=metric.value==="weighted_annual_percent";
+    const value=r=>rate?(r[metric.value]===null?null:Number(r[metric.value])):Number(r[metric.value].amount);
+    const values=rows.map(value).filter(v=>v!==null);
+    frame.replaceChildren();if(!values.length){frame.append(node("p","Нет данных."));return;}
+    const max=Math.max(1,...values),width=640,height=235,left=84,right=626,top=18,bottom=195;
+    const t=r=>r.year*12+r.month,first=t(rows[0]),last=t(rows.at(-1)),x=r=>left+(right-left)*(t(r)-first)/Math.max(1,last-first);
+    const y=v=>bottom-(bottom-top)*v/max;
+    const graphic=svg("svg",{viewBox:"0 0 "+width+" "+height,width,role:"img","aria-label":metric.options[metric.selectedIndex].text+" — "+currency.value});
+    graphic.style.maxWidth="100%";graphic.style.height="auto";
+    for(let i=0;i<=4;i++){
+      const v=max*i/4,at=y(v);
+      graphic.append(svg("line",{x1:left,x2:right,y1:at,y2:at,stroke:"var(--line)"}),
+        svg("text",{x:left-8,y:at+4,"text-anchor":"end","font-size":11,fill:"var(--muted)"},rate?percent(v):new Intl.NumberFormat("ru-RU",{notation:"compact",maximumFractionDigits:1}).format(v)));
+    }
+    let path="",started=false;
+    for(const row of rows){const v=value(row);if(v===null){started=false;continue;}path+=(started?" L":" M")+x(row)+" "+y(v);started=true;}
+    graphic.append(svg("path",{d:path,stroke:"var(--accent)","stroke-width":2,fill:"none"}));
+    for(const row of [rows[0],rows.at(-1)])graphic.append(svg("text",{x:x(row),y:bottom+22,"text-anchor":row===rows[0]?"start":"end","font-size":11,fill:"var(--muted)"},row.year+"-"+String(row.month).padStart(2,"0")));
+    frame.append(graphic);
+  }
+  currency.addEventListener("change",show);metric.addEventListener("change",show);show();
+}
+function report(parent,data){
+  const {baseline:p,alternative:a}=data;
+  parent.replaceChildren(node("h4","Сводка на "+p.as_of),node("p","Расчёт по текущим условиям договоров, не банковская выписка. Объединение не создаёт новый кредит.","muted-copy"));
+  for(const r of p.totals){
+    const box=node("section",undefined,"panel stack");box.dataset.fundingSummary=r.currency;
+    box.append(node("h4",r.currency+" · расчётная задолженность"),node("strong",fmt(r.debt)));
+    table(box,["Показатель","Значение"],[
+      ["Выдачи по известной истории",fmt(r.original_draws)],["Исходные остатки без истории выдачи",fmt(r.statement_opening_principal)],
+      ["Основной долг",fmt(r.principal)],["Начисленные проценты",fmt(r.accrued_interest)],
+      ["Средневзвешенная годовая ставка",percent(r.weighted_annual_percent)],["Эффективная ставка по графику",irr(r.full_schedule_rate)],
+      ["Эффективная ставка оставшегося долга",irr(r.remaining_schedule_rate)],["Выплаты по представленному графику",fmt(r.scheduled_payments)],
+      ["Проценты по представленному графику",fmt(r.scheduled_interest)],["Известные комиссии",fmt(r.known_fees)],
+      ["Оставшиеся выплаты",fmt(r.remaining_payments)],["Проценты в будущих платежах",fmt(r.remaining_interest)],
+      ["Комиссии в будущих платежах",fmt(r.remaining_fees)],["Последний расчётный платёж",r.last_payment??"—"]
+    ]);
+    if(!r.fees_complete)box.append(node("p","Комиссии известны не полностью. Эффективная ставка условная и не является банковской ПСК.","muted-copy"));
+    parent.append(box);
+  }
+  table(parent,["Договор","Дата исходной суммы","Основной долг","Проценты","Ставка","Последний платёж"],p.contracts.map(row=>[
+    row.label,row.start,fmt(row.principal),fmt(row.accrued_interest),percent(row.annual_percent),row.last_payment??"—"
+  ]));
+  const statuses={principal_matches:"Основной долг совпадает с оценкой",principal_mismatch:"Расхождение с оценкой",no_same_date_valuation:"Нет оценки на эту дату"};
+  const checks=node("details");checks.append(node("summary","Сверка и источники"));
+  table(checks,["Договор","Версия","Расчёт","Оценка на дату","Состояние"],data.reconciliation.map(row=>[
+    row.label,String(row.revision),fmt(row.model_principal),fmt(row.same_date_valuation),(statuses[row.status]??row.status)+(row.active_on_date?"":" · вне периода участия")
+  ]));parent.append(checks);
+  if(data.assets.length){
+    table(parent,["Связанный актив","Оценка на дату"],data.assets.map(row=>[row.label,fmt(row.same_date_value)]));
+    if(data.asset_coverage){const r=data.asset_coverage;table(parent,["Стоимость активов","Расчётный долг","Условный капитал","Долг / стоимость"],[[fmt(r.asset_value),fmt(r.modeled_debt),fmt(r.equity),percent(r.debt_to_value_percent)]]);}
+    else parent.append(node("p","Общий показатель покрытия недоступен: нужны оценки всех активов и одна валюта долга и активов.","muted-copy"));
+    parent.append(node("p","Связь с активом не подтверждает юридический залог.","muted-copy"));
+  }
+  if(a){
+    parent.append(node("h4","Альтернативный график"),node("p","Изменения не внесены в договоры, планы платежей и прогноз ликвидности ситуации.","muted-copy"));
+    table(parent,["Валюта","Изменение будущих выплат","Изменение процентов","Последний платёж: база","Последний платёж: вариант"],data.deltas.map(row=>[
+      row.currency,fmt(row.remaining_payments_delta),fmt(row.remaining_interest_delta),row.baseline_last_payment??"—",row.alternative_last_payment??"—"
+    ]));
+    chart(parent,a);calendar(parent,a);
+    const original=node("details");original.append(node("summary","Исходный график"));calendar(original,p);parent.append(original);
+  }else{chart(parent,p);calendar(parent,p);}
+}
+
+function previewPanel(parent,state,snapshot,group,endpoint){
+  parent.replaceChildren(node("h3",group.label+" · версия "+group.revision),node("p",group.description));
+  const output=node("div",undefined,"stack"),alternatives=node("div",undefined,"stack");
+  output.id="funding-result";
+  const request={revision:group.revision,as_of:snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on};
+  const formEl=form(parent,"funding-preview","Расчёт на дату",el=>state.run(async()=>{
+    request.as_of=fields(el).as_of;
+    const data=await state.api(endpoint+"/preview",request);
+    if(!state.active()||!output.isConnected)return;
+    report(output,data);editor(data.baseline);
+  }));
+  const date=field(formEl,"as_of","Дата расчёта",{type:"date",value:request.as_of});date.min=snapshot.starts_on;
+  formEl.append(button("Рассчитать финансирование",null,"submit"));parent.append(alternatives,output);
+  function editor(projection){
+    alternatives.replaceChildren();const rows=node("div",undefined,"stack");
+    const el=form(alternatives,"funding-alternative","Изменить будущие условия",()=>state.run(async()=>{
+      const grouped=new Map();
+      for(const row of rows.children){
+        const {id,event,kind}=row.read();
+        if(!grouped.has(id))grouped.set(id,{object_id:id,rate_changes:[],prepayments:[]});
+        grouped.get(id)[kind==="rate"?"rate_changes":"prepayments"].push(event);
+      }
+      const result=await state.api(endpoint+"/preview",{...request,amendments:[...grouped.values()]});
+      if(state.active()&&output.isConnected)report(output,result);
+    }));
+    const byId=new Map(projection.contracts.map(row=>[row.id,row]));
+    function add(){
+      if(rows.children.length>=100)return;
+      const row=node("div",undefined,"event-editor stack"),contract=field(row,"funding_contract","Договор",{options:projection.contracts.map(c=>[c.id,c.label]),value:projection.contracts[0].id});
+      const kind=field(row,"funding_change_kind","Операция",{options:[["prepayment","Досрочное погашение"],["rate","Изменение ставки"]],value:"prepayment"});
+      const on=field(row,"funding_change_date","Дата",{type:"date",value:dateShift(request.as_of,1)});on.min=dateShift(request.as_of,1);
+      const value=field(row,"funding_change_value","Сумма или ставка, %");
+      const mode=field(row,"funding_change_mode","Режим досрочного взноса",{options:[["reduce_term","Сократить срок"],["reduce_payment","Снизить платёж"]],value:"reduce_term"});
+      kind.addEventListener("change",()=>{mode.disabled=kind.value==="rate";});
+      row.read=()=>({id:contract.value,kind:kind.value,event:kind.value==="rate"?{effective_on:on.value,annual_percent:decimal(value.value,8)}:
+        {date:on.value,amount:money(value.value,byId.get(contract.value).currency),mode:mode.value}});
+      row.append(button("Удалить изменение",()=>row.remove()));rows.append(row);
+    }
+    el.append(node("p","Условия и даты исходных договоров не меняются. Результат является условным сравнением.","muted-copy"),rows,button("+ Добавить изменение",add),button("Сравнить варианты",null,"submit"));
+  }
+}
+function groupEditor(parent,state,snapshot,endpoint,group,done){
+  parent.replaceChildren();const candidates=snapshot.members.filter(m=>m.kind==="object"&&["loan","mortgage","property","portfolio"].includes(m.object_kind));
+  const rows=node("div",undefined,"stack"),byId=new Map((group?.members??[]).map(row=>[row.object_id,row]));
+  const el=form(parent,"funding-group-edit",group?"Новая версия группы":"Новая группа финансирования",formEl=>state.run(async()=>{
+    const v=fields(formEl),members=[...rows.children].filter(row=>row.selected.checked).map(row=>row.read());
+    const missing=(group?.members??[]).filter(row=>!candidates.some(m=>m.id===row.object_id));
+    if(missing.length&&!formEl.querySelector("[name=confirm_removed]")?.checked)throw Error("Подтвердите исключение отсутствующих записей.");
+    const saved=await state.api(endpoint,{id:group?.id??crypto.randomUUID(),group_revision:group?.revision??0,
+      situation_revision:snapshot.revision,label:v.label,description:v.description,archived:formEl.querySelector("[name=archived]").checked,members});
+    if(state.active()&&parent.isConnected)await done(saved);
+  }));
+  field(el,"label","Название",{value:group?.label??""}).maxLength=120;
+  field(el,"description","Описание",{required:false,value:group?.description??""}).maxLength=2000;
+  const checkbox=(p,name,title,checked=false)=>{
+    const label=node("label",undefined,"inline-field"),input=node("input");input.type="checkbox";input.name=name;input.checked=checked;
+    label.append(input,node("span",title));p.append(label);return input;
+  };
+  checkbox(el,"archived","Архивная группа",group?.archived??false);
+  if((group?.members??[]).some(row=>!candidates.some(m=>m.id===row.object_id)))
+    checkbox(el,"confirm_removed","Исключить из новой версии записи, отсутствующие в текущем составе");
+  for(const m of candidates){
+    const previous=byId.get(m.id),contract=["loan","mortgage"].includes(m.object_kind);
+    const row=node("div",undefined,"event-editor stack"),selected=checkbox(row,"member_"+m.id,m.label+" · "+(contract?"Договор":"Актив"),Boolean(previous));row.selected=selected;
+    const detail=node("div",undefined,"stack");detail.hidden=!selected.checked;row.append(detail);selected.addEventListener("change",()=>{detail.hidden=!selected.checked;});
+    let fees=()=>[],complete=()=>false;
+    if(contract){
+      const known=checkbox(detail,"complete_"+m.id,"Все комиссии этого договора указаны",previous?.fees_complete??false);
+      const list=node("div",undefined,"stack");detail.append(list);
+      function addFee(initial=null){
+        if(list.children.length>=128)return;
+        const line=node("div",undefined,"event-editor stack");
+        const day=field(line,"fee_date","Дата комиссии",{type:"date",value:initial?.date??snapshot.on,required:false});
+        const amount=field(line,"fee_amount","Комиссия",{value:initial?.amount.amount??"",required:false});
+        const currency=field(line,"fee_currency","Валюта комиссии",{options:[["","Выберите"],...["RUB","BYN","KZT","USD","EUR"].map(c=>[c,c])],value:initial?.amount.currency??"",required:false});
+        line.read=()=>({date:day.value,amount:money(amount.value,currency.value)});
+        line.append(button("Убрать комиссию",()=>line.remove()));list.append(line);
+      }
+      for(const fee of previous?.fees??[])addFee(fee);
+      detail.append(button("+ Указать комиссию",()=>addFee()));fees=()=>[...list.children].map(line=>line.read());complete=()=>known.checked;
+    }
+    row.read=()=>({object_id:m.id,role:contract?"contract":"asset",fees:fees(),fees_complete:complete()});rows.append(row);
+  }
+  el.append(node("p","Выберите существующие датированные кредиты, ипотеки и связанные активы. Группа не копирует долг и не создаёт платежи.","muted-copy"),rows,button("Сохранить группу",null,"submit"));
+}
+export function fundingPanel(parent,state,snapshot){
+  const panel=node("section",undefined,"panel parameters stack");panel.id="situation-funding";
+  const listing=node("div",undefined,"stack"),edit=node("div",undefined,"stack"),detail=node("div",undefined,"stack");
+  const endpoint="/situations/"+encodeURIComponent(snapshot.id)+"/funding-groups";
+  const readonly=snapshot.revision!==snapshot.current_revision;
+  panel.append(node("h3","Составное финансирование"),node("p","Несколько самостоятельных договоров с разными сроками и датами. Все расчёты аналитические, отдельно от фактического баланса.","muted-copy"));
+  async function refresh(){
+    const data=await state.api(endpoint);if(!state.active()||!panel.isConnected)return;
+    listing.replaceChildren();
+    if(!data.groups.length)listing.append(node("p","Нет сохранённых групп."));
+    for(const group of data.groups){
+      const row=node("section",undefined,"panel stack");row.dataset.fundingGroup=group.id;
+      row.append(node("strong",group.label+(group.archived?" · архив":"")),node("p","Версия "+group.revision+" · состав ситуации "+group.situation_revision));
+      const path=endpoint+"/"+encodeURIComponent(group.id);
+      row.append(button("Открыть финансирование",()=>state.run(async()=>{
+        const current=await state.api(path);if(state.active()&&detail.isConnected)previewPanel(detail,state,snapshot,current,path);
+      })),button("История группы",()=>state.run(async()=>{
+        const history=await state.api(path+"/revisions");if(!state.active()||!detail.isConnected)return;
+        detail.replaceChildren(node("h4","История "+group.label));
+        for(const v of history.revisions)detail.append(button("Версия "+v.revision+" · "+v.label,()=>state.run(async()=>{
+          const saved=await state.api(path+"?revision="+v.revision);if(state.active()&&detail.isConnected)previewPanel(detail,state,snapshot,saved,path);
+        })));
+      })));
+      if(!readonly)row.append(button("Изменить группу",()=>state.run(async()=>{
+        const current=await state.api(path);if(state.active()&&edit.isConnected)groupEditor(edit,state,snapshot,endpoint,current,done);
+      })));
+      listing.append(row);
+    }
+  }
+  async function done(group){edit.replaceChildren();await refresh();if(state.active()&&detail.isConnected)previewPanel(detail,state,snapshot,group,endpoint+"/"+encodeURIComponent(group.id));}
+  panel.append(button("Обновить группы",()=>state.run(refresh)));
+  if(!readonly)panel.append(button("+ Создать группу финансирования",()=>groupEditor(edit,state,snapshot,endpoint,null,done)));
+  panel.append(listing,edit,detail);parent.append(panel);
+}

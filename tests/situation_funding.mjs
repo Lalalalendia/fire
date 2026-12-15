@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const root=origin+"/api/v1/cabinet";
+async function call(path,status,{body,cookie}={}){
+    const headers={};
+    if(cookie)headers.Cookie=cookie;
+    if(body!==undefined){headers["Content-Type"]="application/json";headers.Origin=origin;}
+    const res=await fetch(root+path,{method:body===undefined?"GET":"POST",headers,
+        body:body===undefined?undefined:JSON.stringify(body)});
+    const data=await res.json().catch(()=>undefined);
+    assert.equal(res.status,status,path+" "+JSON.stringify(data));
+    if(status===200)assert.equal(res.headers.get("cache-control"),"no-store");
+    return {data,cookie:res.headers.get("set-cookie")?.split(";")[0]};
+}
+const login="funding-"+randomUUID().slice(0,12),password="funding group synthetic password";
+const register=login=>call("/register",201,{body:{login,password}});
+const cookie=(await register(login)).cookie,other=(await register(login+"-other")).cookie;
+const get=async path=>(await call(path,200,{cookie})).data;
+const post=async(path,body)=>(await call(path,200,{cookie,body})).data;
+const today=new Date().toISOString().slice(0,10);
+const date=delta=>{
+    const d=new Date(today+"T00:00:00Z");
+    d.setUTCDate(d.getUTCDate()+delta);
+    return d.toISOString().slice(0,10);
+};
+const money=(amount,currency="RUB")=>({amount:String(amount),currency});
+const cents=value=>Math.round(Number(value.amount)*100);
+const eq=(value,expected)=>assert.equal(cents(value),expected);
+const object=async(kind,label)=>{
+    const id=randomUUID();await post("/objects",{id,kind,label});return id;
+};
+const loan=async(kind,label,principal,issued_on,first_payment,months,origin="original",currency="RUB")=>{
+    const id=await object(kind,label);
+    const terms={principal:money(principal,currency),annual_percent:"0",issued_on,first_payment,months,
+        kind:"equal_principal",day_count:"actual_365_fixed",as_of:today};
+    await post("/objects/"+id,{revision:1,label,archived:false,settings:{type:"dated_loan",
+        loan_origin:origin,balance_on:issued_on,terms}});
+    await post("/objects/"+id+"/valuations",{valued_on:today,value:money(principal,currency)});
+    return id;
+};
+const first=await loan("loan","Первый кредит",1200,date(-10),date(5),2);
+const second=await loan("mortgage","Вторая ипотека",2400,date(-3),date(12),4);
+const statement=await loan("loan","Кредит без истории выдачи",500,date(-3),date(10),1,"statement","USD");
+const property=await object("property","Квартира");
+await post("/objects/"+property+"/valuations",{valued_on:today,value:money(4000)});
+const outside=await object("loan","Вне состава");
+const sit=randomUUID(),url="/situations/"+sit,endpoint=url+"/funding-groups";
+const definition={label:"Составная покупка",starts_on:date(-15),
+    members:[first,second,statement,property].map(id=>({kind:"object",id,valid_from:date(-15),valid_until:null}))};
+await post("/situations",{id:sit,definition});
+assert.deepEqual((await get(endpoint)).groups,[]);
+const contract=id=>({object_id:id,role:"contract",fees:[],fees_complete:true});
+const memberA={...contract(first),fees:[{date:date(-10),amount:money(50)}]};
+const memberB=contract(second),asset={object_id:property,role:"asset"};
+const groupId=randomUUID(),path=endpoint+"/"+groupId;
+const save={id:groupId,group_revision:0,situation_revision:1,label:"Финансирование квартиры",description:"Два отдельных договора",
+    members:[memberA,memberB,asset]};
+const beforeGroup=await get("/export");
+for(const invalid of [{...save,members:[memberA,memberA]},{...save,members:[contract(outside)]},
+    {...save,members:[{object_id:property,role:"contract"}]},{...save,members:[asset]},
+    {...save,members:[{...memberA,fees:[{date:date(-10),amount:money(50,"USD")}]}]}])
+    await call(endpoint,422,{cookie,body:invalid});
+await call(endpoint,404,{cookie:other,body:save});
+await call(endpoint,409,{cookie,body:{...save,situation_revision:2}});
+assert.deepEqual(await get("/export"),beforeGroup);
+const group=await post(endpoint,save);
+assert.equal(group.revision,1);assert.equal(group.members.length,3);
+assert.equal((await get(endpoint)).groups[0].id,groupId);
+assert.deepEqual(await get(path),group);
+await call(path,404,{cookie:other});await call(path+"/revisions",404,{cookie:other});
+const afterGroup=await get("/export");
+for(const name of ["objects","operations","entries","plans","object_valuations","financial_situation_members"])
+    assert.deepEqual(afterGroup[name],beforeGroup[name],name+" unchanged by grouping");
+assert.equal(afterGroup.financial_funding_group_versions.length,1);
+assert.equal(afterGroup.financial_funding_group_members.length,3);
+const preview=path+"/preview",request={revision:1,as_of:today};
+const result=await post(preview,request),r=result.baseline.totals[0];
+assert.equal(result.accounting_effect,"none");
+assert.equal(result.liquidity_effect,"not_applied");
+eq(r.original_draws,360000);eq(r.principal,360000);eq(r.accrued_interest,0);
+eq(r.scheduled_payments,365000);eq(r.remaining_payments,360000);eq(r.known_fees,5000);
+assert.equal(Number(r.weighted_annual_percent),0);
+assert.equal(r.full_schedule_rate.status,"unique");
+assert.ok(r.full_schedule_rate.annual_percent>0);
+assert.ok(Math.abs(r.remaining_schedule_rate.annual_percent)<1e-8);
+assert.equal(result.reconciliation.length,2);
+assert.ok(result.reconciliation.every(row=>row.status==="principal_matches"));
+eq(result.asset_coverage.asset_value,400000);eq(result.asset_coverage.equity,40000);
+assert.equal(Number(result.asset_coverage.debt_to_value_percent),90);
+const firstPayment=result.baseline.events.find(row=>row.contract_id===first&&row.kind==="regular_payment");
+const secondPayment=result.baseline.events.find(row=>row.contract_id===second&&row.kind==="regular_payment");
+assert.equal(firstPayment.date,date(5));assert.equal(secondPayment.date,date(12));
+eq(firstPayment.cash,-60000);eq(secondPayment.cash,-60000);
+for(const period of ["days","weeks","months","years"])
+    assert.equal(result.baseline[period].reduce((sum,row)=>sum+cents(row.payments),0),365000);
+const alternate={...request,amendments:[{object_id:first,prepayments:[{date:date(1),amount:money(600),mode:"reduce_term"}]}]};
+const compared=await post(preview,alternate);
+eq(compared.alternative.totals[0].principal,360000);
+eq(compared.deltas[0].remaining_payments_delta,0);
+assert.equal(compared.alternative.contracts.find(row=>row.id===first).last_payment,date(5));
+assert.equal(compared.alternative.events.filter(row=>row.contract_id===first&&row.kind==="regular_payment").length,1);
+assert.ok(compared.alternative.events.some(row=>row.kind==="prepayment"&&row.date===date(1)&&cents(row.cash)===-60000));
+for(const invalid of [{...request,amendments:[{object_id:outside,rate_changes:[{effective_on:date(1),annual_percent:"5"}]}]},
+    {...request,amendments:[{object_id:first,rate_changes:[{effective_on:today,annual_percent:"5"}]}]},
+    {...request,amendments:[{object_id:first,prepayments:[{date:date(1),amount:money(1300),mode:"reduce_term"}]}]}])
+    await call(preview,422,{cookie,body:invalid});
+await call(preview,404,{cookie:other,body:request});
+assert.deepEqual(await get("/export"),afterGroup,"previews must not write facts or assumptions");
+await post("/objects/"+first+"/valuations",{valued_on:today,value:money(1100)});
+const discrepancy=await post(preview,request);
+assert.equal(discrepancy.reconciliation.find(row=>row.id===first).status,"principal_mismatch");
+await post("/objects/"+first+"/valuations",{valued_on:today,value:money(1200)});
+const secondGroup=await post(endpoint,{...save,id:randomUUID(),label:"Аналитическое подмножество",members:[memberB,contract(statement)]});
+const multi=await post(endpoint+"/"+secondGroup.id+"/preview",{revision:1,as_of:today});
+assert.equal(multi.baseline.totals.length,2);
+assert.equal(multi.baseline.totals.find(t=>t.currency==="USD").full_schedule_rate.status,"incomplete_history");
+eq(multi.baseline.totals.find(t=>t.currency==="USD").original_draws,0);
+eq(multi.baseline.totals.find(t=>t.currency==="USD").statement_opening_principal,50000);
+assert.equal(multi.asset_coverage,null);
+const updated=await post(endpoint,{...save,group_revision:1,label:"Финансирование квартиры v2"});
+assert.equal(updated.revision,2);
+await call(endpoint,409,{cookie,body:{...save,group_revision:1}});
+assert.deepEqual(await get(path+"?revision=1"),group);
+assert.deepEqual((await get(path+"/revisions")).revisions.map(v=>v.revision),[2,1]);
+await post(url,{revision:1,definition:{...definition,label:"Составная покупка v2"}});
+await call(endpoint,409,{cookie,body:{...save,group_revision:2}});
+const originalBalance=await get(url+"/balance?revision=2&on="+today);
+assert.equal(Number(originalBalance.totals.find(t=>t.currency==="RUB").bank_debt),3600);
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const visible=selector=>"Boolean(document.querySelector("+JSON.stringify(selector)+")?.getClientRects().length)";
+    const idle="document.querySelector('#cabinet-view-situations')?.getAttribute('aria-busy')!=='true'";
+    const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
+    const click=(selector,label)=>run((selector,label)=>{
+        const el=[...document.querySelectorAll(selector)].find(e=>e.textContent===label);
+        if(!el||el.disabled)throw Error("Unavailable: "+label);
+        el.click();
+    },selector,label);
+    const submit=(selector,values)=>run((selector,values)=>{
+        const form=document.querySelector(selector);
+        for(const [name,value] of Object.entries(values)){
+            const field=form.elements.namedItem(name);field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));field.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+        if(!form.checkValidity())throw Error("Invalid form: "+selector);
+        form.querySelector('button[type="submit"]').click();
+    },selector,values);
+    try{
+        await b.navigate(origin+"/cabinet#situations",visible("#object-access"));
+        await submit("#object-access",{mode:"login",login,password});
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Составная покупка v2')","Logged in");
+        await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
+            el.querySelector("h3")?.textContent==="Составная покупка v2").querySelector("button").click());
+        await wait(visible("#situation-funding"),"Funding panel");
+        await click("#situation-funding button","+ Создать группу финансирования");
+        await wait(visible("#funding-group-edit"),"Group editor");
+        await run(ids=>{
+            const form=document.querySelector("#funding-group-edit");
+            for(const id of ids){const input=form.elements.namedItem("member_"+id);input.checked=true;
+                input.dispatchEvent(new Event("change",{bubbles:true}));}
+        },[first,second,property]);
+        await submit("#funding-group-edit",{label:"Группа UI "+width,description:"Разные графики"});
+        await wait(visible("#funding-preview"),"Group saved");
+        await submit("#funding-preview",{as_of:today});
+        await wait(visible('#funding-result [data-funding-summary="RUB"]'),"Summary");
+        assert.ok(await run(()=>document.querySelector("#funding-result").textContent.includes("Средневзвешенная годовая ставка")));
+        await b.capture(join(folder,width+"-funding-summary.png"),'#funding-result [data-funding-summary="RUB"]');
+        await run(()=>{
+            const field=document.querySelector("#funding-result [name=funding_period]");
+            field.value="events";field.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        assert.ok(await run(days=>days.every(day=>document.querySelector("#funding-result [data-funding-calendar]").textContent.includes(day)),[date(5),date(12)]));
+        await b.capture(join(folder,width+"-funding-calendar.png"),"#funding-result [data-funding-calendar]");
+        await click("#funding-alternative button","+ Добавить изменение");
+        await submit("#funding-alternative",{funding_contract:first,funding_change_kind:"prepayment",funding_change_date:date(1),funding_change_value:"600",funding_change_mode:"reduce_term"});
+        await wait("document.querySelector('#funding-result').textContent.includes('Альтернативный график')","Alternative");
+        await b.capture(join(folder,width+"-funding-chart.png"),"#funding-result [data-funding-chart]");
+        assert.equal(await run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+        assert.deepEqual(b.errors,[]);
+    }finally{await b.close();}
+}
+assert.deepEqual(await get(url+"/balance?revision=2&on="+today),originalBalance);
+console.log("CFIN: immutable groups, date-specific schedule, exact currency and cash totals, XIRR, alternative isolation, source reconciliation, 375/1440 browser PASS");

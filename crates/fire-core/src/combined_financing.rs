@@ -57,7 +57,7 @@ pub enum FundingEventKind {
     Fee,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FundingEvent {
     pub date: NaiveDate,
     pub contract_id: String,
@@ -115,6 +115,19 @@ pub struct FundingMonth {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct FundingPeriod {
+    pub period: String,
+    pub currency: Currency,
+    pub draws: Money,
+    pub payments: Money,
+    pub principal_paid: Money,
+    pub interest_paid: Money,
+    pub fees: Money,
+    pub closing_principal: Money,
+    pub weighted_annual_percent: Option<Decimal>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct FundingTotals {
     pub currency: Currency,
     pub original_draws: Money,
@@ -145,6 +158,8 @@ pub struct FundingProjection {
     pub events: Vec<FundingEvent>,
     pub days: Vec<FundingDay>,
     pub months: Vec<FundingMonth>,
+    pub weeks: Vec<FundingPeriod>,
+    pub years: Vec<FundingPeriod>,
 }
 
 fn weighted(values: impl Iterator<Item = (Decimal, Decimal)>) -> Option<Decimal> {
@@ -324,6 +339,40 @@ fn month_rows(days: &[FundingDay]) -> Vec<FundingMonth> {
     months.into_values().collect()
 }
 
+fn period_rows(days: &[FundingDay], weekly: bool) -> Vec<FundingPeriod> {
+    let mut periods = BTreeMap::new();
+    for day in days {
+        let period = if weekly {
+            let week = day.date.iso_week();
+            format!("{:04}-W{:02}", week.year(), week.week())
+        } else {
+            format!("{:04}", day.date.year())
+        };
+        let zero = Money::new(Decimal::ZERO, day.currency);
+        let row = periods
+            .entry((period.clone(), day.currency))
+            .or_insert(FundingPeriod {
+                period,
+                currency: day.currency,
+                draws: zero,
+                payments: zero,
+                principal_paid: zero,
+                interest_paid: zero,
+                fees: zero,
+                closing_principal: zero,
+                weighted_annual_percent: None,
+            });
+        row.draws.amount += day.draws.amount;
+        row.payments.amount += day.payments.amount;
+        row.principal_paid.amount += day.principal_paid.amount;
+        row.interest_paid.amount += day.interest_paid.amount;
+        row.fees.amount += day.fees.amount;
+        row.closing_principal = day.closing_principal;
+        row.weighted_annual_percent = day.weighted_annual_percent;
+    }
+    periods.into_values().collect()
+}
+
 /// Combines contractual projections only. Does not create a new liability,
 /// infer paid historical installments, or modify any source contract.
 pub fn calculate_combined_financing(
@@ -362,6 +411,8 @@ pub fn calculate_combined_financing(
         .collect();
     let days = day_rows(&events, input.as_of, &currencies);
     let months = month_rows(&days);
+    let weeks = period_rows(&days, true);
+    let years = period_rows(&days, false);
     Ok(FundingProjection {
         calculation_version: "cfin-dated-v1",
         basis: "contractual_projection_not_actual_payments",
@@ -371,5 +422,7 @@ pub fn calculate_combined_financing(
         events,
         days,
         months,
+        weeks,
+        years,
     })
 }

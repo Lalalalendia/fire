@@ -12,8 +12,8 @@ use crate::{CalculationError, Currency, DatedLoanTerms, Money};
 
 pub use rates::{FundingRate, FundingRateStatus};
 pub use refinance::{
-    FundingPayoffQuote, FundingRefinance, FundingRefinanceResult, FundingSettlement,
-    FundingSettledContract, calculate_combined_refinance,
+    FundingPayoffQuote, FundingRefinance, FundingRefinanceResult, FundingSettledContract,
+    FundingSettlement, calculate_combined_refinance,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

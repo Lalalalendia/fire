@@ -88,11 +88,19 @@ fn alternative(
             ));
         }
         if refinance.is_some_and(|request| {
-            request.targets.iter().any(|target| target.contract_id == row.object_id.to_string())
-                && (row.rate_changes.iter().any(|event| event.effective_on >= request.on)
+            request
+                .targets
+                .iter()
+                .any(|target| target.contract_id == row.object_id.to_string())
+                && (row
+                    .rate_changes
+                    .iter()
+                    .any(|event| event.effective_on >= request.on)
                     || row.prepayments.iter().any(|event| event.date >= request.on))
         }) {
-            return Err(invalid("Нельзя менять старый договор после даты его закрытия."));
+            return Err(invalid(
+                "Нельзя менять старый договор после даты его закрытия.",
+            ));
         }
         let contract = next
             .contracts
@@ -114,16 +122,17 @@ fn alternative(
         .iter()
         .filter(|row| row.date <= input.as_of)
         .eq(result.events.iter().filter(|row| row.date <= input.as_of))
-        || baseline
-            .contracts
-            .iter()
-            .any(|a| {
-                result.contracts.iter().find(|b| b.id == a.id).is_none_or(|b| {
+        || baseline.contracts.iter().any(|a| {
+            result
+                .contracts
+                .iter()
+                .find(|b| b.id == a.id)
+                .is_none_or(|b| {
                     a.principal != b.principal
                         || a.accrued_interest != b.accrued_interest
                         || a.annual_percent != b.annual_percent
                 })
-            })
+        })
     {
         return Err(invalid("Изменение затрагивает расчёт до выбранной даты."));
     }

@@ -4,7 +4,9 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::{CalculationError, Money, PrepaymentMode, ScheduledLoanPrepayment, dated_loan_schedule};
+use crate::{
+    CalculationError, Money, PrepaymentMode, ScheduledLoanPrepayment, dated_loan_schedule,
+};
 
 use super::{
     FundingBasis, FundingContract, FundingEventKind, FundingInput, FundingProjection, assemble,
@@ -84,10 +86,15 @@ fn close(
     let principal = snapshot.outstanding_principal;
     let interest = snapshot.accrued_interest;
     if amount.is_zero() || amount != principal.amount + interest.amount {
-        return Err(CalculationError::InvalidAmount("точная сумма закрытия кредита"));
+        return Err(CalculationError::InvalidAmount(
+            "точная сумма закрытия кредита",
+        ));
     }
     contract.terms.prepayments.retain(|row| row.date < on);
-    contract.terms.rate_changes.retain(|row| row.effective_on <= on);
+    contract
+        .terms
+        .rate_changes
+        .retain(|row| row.effective_on <= on);
     contract.terms.prepayments.push(ScheduledLoanPrepayment {
         date: on,
         amount: quote,
@@ -114,8 +121,16 @@ pub fn calculate_combined_refinance(
         || request.targets.len() > input.contracts.len()
         || request.successor.basis != FundingBasis::Origination
         || request.successor.terms.issued_on != request.on
-        || input.contracts.iter().any(|row| row.id == request.successor.id)
-        || request.successor.terms.prepayments.iter().any(|row| row.date <= request.on)
+        || input
+            .contracts
+            .iter()
+            .any(|row| row.id == request.successor.id)
+        || request
+            .successor
+            .terms
+            .prepayments
+            .iter()
+            .any(|row| row.date <= request.on)
     {
         return Err(CalculationError::InvalidTerms("состав рефинансирования"));
     }
@@ -126,9 +141,14 @@ pub fn calculate_combined_refinance(
     let mut ids = BTreeSet::new();
     for row in &request.targets {
         if row.quote.currency != currency || !ids.insert(row.contract_id.as_str()) {
-            return Err(CalculationError::InvalidTerms("валюта или повтор закрываемого кредита"));
+            return Err(CalculationError::InvalidTerms(
+                "валюта или повтор закрываемого кредита",
+            ));
         }
-        let contract = next.contracts.iter_mut().find(|c| c.id == row.contract_id)
+        let contract = next
+            .contracts
+            .iter_mut()
+            .find(|c| c.id == row.contract_id)
             .ok_or(CalculationError::InvalidTerms("договор рефинансирования"))?;
         targets.push(close(contract, request.on, row.quote)?);
     }
@@ -141,31 +161,49 @@ pub fn calculate_combined_refinance(
     }
     next.contracts.push(request.successor.clone());
     let mut alternative = calculate_combined_financing(&next)?;
-    if !baseline.events.iter().filter(|row| row.date < request.on)
-        .eq(alternative.events.iter().filter(|row| row.date < request.on))
+    if !baseline
+        .events
+        .iter()
+        .filter(|row| row.date < request.on)
+        .eq(alternative
+            .events
+            .iter()
+            .filter(|row| row.date < request.on))
     {
-        return Err(CalculationError::InvalidTerms("изменение графика до рефинансирования"));
+        return Err(CalculationError::InvalidTerms(
+            "изменение графика до рефинансирования",
+        ));
     }
     for target in &targets {
         let mut rows = alternative.events.iter_mut().filter(|row| {
-            row.contract_id == target.contract_id && row.date == request.on
+            row.contract_id == target.contract_id
+                && row.date == request.on
                 && row.kind == FundingEventKind::Prepayment
         });
-        let row = rows.next().ok_or(CalculationError::InvalidTerms("нет закрытия договора"))?;
+        let row = rows
+            .next()
+            .ok_or(CalculationError::InvalidTerms("нет закрытия договора"))?;
         if rows.next().is_some()
             || row.cash.amount != -target.payoff.amount
             || row.principal_change.amount != -target.principal.amount
             || row.interest_paid != target.interest
         {
-            return Err(CalculationError::InvalidTerms("расхождение при закрытии договора"));
+            return Err(CalculationError::InvalidTerms(
+                "расхождение при закрытии договора",
+            ));
         }
         row.kind = FundingEventKind::RefinancePayoff;
         row.cash = money(Decimal::ZERO);
     }
-    let draw = alternative.events.iter_mut().find(|row| {
-        row.contract_id == request.successor.id && row.kind == FundingEventKind::Draw
-            && row.date == request.on
-    }).ok_or(CalculationError::InvalidTerms("нет нового договора"))?;
+    let draw = alternative
+        .events
+        .iter_mut()
+        .find(|row| {
+            row.contract_id == request.successor.id
+                && row.kind == FundingEventKind::Draw
+                && row.date == request.on
+        })
+        .ok_or(CalculationError::InvalidTerms("нет нового договора"))?;
     draw.kind = FundingEventKind::RefinanceOpening;
     draw.cash = money(Decimal::ZERO);
     let alternative = assemble(input.as_of, alternative.contracts, alternative.events);

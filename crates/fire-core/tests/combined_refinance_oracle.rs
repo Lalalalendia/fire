@@ -14,7 +14,14 @@ fn money(amount: i64) -> Money {
     Money::new(Decimal::from(amount), Currency::Rub)
 }
 
-fn loan(id: &str, amount: i64, rate: u32, issue: NaiveDate, first: NaiveDate, months: u32) -> FundingContract {
+fn loan(
+    id: &str,
+    amount: i64,
+    rate: u32,
+    issue: NaiveDate,
+    first: NaiveDate,
+    months: u32,
+) -> FundingContract {
     FundingContract {
         id: id.into(),
         label: id.into(),
@@ -39,7 +46,10 @@ fn loan(id: &str, amount: i64, rate: u32, issue: NaiveDate, first: NaiveDate, mo
 }
 
 fn quote(id: &str, amount: i64) -> FundingPayoffQuote {
-    FundingPayoffQuote { contract_id: id.into(), quote: money(amount) }
+    FundingPayoffQuote {
+        contract_id: id.into(),
+        quote: money(amount),
+    }
 }
 
 #[test]
@@ -52,8 +62,15 @@ fn two_contracts_after_separate_payments_close_without_new_cash() {
         ],
     };
     let mut successor = loan("new", 2400, 0, d(2, 10), d(3, 10), 2);
-    successor.fees.push(FundingFee { date: d(2, 10), amount: money(100) });
-    let request = FundingRefinance { on: d(2, 10), targets: vec![quote("first", 600), quote("second", 1800)], successor };
+    successor.fees.push(FundingFee {
+        date: d(2, 10),
+        amount: money(100),
+    });
+    let request = FundingRefinance {
+        on: d(2, 10),
+        targets: vec![quote("first", 600), quote("second", 1800)],
+        successor,
+    };
     let base = calculate_combined_financing(&input).unwrap();
     let result = calculate_combined_refinance(&input, &request).unwrap();
     let r = &result.alternative;
@@ -69,12 +86,29 @@ fn two_contracts_after_separate_payments_close_without_new_cash() {
     assert_eq!(day.principal_paid, money(0));
     assert_eq!(day.internal_principal_paid, money(2400));
     assert_eq!(day.closing_principal, money(2400));
-    assert_eq!(r.events.iter().filter(|row| row.kind == FundingEventKind::RefinancePayoff).count(), 2);
-    assert_eq!(r.events.iter().filter(|row| row.kind == FundingEventKind::RefinanceOpening).count(), 1);
+    assert_eq!(
+        r.events
+            .iter()
+            .filter(|row| row.kind == FundingEventKind::RefinancePayoff)
+            .count(),
+        2
+    );
+    assert_eq!(
+        r.events
+            .iter()
+            .filter(|row| row.kind == FundingEventKind::RefinanceOpening)
+            .count(),
+        1
+    );
     assert_eq!(result.settlement.new_principal, money(2400));
     assert_eq!(r.days.last().unwrap().closing_principal, money(0));
     assert_eq!(input.contracts.len(), 2);
-    assert!(input.contracts.iter().all(|row| row.terms.prepayments.is_empty()));
+    assert!(
+        input
+            .contracts
+            .iter()
+            .all(|row| row.terms.prepayments.is_empty())
+    );
 }
 
 #[test]
@@ -88,8 +122,15 @@ fn accrued_interest_is_financed_once_and_fee_is_external() {
         ],
     };
     let mut successor = loan("new", 37600, 0, d(1, 11), d(2, 11), 1);
-    successor.fees.push(FundingFee { date: d(1, 11), amount: money(20) });
-    let mut request = FundingRefinance { on: d(1, 11), targets: vec![quote("interest", 36600), quote("zero", 1000)], successor };
+    successor.fees.push(FundingFee {
+        date: d(1, 11),
+        amount: money(20),
+    });
+    let mut request = FundingRefinance {
+        on: d(1, 11),
+        targets: vec![quote("interest", 36600), quote("zero", 1000)],
+        successor,
+    };
     let result = calculate_combined_refinance(&input, &request).unwrap();
     let r = &result.alternative;
     assert_eq!(result.settlement.settled_principal, money(37500));

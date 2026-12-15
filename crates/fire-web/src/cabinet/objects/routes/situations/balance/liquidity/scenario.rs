@@ -35,6 +35,8 @@ pub(in super::super::super) struct Request {
     amendments: Vec<existing::Amendment>,
     #[serde(default)]
     distributed_amendments: Vec<distribution::Amendment>,
+    #[serde(default)]
+    stress_cases: Vec<model::StressCase>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -73,7 +75,7 @@ pub(super) struct Context<'a> {
     pub date: NaiveDate,
     pub through: NaiveDate,
     pub token: String,
-    pub existing: &'a [existing::Source],
+    pub existing: &'a existing::Sources,
     pub distributions: &'a [distribution::Source],
     pub future_postings: bool,
 }
@@ -276,6 +278,7 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         || !request.products.is_empty()
         || !request.amendments.is_empty()
         || !request.distributed_amendments.is_empty()
+        || !request.stress_cases.is_empty()
         || request.baseline_token.is_some())
         && request.baseline_token.as_deref() != Some(context.token.as_str())
     {
@@ -323,15 +326,25 @@ pub(super) fn compare(request: &Request, context: &Context<'_>) -> Result<Value,
         context.date,
         &transfers,
     )?;
+    let stress = model::stress(
+        &request.stress_cases,
+        context.accounts,
+        &plans,
+        &distributed.alternative_reserves,
+        context.date,
+        context.through,
+        &transfers,
+    )?;
     Ok(json!({
         "baseline_token":context.token,"accounts":context.accounts,
+        "stress_cases":stress,
         "changes":request.changes,"alternative_plans":plans,"transfers":transfers,
         "alternative":alternative,"saved":false,"contract_effects":false,
         "scope":if !request.distributed_amendments.is_empty() {"cash_and_distributed_products"} else if !request.amendments.is_empty() {"cash_and_existing_products"} else if request.products.is_empty() {"cash_only"} else {"cash_and_new_products"},
         "distributed_sources":distribution::catalog(context)?,
         "distributed_amendments":request.distributed_amendments,
         "distributed_effects":distributed.effects,"distributed_baseline":distributed_baseline,
-        "existing_sources":existing::catalog(context),"amendments":request.amendments,
+        "existing_sources":existing::catalog(context),"market_sources":existing::market_catalog(context),"amendments":request.amendments,
         "existing_effects":existing_effects,"existing_totals":existing_totals,
         "product_assumptions":request.products,"products":products.products,
         "capital_effects":products.capital_effects,"capital_basis":"incremental_new_products_only"

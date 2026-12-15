@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use fire_core::{CashEvent, Currency, Flow, Money, forecast};
-use rust_decimal::Decimal;
-use serde::Serialize;
+use rust_decimal::{Decimal, RoundingStrategy};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ApiError, data::Plan};
@@ -279,6 +280,135 @@ pub(super) fn project_with_transfers(
         currencies,
         days,
     })
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StressCase {
+    label: String,
+    #[serde(default)]
+    receipt_plan_ids: Vec<Uuid>,
+    #[serde(default)]
+    expense_plan_ids: Vec<Uuid>,
+    #[serde(default)]
+    receipt_cut_bps: u32,
+    #[serde(default)]
+    receipt_delay_days: u64,
+    #[serde(default)]
+    expense_increase_bps: u32,
+}
+
+#[derive(Default)]
+struct StressEffect {
+    lost_receipts: Decimal,
+    deferred_receipts: Decimal,
+    extra_expenses: Decimal,
+}
+
+fn stress_amount(amount: Decimal, bps: u32) -> Decimal {
+    (amount * Decimal::from(bps) / Decimal::from(10_000))
+        .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+}
+
+fn stress_case(
+    case: &StressCase,
+    accounts: &[Account],
+    plans: &[Plan],
+    reserves: &BTreeMap<Currency, Decimal>,
+    date: NaiveDate,
+    through: NaiveDate,
+    transfers: &[Transfer],
+) -> Result<Value, ApiError> {
+    let bad = |message: &str| ApiError::Bad(message.into());
+    let mut ids = BTreeSet::new();
+    if case.label.trim().is_empty()
+        || case.label.chars().count() > 120
+        || case.receipt_cut_bps > 10_000
+        || case.expense_increase_bps > 10_000
+        || case.receipt_delay_days > 366
+        || case.receipt_plan_ids.len() + case.expense_plan_ids.len() > 400
+        || case
+            .receipt_plan_ids
+            .iter()
+            .chain(&case.expense_plan_ids)
+            .any(|id| !ids.insert(*id))
+        || (case.receipt_plan_ids.is_empty() && case.expense_plan_ids.is_empty())
+    {
+        return Err(bad("Проверьте параметры стресс-теста и выбранные планы."));
+    }
+    let receipts: BTreeSet<_> = case.receipt_plan_ids.iter().copied().collect();
+    let expenses: BTreeSet<_> = case.expense_plan_ids.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut effects = BTreeMap::<Currency, StressEffect>::new();
+    let mut stressed = Vec::new();
+    for original in plans {
+        let mut plan = original.clone();
+        if receipts.contains(&plan.id) {
+            if !plan.amount.is_sign_positive() || plan.due_on < date || plan.remaining.is_zero() {
+                return Err(bad(
+                    "Выберите неполученные поступления в пределах прогноза.",
+                ));
+            }
+            seen.insert(plan.id);
+            let effect = effects.entry(plan.currency).or_default();
+            let lost = stress_amount(plan.remaining, case.receipt_cut_bps);
+            plan.remaining -= lost;
+            effect.lost_receipts += lost;
+            plan.due_on = plan
+                .due_on
+                .checked_add_days(Days::new(case.receipt_delay_days))
+                .ok_or_else(|| bad("Дата переноса поступления недопустима."))?;
+            plan.amount = plan.remaining;
+            if plan.due_on > through {
+                effect.deferred_receipts += plan.remaining;
+                continue;
+            }
+        } else if expenses.contains(&plan.id) {
+            if !plan.amount.is_sign_negative() || plan.remaining.is_zero() {
+                return Err(bad("Выберите неисполненные расходные планы."));
+            }
+            seen.insert(plan.id);
+            let extra = stress_amount(plan.remaining, case.expense_increase_bps);
+            effects.entry(plan.currency).or_default().extra_expenses += extra;
+            plan.remaining += extra;
+            plan.amount = -plan.remaining;
+        }
+        stressed.push(plan);
+    }
+    if seen != ids {
+        return Err(bad(
+            "План отсутствует в выбранном варианте или уже заменён.",
+        ));
+    }
+    let projection = project_with_transfers(accounts, &stressed, reserves, date, transfers)?;
+    let effects: Vec<_> = effects.into_iter().map(|(currency, row)| {
+        let money = |value| Money::new(value, currency);
+        json!({"currency":currency,"lost_receipts":money(row.lost_receipts),
+            "deferred_receipts":money(row.deferred_receipts),"extra_expenses":money(row.extra_expenses),
+            "closing_cash_delta":money(-row.lost_receipts-row.deferred_receipts-row.extra_expenses)})
+    }).collect();
+    Ok(
+        json!({"assumptions":case,"projection":projection,"cash_effects":effects,
+        "basis":"cash_sensitivity_only","contract_effects":false}),
+    )
+}
+
+pub(super) fn stress(
+    cases: &[StressCase],
+    accounts: &[Account],
+    plans: &[Plan],
+    reserves: &BTreeMap<Currency, Decimal>,
+    date: NaiveDate,
+    through: NaiveDate,
+    transfers: &[Transfer],
+) -> Result<Vec<Value>, ApiError> {
+    if cases.len() > 5 {
+        return Err(ApiError::Bad("Не более пяти стресс-вариантов.".into()));
+    }
+    cases
+        .iter()
+        .map(|case| stress_case(case, accounts, plans, reserves, date, through, transfers))
+        .collect()
 }
 
 #[cfg(test)]

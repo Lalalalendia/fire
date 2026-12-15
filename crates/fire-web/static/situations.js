@@ -1,6 +1,8 @@
 import {node,field,button,form,fields,table,pages,today} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
 import {scenarioPanel} from "./situation-scenarios.js";
+import {graphPanel} from "./situation-graph.js";
+import {stressPanel} from "./situation-scenario-editors.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -495,6 +497,7 @@ function liquidityPanel(parent,state,snapshot){
           row.due_on<data.as_of?"Просроченный расход на дату факта":"По сроку"
         ]));output.append(detail);
       }
+      if(data.plans.length)stressPanel(output,state,snapshot,data);
       reconciliationSummary(output,data);
       if(data.warnings.length||data.distributed_warnings.length){
         output.append(node("h4","Ограничения прогноза"));
@@ -547,6 +550,7 @@ function details(parent,state){
   const membership=node("section",undefined,"panel parameters stack");membership.id="situation-members";
   membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
   linkRows(parent,snapshot);
+  graphPanel(parent,snapshot,relations,sourceName);
   balancePanel(parent,state,snapshot);
   liquidityPanel(parent,state,snapshot);
   scenarioPanel(parent,state,snapshot);

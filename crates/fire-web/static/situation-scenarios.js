@@ -1,5 +1,6 @@
 import {node,field,button,form,fields,table,today,money,decimal} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
+import {distributedEditor,marketEditor,scenarioStressControls,stressResults} from "./situation-scenario-editors.js";
 
 const kinds={replace_plan:"Изменить сумму / срок плана",omit_plan:"Исключить план из варианта",
   add_flow:"Добавить денежное событие",transfer:"Перевести между своими счетами"};
@@ -74,6 +75,11 @@ function comparison(output,data){
       output.append(detail);
     }
   }
+  for(const row of (data.scenario.existing_effects??[]).filter(r=>r.details.kind==="market")){
+    const d=row.details,section=node("details");section.append(node("summary",row.label+" · Портфель и маржа: результаты"));
+    table(section,["Показатель","База","Вариант"],[["Стоимость бумаг",fmt(d.portfolio.baseline.closing.valued_market_by_currency[row.cash_delta.currency]),fmt(d.portfolio.alternative.closing.valued_market_by_currency[row.cash_delta.currency])],...(d.margin?[
+      ["Основной долг",fmt(d.margin.baseline.closing_principal),fmt(d.margin.alternative.closing_principal)],["Неоплаченные начисления",fmt(d.margin.baseline.closing_unpaid_fees),fmt(d.margin.alternative.closing_unpaid_fees)],["Запас обеспечения",fmt(d.margin.baseline.coverage_after_fees),fmt(d.margin.alternative.coverage_after_fees)],["Стрессовый запас",fmt(d.margin.baseline.stressed_coverage_after_fees),fmt(d.margin.alternative.stressed_coverage_after_fees)]]:[])]);output.append(section);
+  }
   if(data.scenario.distributed_effects?.length){
     output.append(node("h4","Распределённые кредиты: результаты"),node("p","Резерв учитывает максимальную сумму средств участников, удерживаемых в каждом графике. Это консервативный постоянный резерв, не поминутный доступный остаток.","muted-copy"));
     for(const row of data.scenario.distributed_effects){
@@ -97,9 +103,25 @@ function comparison(output,data){
           }));
         section.append(detail);
       }
+      if(row.credit_risk){
+        const risk=row.credit_risk,detail=node("details");detail.append(node("summary","Риск невозврата требований"));
+        table(detail,["Показатель","База","Вариант"],[["Номинальные требования",fmt(risk.baseline.nominal),fmt(risk.alternative.nominal)],["Оценка возврата",fmt(risk.baseline.recoverable),fmt(risk.alternative.recoverable)],["Условное обесценение",fmt(risk.baseline.impairment),fmt(risk.alternative.impairment)]]);
+        detail.append(node("p","Изменение капитала при одинаковых долях возврата: "+fmt(risk.capital_delta_under_same_assumptions)+" · потери относительно номинала варианта: "+fmt(risk.alternative_capital_adjustment)));
+        detail.append(node("p","Юридические требования, банковский долг и денежные потоки не изменяются.","muted-copy"));section.append(detail);
+      }
+      for(const [label,points] of [["Базовые условия",row.baseline_points],["Альтернативные условия",row.alternative_points]]){
+        const events=(points??[]).filter(p=>p.rate_change||p.refinance);
+        if(events.length){
+          const detail=node("details");detail.append(node("summary",label+" · изменения договора"));
+          table(detail,["Дата","Операция","Новая ставка, %","Закрытие старого банка","Комиссия"],events.map(p=>[
+            p.date,p.refinance?"Рефинансирование":"Изменение ставки",p.rate_change?.annual_percent??p.refinance_rate??"—",
+            p.refinance?fmt(p.refinance.new_principal):"—",p.refinance?fmt(p.refinance.owner_cash_fee):"—"]));section.append(detail);
+        }
+      }
       output.append(section);
     }
   }
+  stressResults(output,data.scenario.stress_cases??[]);
   if(data.scenario.transfers.length){
     output.append(node("p","Переводы между своими счетами сохраняют общий остаток. Если счёт-источник уходит в минус, такой вариант требует дополнительного финансирования."));
   }
@@ -313,92 +335,6 @@ function existingEditor(parent,request,data,stale){
   return rows;
 }
 
-function distributedEditor(parent,state,request,data,stale){
-  const sources=(data.scenario.distributed_sources??[]).filter(row=>!row.future_actuals);
-  const accounts=data.scenario.accounts,byId=new Map(sources.map(row=>[row.id,row]));
-  const rows=node("div",undefined,"stack");rows.id="situation-distributed-amendments";
-  const name=id=>state.catalog?.person?.find(row=>row.id===id)?.label??
-    state.snapshot?.members.find(row=>row.kind==="person"&&row.id===id)?.label??id;
-  function add(){
-    if(rows.children.length>=10)return;
-    const row=node("div",undefined,"event-editor stack");
-    const loan=field(row,"distributed_loan","Распределённый кредит",{options:[...empty,...sources.map(s=>[s.id,s.label+" · "+formatMoney(s.opening.bank_principal)])]});
-    const body=node("div",undefined,"stack");row.append(body);
-    function build(){
-      body.replaceChildren();
-      const source=byId.get(loan.value);
-      if(!source){row.read=()=>{throw Error("Выберите распределённый кредит.");};return;}
-      const currency=source.currency,available=accounts.filter(a=>a.opening.currency===currency);
-      const account=field(body,"distributed_account","Счёт заёмщика",{options:[...empty,...available.map(a=>[a.id,a.label])]});
-      const matched=node("div",undefined,"stack");body.append(matched);
-      function choosePlans(){
-        matched.replaceChildren(node("strong","Исходные планы этого кредита"));
-        for(const plan of data.plans.filter(p=>p.account_id===account.value&&p.due_on>request.as_of&&p.currency===currency)){
-          const label=node("label",undefined,"inline-field"),check=node("input");
-          check.type="checkbox";check.dataset.distributedPlan=plan.id;check.checked=source.linked_plan_ids.includes(plan.id);
-          label.append(check,node("span",plan.due_on+" · "+plan.label+" · "+formatMoney({amount:plan.amount,currency})));
-          matched.append(label);
-        }
-        matched.append(node("p","Выберите все планы, соответствующие исходному графику взносов и банковских платежей. Сервер сверит суммы по датам и направлениям.","muted-copy"));
-      }
-      account.addEventListener("change",choosePlans);choosePlans();
-      function steps(title,key){
-        const panel=node("div",undefined,"stack");panel.append(node("h4",title));
-        const list=node("div",undefined,"stack");list.dataset.distributedSteps=key;panel.append(list);
-        function addStep(){
-          if(list.children.length>=60)return;
-          const item=node("div",undefined,"event-editor stack");
-          const date=field(item,"distributed_date","Дата операций",{type:"date",value:shift(request.as_of,1)});
-          date.min=shift(request.as_of,1);date.max=request.through;
-          const owner=field(item,"distributed_owner","Средства заёмщика на платёж",{value:"0"});
-          const target=field(item,"distributed_target","Кому направить тело аванса",{options:[["","Пропорционально"],...source.participants.map(p=>[p.participant_id,p.label??name(p.participant_id)])],required:false});
-          const people=node("div",undefined,"stack");item.append(people);
-          function addPerson(){
-            if(people.children.length>=source.participants.length)return;
-            const person=node("div",undefined,"event-editor stack"),receiptId=crypto.randomUUID();
-            const select=field(person,"distributed_person","Участник",{options:[...empty,...source.participants.map(p=>[p.participant_id,(p.label??name(p.participant_id))+" · остаток "+formatMoney(p.unapplied)])]});
-            const receipt=field(person,"distributed_receipt","Полученный взнос",{value:"0"});
-            const funding=field(person,"distributed_funding","Из средств участника в банк",{value:"0"});
-            const principal=field(person,"distributed_reimburse_principal","Возврат аванса заёмщику: тело",{value:"0"});
-            const interest=field(person,"distributed_reimburse_interest","Возврат аванса: ранее оплаченные проценты",{value:"0"});
-            person.read=()=>({participant_id:select.value,id:receiptId,receipt:decimal(receipt.value),funding:decimal(funding.value),
-              principal:decimal(principal.value),interest:decimal(interest.value)});
-            person.append(button("Убрать участника",()=>{person.remove();stale();}));
-            people.append(person);stale();
-          }
-          if(source.participants.length)item.append(button("+ Взнос или возмещение участника",addPerson));
-          item.read=()=>{
-            const participants=[...people.children].map(p=>p.read());
-            if(new Set(participants.map(p=>p.participant_id)).size!==participants.length)throw Error("Участник указан повторно.");
-            const ownerFunding=decimal(owner.value),day=date.value;
-            const funding=participants.filter(p=>p.funding!=="0").map(p=>({participant_id:p.participant_id,amount:money(p.funding,currency)}));
-            const receipts=participants.filter(p=>p.receipt!=="0").map(p=>({id:p.id,participant_id:p.participant_id,date:day,kind:"receipt",amount:money(p.receipt,currency)}));
-            const reimbursements=participants.filter(p=>p.principal!=="0"||p.interest!=="0").map(p=>({participant_id:p.participant_id,date:day,principal:money(p.principal,currency),interest:money(p.interest,currency)}));
-            return {date:day,receipts,reimbursements,payment:ownerFunding!=="0"||funding.length?{
-              date:day,owner_funding:money(ownerFunding,currency),participant_funding:funding,owner_principal_target:target.value||null
-            }:null};
-          };
-          item.append(button("Убрать дату",()=>{item.remove();stale();}));
-          list.append(item);stale();
-        }
-        panel.append(button("+ Добавить дату операций",addStep));body.append(panel);
-        return ()=>[...list.children].map(item=>item.read()).sort((a,b)=>a.date.localeCompare(b.date));
-      }
-      const baseline=steps("Базовый график","baseline"),alternative=steps("Альтернативный график","alternative");
-      row.read=()=>({loan_id:source.id,account_id:account.value,
-        baseline_plan_ids:[...matched.querySelectorAll("input:checked")].map(el=>el.dataset.distributedPlan),
-        baseline:baseline(),alternative:alternative()});
-    }
-    loan.addEventListener("change",build);build();
-    row.append(button("Убрать расчёт кредита",()=>{row.remove();stale();}));
-    rows.append(row);stale();
-  }
-  rows.addEventListener("input",stale);rows.addEventListener("change",stale);
-  parent.append(node("h4","Распределённые кредиты"),node("p","Сравните взносы участников, банковские платежи и возврат личных авансов. Если базовых платежей нет, оставьте базовый график пустым. Не дублируйте эти операции вручную. Все расчёты условны.","muted-copy"),rows);
-  if(sources.length&&request.through>request.as_of)parent.append(button("+ Сравнить распределённый кредит",add));
-  return rows;
-}
-
 function edits(parent,state,data,request,endpoint,output,saved){
   const accounts=data.scenario.accounts,plans=data.plans;
   const byAccount=new Map(accounts.map(row=>[row.id,row]));
@@ -409,23 +345,32 @@ function edits(parent,state,data,request,endpoint,output,saved){
   const token=data.scenario.baseline_token;
   const alive=()=>state.active()&&parent.isConnected;
   const rows=node("div",undefined,"stack");rows.id="situation-scenario-changes";
-  let productRows,amendmentRows,distributedRows;
+  let productRows,amendmentRows,distributedRows,marketRows;
   const el=form(parent,"situation-scenario-edit","Изменения только в варианте",el=>state.run(async()=>{
     const changes=[...rows.children].map(row=>row.read());
     const products=[...productRows.children].map(row=>row.read());
-    const amendments=[...amendmentRows.children].map(row=>row.read());
+    const amendments=[...amendmentRows.children,...marketRows.children].map(row=>row.read());
     const distributed_amendments=[...distributedRows.children].map(row=>row.read());
     output.replaceChildren(node("p","Сравнение вариантов…"));
     try{
-      const answer=await state.api(endpoint,{...request,baseline_token:token,changes,products,amendments,distributed_amendments});
-      if(!alive())return;
-      comparison(output,answer);
-      await saveControls(output,state,answer,{...request,changes,products,amendments,distributed_amendments},saved);
+      const assumptions={...request,changes,products,amendments,distributed_amendments};
+      const answer=await state.api(endpoint,{...assumptions,baseline_token:token});
+      await renderCalculated(answer,assumptions);
     }catch(error){
       if(alive())output.replaceChildren(node("p","Сравнение не выполнено. Если исходные данные изменились, загрузите базу заново."));
       throw error;
     }
   }));
+  async function renderCalculated(answer,assumptions){
+    if(!alive())return;
+    comparison(output,answer);
+    scenarioStressControls(output,state,answer,async stress_cases=>{
+      const next={...assumptions,stress_cases};
+      const result=await state.api(endpoint,{...next,baseline_token:token});
+      await renderCalculated(result,next);
+    });
+    await saveControls(output,state,answer,assumptions,saved);
+  }
   function stale(){
     output.replaceChildren(node("p","Вариант изменён. Нажмите «Сравнить сценарии»."));
   }
@@ -480,9 +425,9 @@ function edits(parent,state,data,request,endpoint,output,saved){
   else el.append(node("p","Для альтернативы добавьте собственные денежные счета в ситуацию."));
   productRows=productEditor(el,request,accounts,stale);
   amendmentRows=existingEditor(el,request,data,stale);
-  distributedRows=distributedEditor(el,state,request,data,stale);
+  distributedRows=distributedEditor(el,state,request,data,stale);marketRows=marketEditor(el,request,data,stale);
   el.append(button("Сравнить сценарии",null,"submit"),button("Очистить вариант",()=>{
-    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();comparison(output,data);
+    rows.replaceChildren();productRows.replaceChildren();amendmentRows.replaceChildren();distributedRows.replaceChildren();marketRows.replaceChildren();comparison(output,data);
   }));
 }
 

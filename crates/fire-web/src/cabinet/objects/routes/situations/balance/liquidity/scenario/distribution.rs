@@ -1,3 +1,4 @@
+mod recovery;
 mod replay;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +61,8 @@ pub(super) struct Amendment {
     baseline: Vec<replay::Step>,
     #[serde(default)]
     alternative: Vec<replay::Step>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recovery_stress: Vec<recovery::Assumption>,
 }
 
 pub(super) fn catalog(context: &Context<'_>) -> Result<Vec<Value>, ApiError> {
@@ -220,7 +223,7 @@ pub(super) fn apply(
                     if incoming {
                         "взносы участников"
                     } else {
-                        "оплата банку"
+                        "банковский платёж или комиссия"
                     }
                 ),
                 amount: if incoming { amount } else { -amount },
@@ -234,6 +237,12 @@ pub(super) fn apply(
         let claims = b.receivables.amount - a.receivables.amount;
         let held = b.held.amount - a.held.amount;
         let money = |amount| Money::new(amount, currency);
+        let credit_risk = recovery::compare(
+            &amendment.recovery_stress,
+            a,
+            b,
+            cash + claims - debt - held,
+        )?;
         *output.baseline_reserves.entry(currency).or_default() +=
             baseline.peak_held - baseline.opening_held;
         *output.alternative_reserves.entry(currency).or_default() +=
@@ -243,7 +252,8 @@ pub(super) fn apply(
             "baseline":a,"alternative":b,"baseline_points":baseline.points,"alternative_points":alternative.points,
             "baseline_peak_held":money(baseline.peak_held),"alternative_peak_held":money(alternative.peak_held),
             "cash_delta":money(cash),"bank_debt_delta":money(debt),"receivables_delta":money(claims),
-            "held_liability_delta":money(held),"capital_delta":money(cash+claims-debt-held)}));
+            "held_liability_delta":money(held),"capital_delta":money(cash+claims-debt-held),
+            "credit_risk":credit_risk}));
     }
     Ok(output)
 }

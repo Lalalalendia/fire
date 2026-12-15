@@ -109,9 +109,33 @@ for(const width of [375,1440]){
         await submit("#situation-date",{on:"2026-01-10"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-01-10: 1 из 1")));
+        await run(person=>{
+            const select=document.querySelector("#situation-graph-focus");
+            select.value="person:"+person;
+            select.dispatchEvent(new Event("change",{bubbles:true}));
+        },person);
+        assert.equal(await run(()=>document.querySelectorAll("#situation-graph [data-graph-edge]").length),1);
+        assert.equal(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").dataset.direction),"out");
+        assert.ok(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").hasAttribute("marker-end")));
+        await layout("relationship-graph");
+        await run(asset=>{
+            const target=[...document.querySelectorAll("#situation-graph [data-graph-node]")]
+                .find(row=>row.dataset.graphNode==="object:"+asset);
+            target.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+        },asset);
+        assert.equal(await run(()=>document.querySelector("#situation-graph-focus").value),"object:"+asset);
+        assert.equal(await run(()=>document.querySelector("#situation-graph [data-graph-edge]").dataset.direction),"in");
+        await run(()=>{
+            const filter=document.querySelector("#situation-graph-filter");
+            filter.value="collateral";filter.dispatchEvent(new Event("change",{bubbles:true}));
+        });
+        assert.ok(await run(()=>document.querySelector("#situation-graph-frame").textContent.includes("Связей по выбранному фильтру нет")));
+        assert.equal((await api(path)).revision,1);
         await submit("#situation-date",{on:"2026-02-01"});
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-02-01: 1 из 2')","End exclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-02-01: 0 из 1")));
+        assert.equal(await run(()=>document.querySelectorAll("#situation-graph [data-graph-edge]").length),0);
+        assert.equal(await run(()=>document.querySelector("#situation-graph-focus").options.length),1);
         await submit("#situation-edit",{label:"Ситуация изменена",description:"Вторая версия",starts_on:"2026-01-01",archived:false});
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Saved revision");
         assert.equal((await api(path)).revision,2);
@@ -122,6 +146,9 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Личное финансирование")));
+        await submit("#situation-date",{on:"2026-01-10"});
+        await wait("document.querySelector('#situation-graph').textContent.includes('экономических связей: 1')","Historical graph");
+        assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
         await wait("document.querySelector('#situation-timeline-result').textContent.includes('Исторический состав')","Historical timeline provenance");
         await layout("history");
@@ -229,7 +256,7 @@ for(const width of [375,1440]){
         const distBank=randomUUID(),dist=randomUUID(),distSit=randomUUID();
         const me=(await api("/people"))[0].id;
         const money=amount=>({amount:String(amount),currency:"RUB"});
-        const horizon=new Date(new Date(today+"T00:00:00Z").getTime()+86400000).toISOString().slice(0,10);
+        const horizon=new Date(new Date(today+"T00:00:00Z").getTime()+3*86400000).toISOString().slice(0,10);
         await api("/objects",{id:distBank,kind:"loan",label:"Кредит участников"});
         await api("/distributed-loans",{id:dist,bank_object_id:distBank,label:"Распределённый кредит в сценарии",terms:{
             owner:{owner_id:me,loan:{principal:money(1000),shares:[{participant_id:person,principal:money(1000)}],
@@ -266,6 +293,18 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("900,00")));
         assert.equal((await api("/distributed-loans/"+dist)).revision,1);
         await layout("distributed-scenario");
+        await run(day=>{
+            const panel=document.querySelector('[data-distributed-steps="alternative"]').parentElement;
+            [...panel.querySelectorAll("button")].find(el=>el.textContent==="+ Рефинансировать кредит").click();
+            const row=panel.querySelector('[data-distributed-contract="refinance"]');
+            const assign=(name,value)=>{const input=row.querySelector("[name="+name+"]");input.value=value;input.dispatchEvent(new Event("input",{bubbles:true}));};
+            assign("contract_date",day);assign("contract_rate","0");assign("contract_payoff","900");assign("contract_fee","10");
+        },new Date(new Date(today+"T00:00:00Z").getTime()+2*86400000).toISOString().slice(0,10));
+        await submit("#situation-scenario-edit",{});
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Альтернативные условия · изменения договора')","Refinance comparison");
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Рефинансирование")));
+        assert.equal((await api("/distributed-loans/"+dist)).revision,1);
+        await layout("distributed-refinance");
         assert.deepEqual(b.errors,[]);
         console.log(width+"px situations: create, date, edit, history, navigation and logout PASS");
     }finally{await b.close();}

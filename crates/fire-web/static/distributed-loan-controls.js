@@ -48,7 +48,14 @@ export function table(parent,head,rows){
   for(const row of rows){
     const tr=node("tr");
     for(const value of row){
-      const td=node("td");if(value instanceof Node)td.append(value);else td.textContent=value??"—";tr.append(td);
+      const td=node("td");
+      if(value instanceof Node)td.append(value);else{
+        td.textContent=value??"—";
+        // Dates and formatted money must not split inside narrow columns.
+        if(typeof value==="string"&&(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)||
+          /^-?[0-9][0-9\s]*,[0-9]{2,}\s+(?:[A-Z]{3}|[₽$€])$/.test(value)))td.classList.add("data");
+      }
+      tr.append(td);
     }
     tbody.append(tr);
   }

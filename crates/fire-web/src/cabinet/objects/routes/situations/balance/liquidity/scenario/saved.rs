@@ -14,7 +14,7 @@ const MAX_VERSIONS: i64 = 32;
 const MAX_SCENARIOS: i64 = 32;
 const MAX_SITUATION_ROWS: i64 = 128;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
-const VERSION: &str = "sit-07e-v1";
+const VERSION: &str = "sit-10-v1";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

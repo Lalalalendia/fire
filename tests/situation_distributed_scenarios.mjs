@@ -185,6 +185,11 @@ assert.deepEqual(await get("/export"),before,"Preview must not modify any loan, 
 const refiSaved=await post(path+"/scenarios",{id:randomUUID(),scenario_revision:0,label:"Рефинансирование",request:refiRequest});
 assert.deepEqual(refiSaved.result,refi);
 assert.deepEqual((await get(path+"/scenarios/"+refiSaved.id)).result,refi);
+// Saved scenario retains the exact calculation. Later plan matches invalidate the baseline.
+const id=randomUUID(),saved=await post(path+"/scenarios",{id,scenario_revision:0,label:"Досрочное погашение",request});
+assert.deepEqual(saved.result,result);
+assert.deepEqual(saved.assumptions.distributed_amendments[0].baseline_plan_ids,amendment.baseline_plan_ids);
+
 // Compose an ordinary loan with the same distributed borrower account.
 const ordinary=await object("loan","Обычный кредит в общем финансировании");
 await post("/objects/"+ordinary,{revision:1,label:"Обычный кредит в общем финансировании",archived:false,
@@ -222,16 +227,18 @@ await call(jointPreview,422,{cookie,body:{...jointRequest,distributed_amendments
     {...amendment,baseline_plan_ids:[receiptPlan,fundingPlan.id]}]}});
 assert.deepEqual(await get("/export"),jointBefore);
 
-// Saved scenario retains the exact calculation. Later plan matches invalidate the baseline.
-const id=randomUUID(),saved=await post(path+"/scenarios",{id,scenario_revision:0,label:"Досрочное погашение",request});
-assert.deepEqual(saved.result,result);
-assert.deepEqual(saved.assumptions.distributed_amendments[0].baseline_plan_ids,amendment.baseline_plan_ids);
+// The new ordinary loan changes the shared account's plans, so the
+// original baseline token is stale even before the partial bank match.
+await call(preview,409,{cookie,body:request});
+const beforeMatch=await post(preview,base);
+const matchedRequest={...request,baseline_token:beforeMatch.scenario.baseline_token};
+await post(preview,matchedRequest);
 const expense=(await post("/accounts",{kind:"expense",label:"Банк",currency:"RUB"})).id;
 const op=randomUUID();
 await post("/operations",{id:op,happened_on:today,label:"Частичная оплата",
     entries:[{account_id:account,amount:"-50"},{account_id:expense,amount:"50"}]});
 await post("/plans/"+bankPlan+"/match",{operation_id:op,amount:"50"});
-await call(preview,409,{cookie,body:request});
+await call(preview,409,{cookie,body:matchedRequest});
 const fresh=await post(preview,base);
 await call(preview,422,{cookie,body:{...request,baseline_token:fresh.scenario.baseline_token}});
 assert.deepEqual((await get(path+"/scenarios/"+id)).result,result);

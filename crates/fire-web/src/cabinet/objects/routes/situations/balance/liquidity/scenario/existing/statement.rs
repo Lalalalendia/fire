@@ -11,7 +11,7 @@ use super::{ApiError, Change, Context, Effect, Plan, Source, account_currency, g
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(in super::super) struct Request {
     account_id: Uuid,
     input: StatementDebtInput,
 }

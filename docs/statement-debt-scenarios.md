@@ -34,3 +34,9 @@ by another adapter. Replace only changed cash schedules, with stable
 generated identities. Original data, journals and contract plans remain
 untouched. The UI preloads linked payment amounts but requires explicit
 charge assumptions. Saved SITUATION scenarios retain the model input.
+
+The PostgreSQL fixture uses two manual products and one legacy loan on
+one account. It checks exact separate debt/cash/capital deltas, explicit
+charges and conditional rate, unchanged plans, profile isolation, stale
+tokens, partial matches and immutable scenario history. The browser
+fixture configures both paths from linked payments at 375 and 1440 px.

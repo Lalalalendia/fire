@@ -85,7 +85,7 @@ pub(super) async fn load(
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Amendment {
+pub(in super::super) struct Amendment {
     pub(super) baseline: PortfolioScenarioPath,
     pub(super) alternative: PortfolioScenarioPath,
     margin: Option<funding::Amendment>,

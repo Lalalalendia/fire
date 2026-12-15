@@ -31,6 +31,7 @@ mod portfolio;
 mod portfolio_scenario;
 mod saved_strategy;
 mod savings;
+mod statement_debt;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
@@ -112,6 +113,10 @@ pub use money::{CalculationError, Currency, Money, allocate_balance, allocate_mo
 pub use savings::{
     SavingsCredit, SavingsInput, SavingsMovement, SavingsPayment, SavingsRateChange, SavingsValue,
     calculate_savings, calculate_savings_from_ledger, calculate_savings_with_plans,
+};
+pub use statement_debt::{
+    StatementDebtComparison, StatementDebtInput, StatementDebtPath, StatementDebtPoint,
+    StatementDebtProjection, StatementDebtRate, StatementDebtStep, compare_statement_debt,
 };
 pub use utility::{UtilityCharge, UtilityInput, UtilityQuantity, calculate_utility};
 

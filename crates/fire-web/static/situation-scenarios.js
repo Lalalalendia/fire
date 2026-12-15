@@ -1,6 +1,6 @@
 import {node,field,button,form,fields,table,today,money,decimal} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
-import {distributedEditor,marketEditor,scenarioStressControls,stressResults} from "./situation-scenario-editors.js";
+import {distributedEditor,marketEditor,scenarioStressControls,stressResults,statementDebtEditor,statementDebtResults} from "./situation-scenario-editors.js";
 
 const kinds={replace_plan:"Изменить сумму / срок плана",omit_plan:"Исключить план из варианта",
   add_flow:"Добавить денежное событие",transfer:"Перевести между своими счетами"};
@@ -85,6 +85,7 @@ function comparison(output,data){
       output.append(detail);
     }
   }
+  statementDebtResults(output,data.scenario.existing_effects??[]);
   for(const row of (data.scenario.existing_effects??[]).filter(r=>r.details.kind==="market")){
     const d=row.details,section=node("details");section.append(node("summary",row.label+" · Портфель и маржа: результаты"));
     table(section,["Показатель","База","Вариант"],[["Стоимость бумаг",fmt(d.portfolio.baseline.closing.valued_market_by_currency[row.cash_delta.currency]),fmt(d.portfolio.alternative.closing.valued_market_by_currency[row.cash_delta.currency])],...(d.margin?[
@@ -278,7 +279,7 @@ function existingEditor(parent,request,data,stale){
   const accounts=data.scenario.accounts;
   const future=request.through>request.as_of;
   const sources=(data.scenario.existing_sources??[]).filter(row=>!row.future_actuals&&
-    (row.kind==="property"||(future&&row.loan_account_eligible)));
+    (row.kind==="property"||(future&&(row.loan_account_eligible||row.statement_debt_eligible))));
   const byId=new Map(sources.map(row=>[row.id,row]));
   const rows=node("div",undefined,"stack");rows.id="situation-scenario-amendments";
   const choices=[...empty,...sources.map(row=>[row.id,row.label+" · "+formatMoney(row.value)])];
@@ -298,7 +299,9 @@ function existingEditor(parent,request,data,stale){
         row.read=()=>{throw Error("Выберите существующий продукт.");};return;
       }
       const currency=source.value.currency,object_id=source.id;
-      if(source.kind!=="property"){
+      if(source.statement_debt_eligible){
+        row.read=statementDebtEditor(detail,source,request,accounts);
+      }else if(source.kind!=="property"){
         const rateDate=dateField("amend_rate_date","Изменение ставки с",true);
         const rate=field(detail,"amend_rate","Новая годовая ставка, %",{required:false});
         const earlyDate=dateField("amend_early_date","Дата досрочного взноса",true);
@@ -339,7 +342,7 @@ function existingEditor(parent,request,data,stale){
   }
   rows.addEventListener("input",stale);rows.addEventListener("change",stale);
   parent.append(node("h4","Изменения существующих продуктов"),
-    node("p","Доступны собственные кредиты с датированным графиком и недвижимость с оценкой на дату факта. Распределённые кредиты и общая собственность пока не изменяются.","muted-copy"),rows);
+    node("p","Доступны собственные датированные кредиты, долги по выпискам и недвижимость с оценкой на дату факта. Распределённые кредиты и маржа имеют отдельные редакторы.","muted-copy"),rows);
   if(sources.length)parent.append(button("+ Изменить существующий продукт",add));
   else parent.append(node("p","Нет подходящих продуктов. Проверьте оценки, состав и привязку графика."));
   return rows;

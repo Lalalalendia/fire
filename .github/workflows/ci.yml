@@ -70,6 +70,7 @@ jobs:
           node tests/situation_balance.mjs
           node tests/situation_liquidity.mjs
           node tests/situation_existing_products.mjs
+          node tests/situation_statement_debt.mjs
           node tests/situation_distributed_scenarios.mjs
           node tests/situation_market_scenarios.mjs
           node tests/situation_stress.mjs

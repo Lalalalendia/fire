@@ -68,4 +68,18 @@ const exported=(await call("/export",200,{cookie})).data;
 assert.equal(exported.schedule_bindings.length,2);
 assert.equal(exported.object_plans.length,3);
 assert.ok(exported.object_plans.every(p=>p.generated));
+// A partially reconciled plan blocks removal; unmatched generated plans disappear atomically.
+await call("/objects/"+loanId+"/remove",422,{cookie,body:{revision:5}});
+assert.deepEqual((await plans()).map(p=>p.id).sort(),list.map(p=>p.id).sort());
+const depositRevision=(await call("/objects/"+depositId,200,{cookie})).data.revision;
+const beforeDelete=await call("/export",200,{cookie});
+const deleted=(await call("/objects/"+depositId+"/remove",200,{cookie,body:{revision:depositRevision}})).data;
+assert.equal(deleted.removed_plans,1);
+await call("/objects/"+depositId,404,{cookie});
+assert.equal((await plans()).length,2);
+const afterDelete=(await call("/export",200,{cookie})).data;
+assert.deepEqual(afterDelete.operations,beforeDelete.data.operations);
+assert.deepEqual(afterDelete.entries,beforeDelete.data.entries);
+assert.ok(!afterDelete.schedule_bindings.some(row=>row.object_id===depositId));
+
 console.log("Object schedules: single plan source, date/currency/account binding, idempotent regeneration, protected partial reconciliation, person calendars, export passed.");

@@ -5,7 +5,9 @@ use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 
-use super::{Cabinet, bills, create, list, load, margins, movements, ownership, schedules, update};
+use super::{
+    Cabinet, bills, create, list, load, margins, movements, ownership, remove, schedules, update,
+};
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
@@ -192,4 +194,8 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
         .route("/api/v1/cabinet/objects", get(list).post(create))
         .route("/api/v1/cabinet/objects/{id}", get(load).post(update))
+        .route(
+            "/api/v1/cabinet/objects/{id}/remove",
+            axum::routing::post(remove),
+        )
 }

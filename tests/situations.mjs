@@ -226,4 +226,11 @@ assert.deepEqual([...new Set(exported.financial_situation_links.map(row=>row.rev
 assert.deepEqual((await call("/export",200,{cookie:other})).data.financial_situation_links,[]);
 for(const k of ["objects","people","distributed_loans","distributed_loan_revisions","portfolios","operations","entries"])
     assert.deepEqual(exported[k],financialBefore[k],k+" changed by economic links");
+// Historical references, a distributed loan and portfolio margin must not be cascaded away.
+for(const object of [property,bank,portfolio]){
+    const revision=(await call("/objects/"+object,200,{cookie})).data.revision;
+    await call("/objects/"+object+"/remove",422,{cookie,body:{revision}});
+}
+assert.deepEqual((await call("/export",200,{cookie})).data.objects,exported.objects);
+
 console.log("Situation links: six directed types, typed ownership, membership intervals, preserved omitted links, immutable revisions and no financial writes PASS");

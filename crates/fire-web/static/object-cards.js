@@ -76,3 +76,32 @@ export function renderCardPreview(container,object,portfolioRows=null) {
   }
   if(!container.children.length)container.hidden=true;
 }
+
+// Destructive changes require explicit confirmation of the saved object.
+export function setupObjectRemoval(button,getObject,api,report) {
+  button.addEventListener("click",async()=>{
+    const object=getObject();
+    if(!object||button.disabled)return;
+    const dialog=el("dialog");dialog.id="remove-object-dialog";dialog.className="panel parameters stack";
+    dialog.setAttribute("aria-labelledby","remove-object-title");
+    const title=el("h2","Удалить «"+object.label+"»?");title.id="remove-object-title";
+    const note=el("p","Объект, его настройки, оценки и несопоставленные планы будут удалены без восстановления. Записи журнала, счета и портфели сохранятся. При наличии связанных фактических платежей или защищённой истории удаление будет запрещено.");
+    const actions=el("div");actions.className="object-form-actions";
+    const cancel=el("button","Отмена");cancel.id="cancel-remove-object";cancel.type="button";cancel.className="secondary";cancel.autofocus=true;
+    const confirm=el("button","Удалить навсегда");confirm.id="confirm-remove-object";confirm.type="button";confirm.className="primary";
+    cancel.addEventListener("click",()=>dialog.close());
+    confirm.addEventListener("click",()=>dialog.close("delete"));
+    actions.append(cancel,confirm);dialog.append(title,note,actions);document.body.append(dialog);
+    button.disabled=true;
+    try{
+      const accepted=await new Promise(resolve=>{
+        dialog.addEventListener("close",()=>resolve(dialog.returnValue==="delete"),{once:true});
+        dialog.showModal();
+      });
+      if(!accepted||getObject()!==object)return;
+      await api("/objects/"+encodeURIComponent(object.id)+"/remove",{revision:object.revision});
+      location.replace("/cabinet#objects");
+    }catch(error){report(error.message,true);}
+    finally{dialog.remove();button.disabled=false;button.focus();}
+  });
+}

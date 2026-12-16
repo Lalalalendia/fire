@@ -1,7 +1,7 @@
 import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
 import {showSituations,clearSituations} from "./situations.js";
 import {renderFields, readSettings, renderResult} from "./object-settings.js";
-import {cardStatus, renderCardPreview} from "./object-cards.js";
+import {cardStatus, renderCardPreview, setupObjectRemoval} from "./object-cards.js";
 import {showMovements} from "./object-movements.js";
 import {showBills, clearBills} from "./object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "./object-assets.js";
@@ -568,6 +568,7 @@ handle(objectForm,async fields=>{
     heading.tabIndex=-1;heading.focus();
   }
 },$("object-form-status"));
+setupObjectRemoval($("remove-object"),()=>current,api,report);
 $("archive-object").addEventListener("click",async()=>{
   const button=$("archive-object");button.disabled=true;
   try{

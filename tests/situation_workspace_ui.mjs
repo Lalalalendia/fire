@@ -48,9 +48,10 @@ for(const width of [375,1440]){
             const save=form.querySelector('button[type="submit"]');if(save.disabled)throw Error("Disabled submit: "+selector);save.click();},selector);
     };
     const saved=message=>wait("document.querySelector('#objects-status').textContent.includes("+JSON.stringify(message)+")",message);
-    const capture=async name=>{
+    const capture=async (name,selector=null)=>{
         assert.ok(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),name+" overflow");
-        await b.capture(join(folder,width+"-situation-workspace-"+name+".png"));
+        assert.deepEqual(b.errors,[]);
+        await b.capture(join(folder,width+"-situation-workspace-"+name+".png"),selector);
     };
     try{
         await b.navigate(origin+"/cabinet#situations",visible("#object-access"));
@@ -102,7 +103,8 @@ for(const width of [375,1440]){
             }
         },a,bb);
         assert.ok(await run(()=>document.querySelector("#situation-distribution-rest").textContent.replaceAll(/\s/g,"").includes("150000")));
-        await capture("distribution");
+        await capture("distribution","#situation-distribute");
+        await capture("distribution-shares","#situation-distribution-shares");
         const badDist=randomUUID(),revision=snapshot.revision,distAction={type:"distribute",id:badDist,bank_object_id:bank,bank_revision:bankData.revision,label:"Ошибка распределения"};
         const beforeDist=await api("/export");
         await api(path+"/workspace",{revision,action:{...distAction,shares:[{person_id:a,amount:"1500000.01"}]}},422);
@@ -145,7 +147,7 @@ for(const width of [375,1440]){
         // Attaching the same record must not duplicate it or increment revision.
         await api(path+"/workspace",{revision:snapshot.revision,action:{type:"attach",kind:"distributed_loan",id:dist,valid_from:date}});
         assert.equal((await api(path)).revision,snapshot.revision);
-        await tile("structure");await capture("graph");
+        await tile("structure");await capture("graph","#situation-graph");
         await tile("property");
         const propertyLink=await run(home=>[...document.querySelectorAll("#situation-section-property a")].find(a=>a.href.includes(home))?.getAttribute("href"),home);
         await b.navigate(origin+propertyLink,visible("#product-tiles"));
@@ -159,7 +161,7 @@ for(const width of [375,1440]){
         await wait(visible("#situation-section-distribution"),"Return from distributed loan");
         const after=await api("/export");assert.deepEqual(after.operations,initial.operations);assert.deepEqual(after.entries,initial.entries);
         assert.deepEqual(b.errors,[]);
-        await capture("complete");
+        await capture("complete","#situation-section-distribution");
         console.log(width+"px situation-first: 3 people, 3 properties, 3 bank contracts, one distribution, atomic rollback, legal balance, no double count, return navigation PASS");
     }finally{await b.close();}
 }

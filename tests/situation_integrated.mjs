@@ -172,9 +172,9 @@ for(const width of [375,1440]){
     const visible=selector=>"Boolean(document.querySelector("+JSON.stringify(selector)+")?.getClientRects().length)";
     const idle="document.querySelector('#cabinet-view-situations')?.getAttribute('aria-busy')!=='true'";
     const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
-    const click=(selector,label)=>run((selector,label)=>{
-        const el=[...document.querySelectorAll(selector)].find(e=>e.textContent===label);
-        if(!el||el.disabled)throw Error("Unavailable: "+label);
+    const click=(selector,label=null)=>run((selector,label)=>{
+        const el=[...document.querySelectorAll(selector)].find(e=>label===null||e.textContent===label);
+        if(!el?.getClientRects().length||el.disabled)throw Error("Unavailable: "+selector+" "+label);
         el.click();
     },selector,label);
     const submit=(selector,values)=>run((selector,values)=>{

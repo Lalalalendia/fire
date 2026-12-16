@@ -40,6 +40,11 @@ export function renderCardPreview(container,object,portfolioRows=null) {
   const p=object.preview;
   if(!p||object.archived){container.hidden=true;return;}
   container.hidden=false;
+  if(!object.configured&&!manual.has(object.kind)){
+    const note=debts.has(object.kind)?"Указать условия и остаток долга":object.kind==="cash"?"Подключить денежный счёт":"Указать условия продукта";
+    fact(container,"Следующий шаг",note,null,true);
+    return;
+  }
   if(p.cash){
     fact(container,"Остаток по журналу",formatMoney(p.cash));
   }else if(p.portfolio_linked){

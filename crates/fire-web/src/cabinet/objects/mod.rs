@@ -6,6 +6,7 @@ mod margins;
 mod movements;
 mod ownership;
 mod people;
+mod property;
 mod routes;
 mod schedules;
 
@@ -34,7 +35,7 @@ const KINDS: &[&str] = &[
 ];
 
 pub(super) fn routes() -> Router<Cabinet> {
-    routes::routes()
+    routes::routes().merge(property::routes())
 }
 
 #[derive(Deserialize)]
@@ -59,6 +60,7 @@ async fn list(
          )
          SELECT jsonb_build_object('id',o.id,'kind',o.kind,'label',o.label,'archived',o.archived,
             'configured',o.settings IS NOT NULL OR o.portfolio_linked OR a.id IS NOT NULL,'revision',o.revision,
+            'mortgage_purpose',o.mortgage_purpose,'property_object_id',o.property_object_id,
             'preview',jsonb_build_object(
                 'as_of',$3::date,'portfolio_linked',o.portfolio_linked,
                 'valuation',v.snapshot,'next_event',n.event,
@@ -136,6 +138,7 @@ struct NewObject {
     id: Uuid,
     kind: String,
     label: String,
+    mortgage_purpose: Option<String>,
 }
 
 async fn create(
@@ -149,14 +152,23 @@ async fn create(
     if !KINDS.contains(&request.kind.as_str()) {
         return Err(ApiError::Bad("Выберите тип финансового объекта.".into()));
     }
+    if request.mortgage_purpose.as_deref().is_some_and(|purpose| {
+        request.kind != "mortgage" || !matches!(purpose, "purchase" | "collateral")
+    }) {
+        return Err(ApiError::Bad("Укажите допустимое назначение ипотеки.".into()));
+    }
     let mut tx = cabinet.pool.begin().await?;
-    sqlx::query("INSERT INTO financial_objects (profile_id,id,kind,label) VALUES ($1,$2,$3,$4)")
-        .bind(owner)
-        .bind(request.id)
-        .bind(&request.kind)
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO financial_objects (profile_id,id,kind,label,mortgage_purpose)
+         VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind(owner)
+    .bind(request.id)
+    .bind(&request.kind)
+    .bind(name)
+    .bind(request.mortgage_purpose.as_deref())
+    .execute(&mut *tx)
+    .await?;
     ownership::initial(&mut tx, owner, request.id).await?;
     tx.commit().await?;
     Ok(Json(json!({"id":request.id,"revision":1})))
@@ -173,7 +185,20 @@ async fn load(
         .execute(&mut *tx)
         .await?;
     let row = sqlx::query_scalar::<_, Value>(
-        "SELECT to_jsonb(o)-'profile_id' FROM financial_objects o WHERE profile_id=$1 AND id=$2",
+        "SELECT (to_jsonb(o)-'profile_id') || jsonb_build_object(
+            'linked_property', (SELECT jsonb_build_object(
+                'id',p.id,'label',p.label,'archived',p.archived,'details',p.property_details,
+                'valuation',(SELECT jsonb_build_object('date',v.valued_on,'value',
+                    jsonb_build_object('amount',v.amount::text,'currency',v.currency))
+                    FROM financial_object_valuations v
+                    WHERE v.profile_id=p.profile_id AND v.object_id=p.id
+                      AND v.valued_on<=CURRENT_DATE ORDER BY v.valued_on DESC LIMIT 1))
+                FROM financial_objects p WHERE p.profile_id=o.profile_id AND p.id=o.property_object_id),
+            'linked_mortgages', (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                'id',l.id,'label',l.label,'purpose',l.mortgage_purpose,'archived',l.archived)
+                ORDER BY l.id),'[]'::jsonb) FROM financial_objects l
+                WHERE l.profile_id=o.profile_id AND l.property_object_id=o.id))
+         FROM financial_objects o WHERE o.profile_id=$1 AND o.id=$2",
     )
     .bind(owner)
     .bind(id)
@@ -344,6 +369,8 @@ async fn remove(
              THEN 'Объект связан с распределённым кредитом. Его история защищена.'
            WHEN EXISTS (SELECT 1 FROM financial_margin_links WHERE profile_id=$1 AND portfolio_object_id=$2)
              THEN 'Сначала разберите связанные маржинальные обязательства.'
+           WHEN EXISTS (SELECT 1 FROM financial_objects WHERE profile_id=$1 AND property_object_id=$2)
+             THEN 'Недвижимость связана с ипотекой или залоговым кредитом. Сначала измените связь.'
            WHEN EXISTS (SELECT 1 FROM financial_situation_members WHERE profile_id=$1 AND object_id=$2)
              THEN 'Объект входит в текущую или историческую финансовую ситуацию. Используйте архив.'
            ELSE NULL END",

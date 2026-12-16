@@ -2,6 +2,7 @@ import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js
 import {showSituations,clearSituations} from "./situations.js";
 import {renderFields, readSettings, renderResult} from "./object-settings.js";
 import {cardStatus, renderCardPreview, setupObjectRemoval} from "./object-cards.js";
+import {prepareProductEditor, renderProductWorkspace, openProductSection, clearProductWorkspace, productTitle, productCreateRequest} from "./object-workspace.js";
 import {showMovements} from "./object-movements.js";
 import {showBills, clearBills} from "./object-bills.js";
 import {showAssetsOverview, showAssetValuation, clearAssets} from "./object-assets.js";
@@ -22,14 +23,15 @@ const loadMessage=$("cabinet-load-message"), retryLoad=$("cabinet-load-retry");
 const createDialog=$("object-create"), createForm=$("create-object-form");
 const objectForm=$("object-form"), ownershipForm=$("ownership-form");
 const path=location.pathname.match(/^\/cabinet\/objects\/([^/]+)$/);
-const types={mortgage:"Ипотека",loan:"Кредит",deposit:"Вклад",portfolio:"Инвестиционный портфель",
+const types={mortgage:"Ипотека",secured_loan:"Кредит под залог недвижимости",loan:"Кредит",deposit:"Вклад",portfolio:"Инвестиционный портфель",
   credit_card:"Кредитная карта",installment:"Рассрочка",property:"Недвижимость / аренда",
   income:"Доход",expense:"Расход",cash:"Деньги и счета",savings:"Накопительный счёт",
   margin:"Маржинальное кредитование",other:"Другой объект"};
 const createTitles={...types,income:"Доход / зарплата / фриланс",expense:"Регулярные и разовые расходы"};
 const kindHelp={
   cash:"Наличные, банковский счёт или карта с собственными деньгами. Подключите счёт и ведите его остаток.",
-  mortgage:"Ипотечный договор: остаток долга, график платежей и эффект досрочного погашения.",
+  mortgage:"Покупка недвижимости: условия, график платежей и эффект досрочного погашения.",
+  secured_loan:"Кредит под залог уже имеющейся недвижимости. Актив и долг учитываются отдельно.",
   loan:"Обычный кредит: сумма, ставка, срок и платежи по договору.",
   deposit:"Вклад на определённую сумму и срок с расчётом процентов.",
   savings:"Накопительный счёт: пополнения, снятия и проценты на ежедневный остаток.",
@@ -55,7 +57,7 @@ function objectIcon(kind) {
   icon.setAttribute("viewBox","0 0 24 24");
   icon.setAttribute("aria-hidden","true");
   icon.setAttribute("focusable","false");
-  use.setAttribute("href","#object-icon-"+(Object.hasOwn(types,kind)?kind:"other"));
+  use.setAttribute("href","#object-icon-"+(kind==="secured_loan"?"mortgage":Object.hasOwn(types,kind)?kind:"other"));
   icon.append(use);
   return icon;
 }
@@ -147,7 +149,7 @@ function hidePrivate() {
   if(createDialog.open)createDialog.close();
   clearAssets();clearDaily();
   clearPortfolio();
-  clearBills();
+  clearBills();clearProductWorkspace();
   clearCalendar();
   clearCalendarActivity();
   clearSavedStrategies();clearDistributedLoans();clearSituations();
@@ -310,7 +312,7 @@ function appendObjects(objects) {
     const link=el("a");link.className="panel parameters object-card";link.href="/cabinet/objects/"+encodeURIComponent(object.id);
     const type=el("span");type.className="object-card-type";
     type.append(objectIcon(object.kind));
-    const typeName=types[object.kind];
+    const typeName=productTitle(object,types);
     if(object.label!==typeName)type.append(el("span",typeName));
     const header=el("div");header.className="object-card-header";
     const state=cardStatus(object);
@@ -400,7 +402,7 @@ async function loadDetail(initial=null) {
   current=initial??await detailApi("/objects/"+encodeURIComponent(path[1]));
   const object=current;
   $("page-title").textContent=current.label;
-  $("object-type").textContent=types[current.kind];
+  $("object-type").textContent=productTitle(current,types);
   const parent=$("object-back");
   parent.href=current.margin_link?"/cabinet/objects/"+encodeURIComponent(current.margin_link.portfolio_object_id):"/cabinet";
   parent.textContent=current.margin_link?"← "+current.margin_link.portfolio_label:"← Все объекты";
@@ -414,26 +416,7 @@ async function loadDetail(initial=null) {
   renderFields($("object-fields"),current);
   const result=$("object-result");
   renderResult(result,current.result,current);
-  const contract=current.result?.type==="loan"||current.result?.type==="deposit";
-  const journal=["income","expense","other","property"].includes(current.kind);
-  const savings=current.kind==="savings"&&(!current.settings||current.settings.type==="daily_savings");
-  if(contract||journal||savings||["portfolio","cash"].includes(current.kind)) {
-    let editor=$("loan-editor");
-    if(!editor) {
-      editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";
-      const title=contract?(current.result.type==="loan"?"Условия и настройки кредита":"Условия вклада"):"Название и настройки объекта";
-      objectForm.before(editor);editor.append(el("summary",title),objectForm);
-    }
-    if(contract)editor.before(result);
-    else if(current.kind==="portfolio")editor.before($("object-portfolio"));
-    else if(current.kind==="cash")editor.before($("cash-account"));
-    else if(savings)editor.before($("daily-savings"));
-    else {
-      if(current.kind==="property")editor.before($("property-bills"));
-      editor.before($("object-movements"));
-    }
-    editor.open=false;
-  }
+  prepareProductEditor(current);
   showOwnership(object);
   const reload=()=>{if(alive())return loadDetail();throw staleView();};
   const participants=people;
@@ -464,6 +447,7 @@ async function loadDetail(initial=null) {
     if(!alive())throw staleView();
     const failure=outcomes.find(item=>item.status==="rejected");
     if(failure)throw failure.reason;
+    renderProductWorkspace(object,detailApi,detailReport,reload);
   }finally{
     initializing=false;accountsRequest=null;
   }
@@ -541,7 +525,7 @@ $("new-object").addEventListener("click",()=>{
 $("cancel-create").addEventListener("click",()=>createDialog.close());
 handle(createForm,async fields=>{
   pendingId??=crypto.randomUUID();
-  const created=await api("/objects",{id:pendingId,...fields});
+  const created=await api("/objects",{id:pendingId,...productCreateRequest(fields)});
   createDialog.close();
   location.assign("/cabinet/objects/"+encodeURIComponent(created.id));
 },$("create-status"));
@@ -560,11 +544,13 @@ handle($("add-person"),async fields=>{
   await api("/people",fields);$("add-person").reset();await refresh();report("Человек добавлен.");
 });
 handle(objectForm,async fields=>{
+  const manage=objectForm.dataset.productMode==="manage";
   await api("/objects/"+current.id,{revision:current.revision,label:fields.label,
-    archived:false,settings:readSettings(current,fields)});
+    archived:false,settings:manage?current.settings:readSettings(current,fields)});
   await loadDetail();report("Объект сохранён.");
   const heading=$("object-result").querySelector("h2");
-  if(heading&&["loan","deposit"].includes(current.result?.type)){
+  if(!manage&&heading&&["loan","deposit"].includes(current.result?.type)){
+    openProductSection("result");
     heading.tabIndex=-1;heading.focus();
   }
 },$("object-form-status"));

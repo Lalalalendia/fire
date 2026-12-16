@@ -127,8 +127,8 @@ impl ScheduleState {
         check_amount(due, "платёж по кредиту")?;
         let allocation = self.balance.apply(date.debit, self.money(due))?;
         self.book(date.accrual_through, accrued, &allocation, snapshot);
-        let remaining_interest = (!allocation.remaining_interest.amount.is_zero())
-            .then_some(allocation.remaining_interest);
+        let carry = allocation.remaining_interest;
+        let remaining_interest = (!carry.amount.is_zero()).then_some(carry);
         self.deferred_interest_model |= remaining_interest.is_some();
         Ok(Some(DatedLoanPayment {
             scheduled_on: date.scheduled,
@@ -193,7 +193,19 @@ impl ScheduleState {
                         )
                     }))
                     .collect();
-                let (due, deferred) = scheduled_annuity(&self.balance, &factors);
+                let later = dates.windows(2).map(|pair| {
+                    self.day_count.period_rate(
+                        rate,
+                        pair[0].accrual_through,
+                        pair[1].accrual_through,
+                    )
+                });
+                let discounted = annuity_with_first_interest(
+                    self.balance.principal,
+                    self.balance.interest,
+                    std::iter::once(first.period_rate()).chain(later),
+                );
+                let (due, deferred) = scheduled_annuity(&self.balance, &factors, discounted);
                 self.deferred_interest_model |= deferred;
                 due
             }
@@ -235,12 +247,11 @@ impl ScheduleState {
 // Keep the existing discounted payment when it covers interest at every
 // non-final settlement. Otherwise solve the actual interest-first cash flow
 // in minor units. Unpaid interest is carried separately, never capitalized.
-fn scheduled_annuity(balance: &LoanBalance, factors: &[InterestFactor]) -> (Decimal, bool) {
-    let discounted = annuity_with_first_interest(
-        balance.principal,
-        balance.interest,
-        factors.iter().map(|factor| factor.period_rate()),
-    );
+fn scheduled_annuity(
+    balance: &LoanBalance,
+    factors: &[InterestFactor],
+    discounted: Decimal,
+) -> (Decimal, bool) {
     let (_, shortfall) = projected_balance(balance, factors, discounted);
     if !shortfall {
         return (discounted, false);

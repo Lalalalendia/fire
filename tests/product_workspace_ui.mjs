@@ -114,6 +114,18 @@ for(const width of [375,1440]){
             assert.equal(await b.evaluate("location.hash"),"");
             assert.deepEqual(await api("/export"),stored,"Opening tiles does not write");
         }
+        const long=await add("mortgage","Ипотека · 1,5 млн · 21% · 30 лет",null,"purchase");
+        await detail(long);await open("terms");
+        await submit("#object-form",{principal:"1500000",annual_percent:"21",months:"30",term_unit:"years",balance_on:"2026-12-18",first_payment:"2027-01-18"});
+        await status("Объект сохранён");
+        const longResult=(await api("/objects/"+long)).result;
+        assert.equal(longResult.calculation_model,"dated-loan-v5");
+        assert.equal(longResult.payments.length,360);
+        assert.equal(Number(longResult.payments[0].payment.amount),26293.75);
+        assert.equal(Number(longResult.payments[0].remaining_interest.amount),459.67);
+        assert.equal(Number(longResult.payments.at(-1).remaining.amount),0);
+        assert.ok(await b.evaluate("document.querySelector('#object-result').textContent.includes('без капитализации')"));
+        await b.capture(join(folder,width+"-tiles-long-annuity.png"),"#product-shell");
         const after=await api("/export");
         assert.deepEqual(after.operations,before.operations);assert.deepEqual(after.entries,before.entries);
         assert.deepEqual(b.errors,[]);

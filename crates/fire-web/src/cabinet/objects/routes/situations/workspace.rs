@@ -141,7 +141,9 @@ impl Draft {
         let start = a.valid_from.max(b.valid_from);
         let end = [a.valid_until, b.valid_until].into_iter().flatten().min();
         if end.is_some_and(|end| end <= start) {
-            return Err(bad("Периоды участия не пересекаются. Измените состав ситуации."));
+            return Err(bad(
+                "Периоды участия не пересекаются. Измените состав ситуации.",
+            ));
         }
         self.links.push(Link {
             id: Uuid::new_v4(),
@@ -213,9 +215,19 @@ async fn attach_object(
         // An archived linked property can still be part of a live contract.
         draft.include(Kind::Object, property, from);
         include_owners(conn, profile, draft, property, from).await?;
-        draft.link(Relation::Collateral, (Kind::Object, property), (Kind::Object, id), "Залог из карточки кредита")?;
+        draft.link(
+            Relation::Collateral,
+            (Kind::Object, property),
+            (Kind::Object, id),
+            "Залог из карточки кредита",
+        )?;
         if purpose.as_deref() == Some("purchase") {
-            draft.link(Relation::Finances, (Kind::Object, id), (Kind::Object, property), "Ипотека на покупку")?;
+            draft.link(
+                Relation::Finances,
+                (Kind::Object, id),
+                (Kind::Object, property),
+                "Ипотека на покупку",
+            )?;
         }
     }
     Ok(kind)
@@ -265,7 +277,12 @@ async fn attach_distribution(
     .await?;
     for person in participants {
         draft.include(Kind::Person, person, from);
-        draft.link(Relation::AllocatesTo, (Kind::DistributedLoan, id), (Kind::Person, person), "Доля по распределённому кредиту")?;
+        draft.link(
+            Relation::AllocatesTo,
+            (Kind::DistributedLoan, id),
+            (Kind::Person, person),
+            "Доля по распределённому кредиту",
+        )?;
     }
     Ok(())
 }
@@ -276,30 +293,71 @@ async fn product(
     draft: &mut Draft,
     input: Product,
 ) -> Result<Uuid, ApiError> {
-    if input.kind == "margin" || (input.property_id.is_some() && input.new_property.is_some())
-        || ((input.property_id.is_some() || input.new_property.is_some()) && input.kind != "mortgage")
+    if input.kind == "margin"
+        || (input.property_id.is_some() && input.new_property.is_some())
+        || ((input.property_id.is_some() || input.new_property.is_some())
+            && input.kind != "mortgage")
     {
         return Err(bad("Выберите допустимый продукт и одну недвижимость."));
     }
     let property_id = if let Some(property) = input.new_property {
-        create_in(conn, profile, input.person_id, &NewObject {
-            id: property.id, kind: "property".into(), label: property.label, mortgage_purpose: None,
-        }, None, None).await?;
+        create_in(
+            conn,
+            profile,
+            input.person_id,
+            &NewObject {
+                id: property.id,
+                kind: "property".into(),
+                label: property.label,
+                mortgage_purpose: None,
+            },
+            None,
+            None,
+        )
+        .await?;
         Some(property.id)
     } else {
         input.property_id
     };
-    create_in(conn, profile, input.person_id, &NewObject {
-        id: input.id, kind: input.kind, label: input.label, mortgage_purpose: input.mortgage_purpose.clone(),
-    }, input.settings.as_ref(), property_id).await?;
+    create_in(
+        conn,
+        profile,
+        input.person_id,
+        &NewObject {
+            id: input.id,
+            kind: input.kind,
+            label: input.label,
+            mortgage_purpose: input.mortgage_purpose.clone(),
+        },
+        input.settings.as_ref(),
+        property_id,
+    )
+    .await?;
     attach_object(conn, profile, draft, input.id, input.valid_from).await?;
     if let Some(bank) = input.funding_bank_id {
-        let property = property_id.filter(|_| input.mortgage_purpose.as_deref() == Some("purchase"))
-            .ok_or_else(|| bad("Источник первоначального взноса указывается для покупки недвижимости."))?;
-        if bank == input.id || !matches!(attach_object(conn, profile, draft, bank, input.valid_from).await?.as_str(), "loan" | "mortgage") {
-            return Err(bad("Выберите другой банковский кредит как источник взноса."));
+        let property = property_id
+            .filter(|_| input.mortgage_purpose.as_deref() == Some("purchase"))
+            .ok_or_else(|| {
+                bad("Источник первоначального взноса указывается для покупки недвижимости.")
+            })?;
+        if bank == input.id
+            || !matches!(
+                attach_object(conn, profile, draft, bank, input.valid_from)
+                    .await?
+                    .as_str(),
+                "loan" | "mortgage"
+            )
+        {
+            return Err(bad(
+                "Выберите другой банковский кредит как источник взноса.",
+            ));
         }
-        draft.link(Relation::Finances, (Kind::Object, bank), (Kind::Object, property), "Источник первоначального взноса, указан пользователем")?;
+        draft.link(
+            Relation::Finances,
+            (Kind::Object, bank),
+            (Kind::Object, property),
+            "Источник первоначального взноса, указан пользователем",
+        )?;
     }
     Ok(input.id)
 }
@@ -322,7 +380,8 @@ async fn distribute(
     if revision != input.bank_revision {
         return Err(ApiError::Conflict);
     }
-    let settings = settings.filter(|s| s["type"] == "dated_loan")
+    let settings = settings
+        .filter(|s| s["type"] == "dated_loan")
         .ok_or_else(|| bad("Сначала сохраните условия кредита с графиком по фактическим дням."))?;
     let terms: DatedLoanTerms = serde_json::from_value(settings["terms"].clone())
         .map_err(|_| bad("Не удалось прочитать условия банковского кредита."))?;
@@ -344,11 +403,15 @@ async fn distribute(
     let mut seen = std::collections::BTreeSet::new();
     let mut shares = Vec::new();
     for share in input.shares {
-        if share.person_id == borrower || !seen.insert(share.person_id)
-            || share.amount <= Decimal::ZERO || share.amount.normalize().scale() > 2
+        if share.person_id == borrower
+            || !seen.insert(share.person_id)
+            || share.amount <= Decimal::ZERO
+            || share.amount.normalize().scale() > 2
             || share.amount > remaining
         {
-            return Err(bad("Проверьте получателей и суммы: разные люди, положительные доли, не больше суммы кредита."));
+            return Err(bad(
+                "Проверьте получателей и суммы: разные люди, положительные доли, не больше суммы кредита.",
+            ));
         }
         remaining -= share.amount;
         shares.push(json!({"participant_id":share.person_id,"principal":Money::new(share.amount,terms.principal.currency)}));
@@ -362,9 +425,17 @@ async fn distribute(
           "balance_on":terms.issued_on,"as_of":terms.issued_on,"day_count":terms.day_count,"payments":[]},
           "advances":[],"reimbursements":[]},"movements":[]
     })).map_err(|_| ApiError::Internal)?;
-    distributed_loans::create_in(conn, profile, &distributed_loans::NewLoan {
-        id:input.id,bank_object_id:input.bank_object_id,label:input.label,terms:loan,
-    }).await?;
+    distributed_loans::create_in(
+        conn,
+        profile,
+        &distributed_loans::NewLoan {
+            id: input.id,
+            bank_object_id: input.bank_object_id,
+            label: input.label,
+            terms: loan,
+        },
+    )
+    .await?;
     attach_distribution(conn, profile, draft, input.id, terms.issued_on).await?;
     Ok(input.id)
 }
@@ -380,14 +451,25 @@ async fn change(
     let mut tx = cabinet.pool.begin().await?;
     let revision: i64 = sqlx::query_scalar(
         "SELECT revision FROM financial_situations WHERE profile_id=$1 AND id=$2 FOR UPDATE",
-    ).bind(profile).bind(id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    )
+    .bind(profile)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     if revision != request.revision {
         return Err(ApiError::Conflict);
     }
-    let (name, description, starts_on, archived): (String, String, NaiveDate, bool) = sqlx::query_as(
-        "SELECT label,description,starts_on,archived FROM financial_situation_revisions
+    let (name, description, starts_on, archived): (String, String, NaiveDate, bool) =
+        sqlx::query_as(
+            "SELECT label,description,starts_on,archived FROM financial_situation_revisions
          WHERE profile_id=$1 AND situation_id=$2 AND revision=$3",
-    ).bind(profile).bind(id).bind(revision).fetch_one(&mut *tx).await?;
+        )
+        .bind(profile)
+        .bind(id)
+        .bind(revision)
+        .fetch_one(&mut *tx)
+        .await?;
     if archived {
         return Err(bad("Архивная ситуация доступна только для просмотра."));
     }
@@ -395,41 +477,70 @@ async fn change(
         "SELECT coalesce(jsonb_agg(jsonb_build_object('kind',kind,'id',member_id,
          'valid_from',valid_from,'valid_until',valid_until)),'[]'::jsonb)
          FROM financial_situation_members WHERE profile_id=$1 AND situation_id=$2 AND revision=$3",
-    ).bind(profile).bind(id).bind(revision).fetch_one(&mut *tx).await?;
+    )
+    .bind(profile)
+    .bind(id)
+    .bind(revision)
+    .fetch_one(&mut *tx)
+    .await?;
     let mut draft = Draft {
-        definition: Definition {label:name,description,starts_on,archived,members,links:None},
-        links: links::previous(&mut tx,profile,id,revision).await?,
+        definition: Definition {
+            label: name,
+            description,
+            starts_on,
+            archived,
+            members,
+            links: None,
+        },
+        links: links::previous(&mut tx, profile, id, revision).await?,
     };
     let before = (draft.definition.members.len(), draft.links.len());
     let member_id = match request.action {
-        Action::Attach {kind,id,valid_from} => {
+        Action::Attach {
+            kind,
+            id,
+            valid_from,
+        } => {
             match kind {
                 Kind::Person => {
                     people::require_active(&mut tx, profile, id).await?;
-                    draft.include(kind,id,valid_from);
+                    draft.include(kind, id, valid_from);
                 }
-                Kind::Object => { attach_object(&mut tx,profile,&mut draft,id,valid_from).await?; }
-                Kind::DistributedLoan => { attach_distribution(&mut tx,profile,&mut draft,id,valid_from).await?; }
+                Kind::Object => {
+                    attach_object(&mut tx, profile, &mut draft, id, valid_from).await?;
+                }
+                Kind::DistributedLoan => {
+                    attach_distribution(&mut tx, profile, &mut draft, id, valid_from).await?;
+                }
             }
             id
         }
-        Action::Person {label: name,valid_from} => {
+        Action::Person {
+            label: name,
+            valid_from,
+        } => {
             let person = Uuid::new_v4();
             sqlx::query("INSERT INTO financial_people (profile_id,id,label) VALUES ($1,$2,$3)")
-                .bind(profile).bind(person).bind(label(&name)?).execute(&mut *tx).await?;
-            draft.include(Kind::Person,person,valid_from);
+                .bind(profile)
+                .bind(person)
+                .bind(label(&name)?)
+                .execute(&mut *tx)
+                .await?;
+            draft.include(Kind::Person, person, valid_from);
             person
         }
-        Action::Product(input) => product(&mut tx,profile,&mut draft,*input).await?,
-        Action::Distribute(input) => distribute(&mut tx,profile,&mut draft,input).await?,
+        Action::Product(input) => product(&mut tx, profile, &mut draft, *input).await?,
+        Action::Distribute(input) => distribute(&mut tx, profile, &mut draft, input).await?,
     };
-    if before == (draft.definition.members.len(),draft.links.len()) {
+    if before == (draft.definition.members.len(), draft.links.len()) {
         tx.commit().await?;
-        return Ok(Json(json!({"id":id,"revision":revision,"member_id":member_id})));
+        return Ok(Json(
+            json!({"id":id,"revision":revision,"member_id":member_id}),
+        ));
     }
     validate(&draft.definition)?;
     let next = revision.checked_add(1).ok_or(ApiError::Internal)?;
-    insert_revision(&mut tx,profile,id,next,&draft.definition,&draft.links).await?;
+    insert_revision(&mut tx, profile, id, next, &draft.definition, &draft.links).await?;
     sqlx::query("UPDATE financial_situations SET revision=$3,updated_at=now() WHERE profile_id=$1 AND id=$2")
         .bind(profile).bind(id).bind(next).execute(&mut *tx).await?;
     tx.commit().await?;

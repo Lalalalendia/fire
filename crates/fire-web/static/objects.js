@@ -432,7 +432,7 @@ async function loadDetail(initial=null) {
     movements,
     ()=>showBills(object,participants,detailApi,detailReport,movements),
     async()=>{
-      const linked=await showPortfolio(object,detailApi,detailReport);
+      const linked=await showPortfolio(object,detailApi,detailReport,reload);
       if(!alive())return;
       if(linked){
         $("object-valuation").hidden=true;

@@ -164,7 +164,7 @@ export function clearPortfolio() {
   $("object-portfolio-form").elements.portfolio_id.replaceChildren();
   $("object-portfolio-link").removeAttribute("href");
 }
-export async function showPortfolio(object,api,report) {
+export async function showPortfolio(object,api,report,reload) {
   clearPortfolio();
   if(object.kind!=="portfolio")return false;
   const panel=$("object-portfolio"),form=$("object-portfolio-form"),link=$("object-portfolio-link");
@@ -214,9 +214,7 @@ export async function showPortfolio(object,api,report) {
       button.disabled=true;
       try{
         await api(path,{portfolio_id:form.elements.portfolio_id.value||null});
-        await showPortfolio(object,api,report);
-        $("object-valuation").hidden=true;
-        $("object-state").textContent="Настроен";
+        await reload();
         report("Портфель подключён.");
       }catch(e){report(e.message,true);}finally{button.disabled=false;}
     };

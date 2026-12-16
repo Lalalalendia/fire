@@ -21,6 +21,7 @@ export function prepareProductEditor(object){
   if(!editor){editor=el("details");editor.id="loan-editor";editor.className="panel loan-editor";form.before(editor);editor.append(el("summary","Редактор продукта"),form);}
   editor.querySelector("summary").textContent=loans.has(object.kind)?"Условия и настройки кредита":"Редактор продукта";
   editor.open=false;form.noValidate=false;form.removeAttribute("data-product-mode");
+  for(const id of [...panelIds,...nestedIds])toggleInactive(id,false);
 }
 function icon(kind){
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),use=document.createElementNS(ns,"use");
@@ -88,6 +89,8 @@ function summary(object){
     const d=object.property_details??{};
     if(d.area_m2)entries.push(["Площадь",d.area_m2+" м²"]);
     if(d.purchase_price)entries.push(["Цена покупки",formatMoney(d.purchase_price),"Справочно"]);
+    const value=$("object-valuation-history")?.querySelector(".capital-value")?.textContent;
+    if(value)entries.push(["Сохранённая оценка",value,"По последней записи"]);
   }else if(["credit_card","installment"].includes(object.kind)&&settings.type==="manual_debt"){
     if(settings.limit!=null)entries.push(["Лимит / исходная сумма",formatMoney({amount:settings.limit,currency:settings.currency})]);
     if(settings.minimum_payment!=null)entries.push(["Минимальный платёж",formatMoney({amount:settings.minimum_payment,currency:settings.currency}),settings.due_on]);

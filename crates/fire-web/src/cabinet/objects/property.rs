@@ -84,10 +84,15 @@ impl Details {
                 price.amount <= Decimal::ZERO
                     || price.amount > Decimal::from(1_000_000_000_000_u64)
                     || price.amount.normalize().scale() > 2
-                    || !matches!(price.currency.as_str(), "RUB" | "BYN" | "KZT" | "USD" | "EUR")
+                    || !matches!(
+                        price.currency.as_str(),
+                        "RUB" | "BYN" | "KZT" | "USD" | "EUR"
+                    )
             })
         {
-            return Err(ApiError::Bad("Проверьте характеристики недвижимости.".into()));
+            return Err(ApiError::Bad(
+                "Проверьте характеристики недвижимости.".into(),
+            ));
         }
         Ok(())
     }
@@ -180,7 +185,9 @@ async fn save_link(
         return Err(ApiError::Conflict);
     }
     if kind != "mortgage" {
-        return Err(ApiError::Bad("Выберите ипотеку или залоговый кредит.".into()));
+        return Err(ApiError::Bad(
+            "Выберите ипотеку или залоговый кредит.".into(),
+        ));
     }
     let property_id = if let Some(new_property) = request.new_property {
         let name = label(&new_property.label)?;
@@ -205,7 +212,9 @@ async fn save_link(
         .await?;
         let (kind, archived) = property.ok_or(ApiError::NotFound)?;
         if kind != "property" || archived {
-            return Err(ApiError::Bad("Выберите действующий объект недвижимости.".into()));
+            return Err(ApiError::Bad(
+                "Выберите действующий объект недвижимости.".into(),
+            ));
         }
         Some(property_id)
     } else {

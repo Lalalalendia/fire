@@ -42,7 +42,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
   container.hidden=false;
   if(!object.configured&&!manual.has(object.kind)&&!p.valuation?.value){
     const note=debts.has(object.kind)?"Указать условия и остаток долга":object.kind==="cash"?"Подключить денежный счёт":"Указать условия продукта";
-    fact(container,"Следующий шаг",note,null,true);
+    fact(container,debts.has(object.kind)?"Сумма долга":"Сумма","Не указана",note,true);
     return;
   }
   if(p.cash){

@@ -155,7 +155,9 @@ async fn create(
     if request.mortgage_purpose.as_deref().is_some_and(|purpose| {
         request.kind != "mortgage" || !matches!(purpose, "purchase" | "collateral")
     }) {
-        return Err(ApiError::Bad("Укажите допустимое назначение ипотеки.".into()));
+        return Err(ApiError::Bad(
+            "Укажите допустимое назначение ипотеки.".into(),
+        ));
     }
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query(

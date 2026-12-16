@@ -77,7 +77,7 @@ export async function showMovements(object,people,api,report) {
     const data=await api(path+"?"+query);
     const totals=$("object-movement-totals");
     totals.replaceChildren(el("p",(plannedOnly?"Плановые движения · ":"Фактические движения · ")+periodForm.elements.from.value+" — "+periodForm.elements.through.value));
-    if(credit)totals.append(el("p","Регулярные платежи берутся из графика кредита. Здесь учитываются дополнительные расходы (например, страховка); они не уменьшают основной долг. Досрочные взносы вводятся в отдельном разделе."));
+    if(credit)totals.append(el("p",(object.schedule_binding?"Регулярные платежи уже берутся из графика кредита.":"Для регулярных платежей настройте условия кредита и привяжите график к денежному счёту.")+" Здесь учитываются дополнительные расходы (например, страховка); они не уменьшают основной долг. Досрочные взносы вводятся в отдельном разделе."));
     if(!plannedOnly&&data.totals.length===0)totals.append(el("p","Нет фактических движений за период."));
     for(const t of data.totals)metricGrid(totals,[
       ["Доходы",formatMoney({amount:t.income,currency:t.currency}),t.currency],

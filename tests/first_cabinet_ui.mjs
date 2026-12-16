@@ -145,6 +145,21 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),final);
         assert.equal((await get("/export")).operations.length,3);
         await snapshot("06-returning-user","#cash-account");
+        await overview(3);
+        const draft=await create("loan","Ошибочный кредит","#remove-object");
+        await click("#remove-object");
+        await b.wait(visible("#remove-object-dialog"),"Deletion confirmation");
+        await snapshot("07-delete-confirmation","#remove-object-dialog");
+        await click("#cancel-remove-object");
+        await b.wait("!document.querySelector('#remove-object-dialog')","Cancel deletion");
+        assert.equal((await get("/objects/"+draft)).id,draft);
+        await click("#remove-object");
+        await b.wait(visible("#remove-object-dialog"),"Reopen confirmation");
+        await click("#confirm-remove-object");
+        await b.wait("location.pathname==='/cabinet' && "+visible("#object-workspace")+" && document.querySelectorAll('#object-list > a').length===3","Deleted object disappears");
+        assert.equal(await run(async id=>(await fetch("/api/v1/cabinet/objects/"+id)).status,draft),404);
+        assert.equal((await get("/export")).operations.length,3);
+
         console.log(width+"px first user: registration, cash, income, expense, summary, logout, login passed.");
     }catch(error){
         // Never capture the registration recovery code or password.

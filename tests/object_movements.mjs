@@ -77,6 +77,10 @@ assert.equal(exported.object_actuals.length,1);
 assert.equal(exported.object_plans.length,1);
 assert.equal(exported.operations.length,1);
 assert.equal((await call("/export",200,{cookie:other})).data.object_actuals.length,0);
+const protectedRevision=(await call("/objects/"+id,200,{cookie})).data.revision;
+await call("/objects/"+id+"/remove",422,{cookie,body:{revision:protectedRevision}});
+assert.equal(await balance(),-870);
+
 const original={...income,id:randomUUID(),amount:"100.01",label:"До исправления"};
 await call(path,200,{cookie,body:original});
 const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);

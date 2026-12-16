@@ -293,3 +293,81 @@ async fn update(
     tx.commit().await?;
     Ok(Json(json!({"id":id,"revision":next})))
 }
+#[derive(Deserialize)]
+struct RemoveObject {
+    revision: i64,
+}
+
+async fn remove(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<RemoveObject>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let revision: i64 = sqlx::query_scalar(
+        "SELECT revision FROM financial_objects WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if revision != request.revision {
+        return Err(ApiError::Conflict);
+    }
+
+    // The object lock prevents new references; plan locks serialize against matching.
+    let plans: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM financial_object_plans m JOIN planned_movements p
+           ON p.profile_id=m.profile_id AND p.id=m.plan_id
+         WHERE m.profile_id=$1 AND m.object_id=$2 ORDER BY p.id FOR UPDATE OF p",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let blocker: Option<String> = sqlx::query_scalar(
+        "SELECT CASE
+           WHEN EXISTS (SELECT 1 FROM financial_object_actuals WHERE profile_id=$1 AND object_id=$2)
+             OR EXISTS (SELECT 1 FROM financial_movement_corrections WHERE profile_id=$1 AND object_id=$2)
+             OR EXISTS (SELECT 1 FROM savings_interest_links WHERE profile_id=$1 AND object_id=$2)
+             THEN 'У объекта есть фактические операции или их история. Сохраните объект в архиве.'
+           WHEN EXISTS (SELECT 1 FROM plan_matches WHERE profile_id=$1 AND plan_id=ANY($3))
+             THEN 'Есть полностью или частично сопоставленные платежи. Удаление нарушит историю.'
+           WHEN EXISTS (SELECT 1 FROM financial_property_bills WHERE profile_id=$1 AND object_id=$2)
+             THEN 'У объекта есть квитанции. Сначала удалите ошибочные квитанции.'
+           WHEN EXISTS (SELECT 1 FROM distributed_loans WHERE profile_id=$1 AND bank_object_id=$2)
+             OR EXISTS (SELECT 1 FROM distributed_loan_contracts WHERE profile_id=$1 AND bank_object_id=$2)
+             THEN 'Объект связан с распределённым кредитом. Его история защищена.'
+           WHEN EXISTS (SELECT 1 FROM financial_margin_links WHERE profile_id=$1 AND portfolio_object_id=$2)
+             THEN 'Сначала разберите связанные маржинальные обязательства.'
+           WHEN EXISTS (SELECT 1 FROM financial_situation_members WHERE profile_id=$1 AND object_id=$2)
+             THEN 'Объект входит в текущую или историческую финансовую ситуацию. Используйте архив.'
+           ELSE NULL END",
+    )
+    .bind(owner)
+    .bind(id)
+    .bind(&plans)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(message) = blocker {
+        return Err(ApiError::Bad(message));
+    }
+
+    // Only unmatched plans are removed; the journal, accounts and portfolios survive.
+    sqlx::query("DELETE FROM planned_movements WHERE profile_id=$1 AND id=ANY($2)")
+        .bind(owner)
+        .bind(&plans)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM financial_objects WHERE profile_id=$1 AND id=$2")
+        .bind(owner)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":id,"removed":true,"removed_plans":plans.len()})))
+}

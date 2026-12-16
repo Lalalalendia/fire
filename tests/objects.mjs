@@ -149,4 +149,23 @@ assert.equal(Number(overview.current.locked_value.amount),10050);
 assert.equal(Number(overview.value.interest_earned.amount),100);
 assert.equal(Number(overview.next_payout[1].amount),10100);
 assert.equal((await fetch(origin+"/object-cards.js")).status,200);
+// All directly creatable product kinds can be removed, including archived drafts.
+for(const kind of ["cash","loan","mortgage","deposit","savings","credit_card","installment","portfolio","property","income","expense","other"]){
+    const id=await create(kind,"Удаляемый "+kind);
+    const path="/objects/"+id+"/remove";
+    await call(path,401,{body:{revision:1}});
+    await call(path,403,{cookie,requestOrigin:"https://other.invalid",body:{revision:1}});
+    await call(path,404,{cookie:other,body:{revision:1}});
+    await call(path,409,{cookie,body:{revision:2}});
+    if(kind==="loan")await update(id,1,"Удаляемый loan",loanSettings);
+    if(kind==="property")await update(id,1,"Удаляемый property",null,true);
+    const revision=kind==="loan"||kind==="property"?2:1;
+    assert.equal((await call(path,200,{cookie,body:{revision}})).data.removed,true);
+    await call("/objects/"+id,404,{cookie});
+    await call(path,404,{cookie,body:{revision}});
+    const exported=(await call("/export",200,{cookie})).data;
+    assert.ok(!exported.objects.some(row=>row.id===id));
+    assert.ok(!exported.ownership_sets.some(row=>row.object_id===id));
+}
+
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export, routes and shared navigation passed.");

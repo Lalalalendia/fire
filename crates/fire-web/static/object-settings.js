@@ -364,8 +364,10 @@ export function renderResult(container,result,object=null) {
     if(history)breakdown.append(element("p","Проценты без досрочных взносов: "+loanMoney(history.baseline_interest)),
       element("p","Проценты в будущих платежах по условному графику: "+loanMoney(history.forecast_future_interest)));
     const schedule=disclosure(container,"График платежей ("+result.payments.length+")");
-    table(schedule,["Дата","Платёж","На основной долг","Проценты","Остаток"],
-      result.payments.map(p=>[p.date,loanMoney(p.payment),loanMoney(p.principal),loanMoney(p.interest),loanMoney(p.remaining)]));
+    const deferred=result.payments.some(p=>p.remaining_interest);
+    if(deferred)container.append(element("p","В отдельных периодах аннуитет меньше начисленных процентов. Прогноз переносит непокрытые проценты отдельно от основного долга, без капитализации. Сверьте этот порядок с договором банка."));
+    table(schedule,["Дата","Платёж","На основной долг","На проценты","Остаток долга",...(deferred?["Перенесённые проценты"]:[])],
+      result.payments.map(p=>[p.date,loanMoney(p.payment),loanMoney(p.principal),loanMoney(p.interest),loanMoney(p.remaining),...(deferred?[loanMoney(p.remaining_interest??{amount:"0",currency:p.payment.currency})]:[])]));
     if(dated){
       if(result.prepayments.length){
         const extras=disclosure(container,"Расчёт досрочных платежей ("+result.prepayments.length+")");

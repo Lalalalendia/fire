@@ -76,10 +76,11 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
             r.prepayments.map(p=>[p.date,p.mode==="reduce_term"?"Срок":"Платёж",format(p.amount),
               format(p.paid_interest),format(p.paid_principal),format(p.remaining_principal),
               format(p.remaining_interest),format(p.excess)])) : null,
+          r.payments.some(p=>p.remaining_interest)?notice("Если платёж не покрывает начисленные проценты, прогноз переносит остаток процентов отдельно от долга, без капитализации. Проверьте условия банка."):null,
           table("График по датам",["Договорная дата","Дата списания","Проценты по дату","Начало периода","Ставка на конец периода",
-            "Остаток до взноса","Платёж","На основной долг","Проценты","Остаток"],
+            "Остаток до взноса","Платёж","На основной долг","На проценты","Остаток долга","Перенесённые проценты"],
             r.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through,p.accrual_start,p.annual_percent_at_cutoff+" %",format(p.opening_principal),
-              format(p.payment),format(p.principal),format(p.interest),format(p.remaining)])),
+              format(p.payment),format(p.principal),format(p.interest),format(p.remaining),format(p.remaining_interest??{amount:"0",currency:p.payment.currency})])),
         ];
       },
     },

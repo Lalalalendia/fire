@@ -513,7 +513,11 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 #object-form[data-product-mode="manage"] #object-fields,
 #object-form:not([data-product-mode="manage"]) #archive-object { display:none !important; }
 #object-removal-actions { justify-content:flex-start; }
-#remove-object { color:var(--danger); }
+#remove-object { color:var(--error); }
+.destructive-action.primary, .destructive-action.primary:hover { background:var(--error); color:var(--surface); }
+#remove-object-dialog { max-width:min(440px,calc(100% - 32px)); max-height:calc(100% - 32px); overflow:auto; }
+#product-property-panel [data-error] { color:var(--error); }
+#product-property-panel form p { overflow-wrap:anywhere; }
 .product-property-links { display:grid; gap:var(--space-2); }
 .product-property-links a { overflow-wrap:anywhere; }
 @media (max-width:560px) {

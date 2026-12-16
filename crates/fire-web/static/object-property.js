@@ -29,7 +29,7 @@ function decimal(value){const s=value.trim().replace(/\s/g,"").replace(",",".");
 function detailsPanel(panel,object,api,report,reload){
   panel.append(el("h2","Характеристики недвижимости"));
   const d=object.property_details??{};
-  const form=el("form");form.className="grid";
+  const form=el("form");form.className="grid";form.id="property-details-form";
   const type=field(form,"property_type","Тип недвижимости",d.property_type??"apartment",Object.entries(propertyTypes));
   const address=field(form,"address","Адрес / описание",d.address??"");address.maxLength=240;address.parentElement.className="span";
   const area=field(form,"area","Площадь, м²",d.area_m2??"");area.inputMode="decimal";
@@ -70,7 +70,7 @@ function mortgagePanel(panel,object,api,report,reload){
     summary.append(actions);panel.append(summary);
   }
   if(object.archived){panel.append(el("p","Архивный кредит. Связь доступна только для просмотра."));return ()=>{};}
-  const form=el("form");form.className="grid";
+  const form=el("form");form.className="grid";form.id="mortgage-link-form";
   const purpose=field(form,"purpose","Назначение",object.mortgage_purpose??"",[["","Выберите назначение"],...Object.entries(purposes)]);purpose.required=true;
   const mode=field(form,"mode","Недвижимость",linked?"existing":"none",[["none","Пока не связывать"],["existing","Выбрать существующий объект"],["new","Создать недвижимость"]]);
   const existing=field(form,"property_id","Объект недвижимости","",[["","Выберите недвижимость"]]);

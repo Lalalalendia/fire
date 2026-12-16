@@ -37,7 +37,7 @@ function tiles(object){
   const add=(...args)=>list.push(tile(...args));
   const terms=loan||["deposit","credit_card","installment","margin"].includes(kind)||(kind==="savings"&&object.settings?.type==="deposit");
   if(terms)add("terms",loan?"Условия кредита":kind==="deposit"?"Условия вклада":"Условия продукта",loan?"Дата, сумма, ставка и срок":"Параметры договора",loan?"loan":kind,["loan-editor"],"terms");
-  if(loan&&dated)add("prepayments","Досрочное погашение","Дата, сумма, срок или платёж","loan",["loan-editor"],"prepayments");
+  if(loan&&dated)add("prepayments","Досрочное погашение",object.settings?"Дата, сумма, срок или платёж":"Условия и дополнительные взносы","loan",["loan-editor"],"prepayments");
   if(available("object-result"))add("result",loan?"График и расчёт":kind==="deposit"||kind==="savings"?"Проценты и выплаты":kind==="margin"?"Расчёт начислений":"Сводка договора",loan?"Платежи, проценты и срок погашения":"Расчёт по сохранённым условиям","deposit",["object-result"]);
   if(available("object-schedule"))add("schedule","Календарь платежей","Автоматический график и денежный счёт","installment",["object-schedule"]);
   if(kind==="mortgage")add("property","Недвижимость",object.linked_property?.label??"Покупка или залог · связать объект","property",["product-property-panel"]);
@@ -60,7 +60,7 @@ function tiles(object){
     if(available("portfolio-margin-panel"))add("portfolio-margin","Маржинальный долг","Брокерские счета и обязательства","margin",["object-portfolio"],null,["portfolio-margin-panel"]);
   }
   if(available("object-movements"))add("movements",loan?"Дополнительные расходы":kind==="property"?"Аренда и расходы":kind==="income"?"Поступления":kind==="expense"?"Расходы":"Денежные движения",
-    loan?"Страховка и комиссии, не погашение":kind==="property"?"Аренда, ремонт, налоги и другие операции":"Фактические и плановые операции по доступной модели",kind==="income"?"income":"expense",["object-movements"]);
+    loan?"Страховка и комиссии, не погашение долга":kind==="property"?"Аренда, ремонт, налоги и другие операции":"Фактические и плановые операции по доступной модели",kind==="income"?"income":"expense",["object-movements"]);
   if(available("property-bills"))add("bills","ЖКХ и квитанции","Тарифы, показания и платежи","property",["property-bills"]);
   add("manage","Управление","Название, принадлежность, архив и удаление","other",["loan-editor","ownership-panel","object-removal-actions"],"manage");
   return list;
@@ -72,12 +72,12 @@ function summary(object){
   if(loans.has(object.kind)){
     if(terms.principal)entries.push(["Исходный основной долг",formatMoney(terms.principal),settings.balance_on]);
     if(terms.annual_percent!==undefined)entries.push(["Исходная ставка",terms.annual_percent+"%",terms.months?terms.months+" мес. по исходным условиям":""]);
-    const balance=r?.history?.estimated_principal??r?.outstanding_principal;
+    const balance=r?.calculation_model!=="monthly_rate"?(r?.history?.estimated_principal??r?.outstanding_principal):null;
     if(balance)entries.push(["Расчётный основной долг",formatMoney(balance),"На "+(r.history?.as_of??r.as_of)]);
     const today=new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
     const next=r?.payments?.find(p=>p.date>=today);
     if(next)entries.push(["Ближайший платёж",formatMoney(next.payment),next.date+" · прогноз"]);
-    if(object.kind==="mortgage")node.append(el("p",mortgageTitle(object.mortgage_purpose)));
+    if(object.kind==="mortgage")node.append(el("p",mortgageTitle(object.mortgage_purpose)+(object.linked_property?" · "+object.linked_property.label:" · недвижимость не связана")));
   }else if(r?.type==="deposit"){
     if(terms.principal)entries.push(["Сумма по договору",formatMoney(terms.principal),terms.start]);
     if(terms.annual_percent!==undefined)entries.push(["Годовая ставка",terms.annual_percent+"%",terms.maturity?"До "+terms.maturity:""]);
@@ -103,13 +103,15 @@ function sectionFromHash(){
 function toggleInactive(id,inactive){$(id)?.toggleAttribute("data-product-inactive",inactive);}
 export function openProductSection(key,scroll=false){
   if(!state)return;
-  const current=state.tiles.find(t=>t.key===key)??null;
+  const current=state.tiles.find(t=>t.key===key)??(key==="valuation"?state.tiles.find(t=>t.key==="property"&&t.panels.includes("object-valuation")):null)??null;
   selected=current?.key??null;
   for(const id of panelIds)toggleInactive(id,!current?.panels.includes(id));
   for(const id of nestedIds)toggleInactive(id,Boolean(current?.children&&!current.children.includes(id)));
   const form=$("object-form"),editor=$("loan-editor");
   form.dataset.productMode=current?.mode??"";
   form.noValidate=current?.mode==="manage";
+  $("save-object").textContent=current?.mode==="manage"?"Сохранить название":loans.has(state.object.kind)?"Сохранить условия и досрочные платежи":"Сохранить условия";
+  editor.querySelector("summary").textContent=current?.title??"Редактор продукта";
   editor.open=Boolean(current?.panels.includes("loan-editor"));
   // The fieldset remains part of the one canonical form; no second calculation state.
   const prepayments=$("loan-prepayments");
@@ -140,6 +142,7 @@ export function clearProductWorkspace(){
 export function renderProductWorkspace(object,api,report,reload){
   if(!initialized){
     initialized=true;
+    window.addEventListener("hashchange",()=>{if(state)openProductSection(sectionFromHash());});
     $("object-detail").addEventListener("click",event=>{
       const a=event.target.closest('a[href^="#"]');
       const key=a&&anchorSections[a.getAttribute("href").slice(1)];
@@ -169,7 +172,7 @@ export function renderProductWorkspace(object,api,report,reload){
   const hint=el("p");hint.className="panel parameters";hint.hidden=true;
   shell.append(summary(object),grid,heading,hint);$("object-detail").prepend(shell);
   const hash=sectionFromHash(),previous=objectId===object.id?selected:null;
-  objectId=object.id;state={tiles:list,grid,heading,sectionTitle,back,hint,propertyOpen};
+  objectId=object.id;state={object,tiles:list,grid,heading,sectionTitle,back,hint,propertyOpen};
   // Every entry shows the same compact dashboard. Hashes are stable entry points
   // for related assets and for reloads after saving a section.
   openProductSection(hash??previous);

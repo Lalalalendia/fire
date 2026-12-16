@@ -62,7 +62,9 @@ for(const width of [375,1440]){
         await b.wait(visible("#object-create"),"Object chooser");
         await click('#object-kinds input[value="'+kind+'"]');
         await submit("#create-object-form",{label});
-        await b.wait("location.pathname.startsWith('/cabinet/objects/') && "+visible("#object-workspace")+" && document.querySelector('#page-title').textContent==="+JSON.stringify(label)+" && "+visible(ready),"Created "+label);
+        await b.wait("location.pathname.startsWith('/cabinet/objects/') && "+visible("#object-workspace")+" && document.querySelector('#page-title').textContent==="+JSON.stringify(label)+" && "+visible("#product-tiles"),"Created "+label);
+        await click('[data-product-tile="'+(kind==="cash"?"cash":kind==="loan"?"manage":"movements")+'"]');
+        await b.wait(visible(ready),"Open product section "+label);
         return b.evaluate("location.pathname.split('/').at(-1)");
     }
     async function view(name){
@@ -141,7 +143,8 @@ for(const width of [375,1440]){
         await view("objects");
         assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),3);
         await click('#object-list a[href="/cabinet/objects/'+cashObject+'"]');
-        await b.wait(visible("#cash-account-linked"),"Reopen original account");
+        await b.wait(visible("#product-tiles"),"Reopen original account");
+        await click('[data-product-tile="cash"]');await b.wait(visible("#cash-account-linked"),"Account section");
         assert.equal(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),final);
         assert.equal((await get("/export")).operations.length,3);
         await snapshot("06-returning-user","#cash-account");

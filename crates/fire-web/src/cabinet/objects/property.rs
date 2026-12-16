@@ -197,7 +197,7 @@ async fn save_link(
     } else if let Some(property_id) = request.property_id {
         let property: Option<(String, bool)> = sqlx::query_as(
             "SELECT kind,archived FROM financial_objects
-             WHERE profile_id=$1 AND id=$2 FOR SHARE",
+             WHERE profile_id=$1 AND id=$2 AND kind='property' FOR SHARE",
         )
         .bind(owner)
         .bind(property_id)

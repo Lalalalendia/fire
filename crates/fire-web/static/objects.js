@@ -550,7 +550,7 @@ handle(objectForm,async fields=>{
   await loadDetail();report("Объект сохранён.");
   const heading=$("object-result").querySelector("h2");
   if(!manage&&heading&&["loan","deposit"].includes(current.result?.type)){
-    openProductSection("result");
+    openProductSection("result",true);
     heading.tabIndex=-1;heading.focus();
   }
 },$("object-form-status"));

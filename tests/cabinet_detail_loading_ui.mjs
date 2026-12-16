@@ -67,7 +67,11 @@ for(const width of [375,1440]){
         await started("movements");await started("bills");await started("bill-period");
         assert.equal(await b.evaluate(visible("object-workspace")),false,"No half-initialized editable forms");
         for(const name of ["valuation","movements","bills","bill-period"])await release(name);
-        await b.wait(visible("object-workspace")+" && "+visible("object-movements")+" && "+visible("property-bills")+" && "+visible("object-valuation"),"All property panels ready");
+        await b.wait(visible("object-workspace")+" && "+visible("product-tiles"),"All property panels ready");
+        for(const [key,panel] of [["movements","object-movements"],["bills","property-bills"],["property","object-valuation"]]){
+            await run(key=>document.querySelector('[data-product-tile="'+key+'"]').click(),key);
+            assert.ok(await b.evaluate(visible(panel)));
+        }
         assert.equal(await b.evaluate("document.querySelector('#page-title').textContent"),"Тестовая квартира");
         assert.deepEqual((await calls()).sort(),["people","object","accounts","movements","bills","bill-period","valuation"].sort());
         assert.ok(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"));

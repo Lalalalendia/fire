@@ -30,6 +30,7 @@ for(const width of [375,1440]){
         return res.json();
     },path,body??null);
     const click=selector=>run(selector=>document.querySelector(selector).click(),selector);
+    const tile=key=>run(key=>{const b=document.querySelector(`[data-product-tile="${key}"]`);if(!b?.getClientRects().length)throw Error("Missing tile "+key);if(b.getAttribute("aria-expanded")!=="true")b.click();},key);
     const submit=(selector,values)=>run((selector,values)=>{
         const form=document.querySelector(selector);
         for(const [name,value] of Object.entries(values)){
@@ -118,6 +119,7 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#create-object-form').elements.label.value"),"Ипотека");
         await submit("#create-object-form",{label:"Ипотека квартиры"});
         await b.wait("location.pathname.startsWith('/cabinet/objects/') && "+workspace+" && document.querySelector('#page-title').textContent==='Ипотека квартиры' && document.querySelector('#object-fields [name=principal]')!==null","Create directly opens object settings");
+        await tile("terms");
         const loan=(await api("/objects")).objects[0].id;
         assert.equal(await b.evaluate("location.pathname"),"/cabinet/objects/"+loan);
         assert.equal((await api("/objects")).objects.length,1);
@@ -142,6 +144,7 @@ for(const width of [375,1440]){
         });
         assert.deepEqual(await api("/export"),beforeHelp);
         await audit("04-mortgage-draft");
+        await tile("prepayments");
         await run((on)=>{
             document.querySelector("#loan-prepayments button").click();
             const row=document.querySelector("#loan-prepayments .event-editor");
@@ -149,6 +152,7 @@ for(const width of [375,1440]){
             date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
             state.dispatchEvent(new Event("change",{bubbles:true}));
         },date(-1,20));
+        await tile("terms");
         await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
             balance_on:date(-2),first_payment:date(-2)});
         await b.wait("Boolean(document.querySelector('#object-form-status[data-error]')?.textContent)","Invalid contract feedback next to save");
@@ -183,18 +187,18 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#loan-editor').open"),true);
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);
         assert.equal(await b.evaluate("document.activeElement.type"),"date");
-        await click('#object-result a[href="#loan-prepayments"]');
+        await tile("result");await click('#object-result a[href="#loan-prepayments"]');
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2);
         assert.deepEqual((await api("/objects/"+loan)).settings,saved.settings);
         await click("#loan-prepayments .event-editor:last-child button");
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),1);
         await audit("06-mortgage-terms");
         await b.capture(join(folder,width+"-06-contract-fields.png"),"#object-form");
-        await click('#object-result a[href="#object-schedule"]');
+        await tile("result");await click('#object-result a[href="#object-schedule"]');
         await submit("#schedule-form",{account_id:cash,starts_on:today});
         await status("График связан");
         assert.equal(await run(()=>document.querySelector('#object-result a[href="#object-schedule"]').textContent),"Настроить календарь");
-        await click('#object-result a[href="#object-valuation"]');
+        await tile("result");await click('#object-result a[href="#object-valuation"]');
         await submit("#object-valuation-form",{valued_on:today,amount:saved.result.history.estimated_principal.amount});
         await status("Остаток сохранён");
         assert.ok(await b.evaluate("document.querySelector('#object-valuation-history').textContent.includes('Суммы совпадают')"));
@@ -235,7 +239,7 @@ for(const width of [375,1440]){
         await api("/objects/"+archived,{revision:1,label:archivedLabel,archived:true,settings:null});
         const family=(await api("/people",{label:"Член семьи"})).id;
         const self=(await api("/people")).find(person=>person.is_self).id;
-        await detail(property,"Квартира",visible("ownership-panel"));
+        await detail(property,"Квартира",visible("ownership-panel"));await tile("manage");
         assert.ok(await b.evaluate("document.querySelector('#ownership-current').textContent.includes('Я 100%')"));
         await click("#ownership-editor > summary");
         const ownerFields={effective_on:today,contract_person_id:self,flow_person_id:family,
@@ -296,7 +300,7 @@ for(const width of [375,1440]){
         assert.ok(await b.evaluate("document.querySelector('#cabinet-help').open"));
         await click("#cabinet-help summary");
         await audit("08-object-list");
-        await detail(expense,"Повседневные расходы",visible("object-movements"));
+        await detail(expense,"Повседневные расходы",visible("object-movements"));await tile("movements");
         await submit("#object-movement-form",{date:today,direction:"out",kind:"actual",account_id:cash,
             amount:"300.01",label:"Частичная оплата электричества"});
         await status("Движение записано.");
@@ -305,7 +309,7 @@ for(const width of [375,1440]){
         const planSelector="#plan-"+bill.plan_id;
         const billPaymentLink='#property-bill-rows a[href="/cabinet/ledger'+planSelector+'"]';
         await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
-        await click(billPaymentLink);
+        await tile("bills");await click(billPaymentLink);
         await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
         assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
         assert.ok(await run((selector,id)=>[...document.querySelector(selector+" select").options].some(option=>option.value===id
@@ -416,6 +420,7 @@ for(const width of [375,1440]){
             [cashObject,"Наличные","19-cash-draft",visible("cash-account-unlinked")]
         ]){
             await detail(id,label,ready);
+            await tile(id===portfolio?"portfolio":id===property?"bills":id===income||id===expense?"movements":id===cashObject?"cash":"result");
             await audit(name);
             if(id===deposit){
                 await click('#object-result a[href="#object-form"]');
@@ -439,7 +444,7 @@ for(const width of [375,1440]){
                 const brokerCash=(await api("/accounts",{kind:"cash",label:"Деньги у брокера",currency:"RUB"})).id;
                 await api("/operations",{id:randomUUID(),happened_on:date(-2,1),label:"Пополнение брокерского счёта",entries:[
                     {account_id:brokerCash,amount:"13000"},{account_id:equity,amount:"-13000"}]});
-                await click("#portfolio-reconciliation > summary");
+                await tile("portfolio-trades");
                 const fundingOption='#portfolio-reconciliation select[name=cash_account_id] option[value="'+brokerCash+'"]';
                 await b.wait("Boolean(document.querySelector("+JSON.stringify(fundingOption)+"))","Dedicated cash account appears in portfolio");
                 await run(account=>{
@@ -460,7 +465,7 @@ for(const width of [375,1440]){
                     return message;
                 });
                 assert.match(confirmation,/История проводок сохранится/);
-                await b.wait("document.querySelector('#portfolio-reconciliation').hidden===false && !document.querySelector('#portfolio-reconciliation').open","Portfolio refreshed after reversal");
+                await b.wait("!document.querySelector('#object-workspace').hidden && document.querySelector('#portfolio-reconciliation').open && !document.querySelector('#object-portfolio-value').textContent.includes('ABC')","Portfolio refreshed after reversal");
                 const reversed=await api("/portfolios/"+portfolioId);
                 assert.equal(reversed.revision,revision+1);
                 assert.deepEqual(reversed.input.trades.map(trade=>trade.instrument),["XYZ"]);
@@ -842,6 +847,7 @@ for(const width of [375,1440]){
         const beforeDaily=await api("/summary?date="+today);
         await b.navigate(origin+"/cabinet/objects/"+daily,workspace);
         await b.wait(visible("daily-savings")+" && document.querySelector('#savings-form select[name=account_id]').options.length>1","Savings choices");
+        await tile("savings-terms");
         const beforeSavingsHelp=await api("/export");
         assert.ok(await b.evaluate("document.querySelector('#savings-start-help').textContent.includes('остаток из журнала')"));
         const savingsHelp=await run(()=>{
@@ -879,8 +885,8 @@ for(const width of [375,1440]){
         assert.equal(cents(afterDaily.details.find(row=>row.id===daily).value),3650999n);
         assert.ok(await b.evaluate("document.querySelector('#object-valuation').hidden&&document.querySelector('#object-schedule').hidden&&document.querySelector('#object-movements').hidden"));
         assert.ok(await b.evaluate("document.querySelector('#savings-metrics').textContent.includes('Остаток по журналу')"));
-        await audit("32-savings-linked");
-        await click("#savings-history > summary");
+        await tile("savings-forecast");await audit("32-savings-linked");
+        await tile("savings-interest");
         await audit("33-savings-history");
         assert.equal(await b.evaluate("document.querySelector('#savings-interest-form [name=period_end]').value"),"2024-01-31");
         await click("#savings-find-receipts");
@@ -904,7 +910,7 @@ for(const width of [375,1440]){
 
         const tomorrow=new Date(now.getTime()+86400000).toISOString().slice(0,10);
         await api("/plans",{account_id:savingsCash,due_on:tomorrow,label:"Плановое снятие с накоплений",amount:"-10"});
-        await click("#savings-editor > summary");
+        await tile("savings-terms");
         await click("#savings-add-rate");
         await run(on=>{
             const change=document.querySelector("#savings-rates").lastElementChild;
@@ -919,7 +925,7 @@ for(const width of [375,1440]){
         assert.equal(cardForecast.forecast.calculation_version,"daily-savings-plans-v1");
         assert.equal(cardForecast.terms.include_interest_in_calendar,true);
         assert.ok(cardForecast.forecast.credits.some(row=>row.capitalized&&cents(row.interest)>0n));
-        await audit("36-savings-planned-forecast");
+        await tile("savings-forecast");await audit("36-savings-planned-forecast");
         await b.navigate(origin+"/cabinet",workspace);
         await b.wait("[...document.querySelectorAll('#object-list a')].some(a=>a.href.endsWith('/"+daily+"')&&a.textContent.includes('Остаток по журналу'))","Savings card uses ledger");
         await audit("34-savings-list");
@@ -933,6 +939,7 @@ for(const width of [375,1440]){
         const operationsBefore=(await api("/export")).operations.length;
         const movementLink=async direction=>{
             await b.navigate(origin+"/cabinet/objects/"+daily,workspace+" && "+visible("savings-cash-actions"));
+            await tile("savings-cash");
             const link=await run(direction=>document.querySelector('#savings-cash-actions [data-cash-movement="'+direction+'"]').href,direction);
             await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name="+(direction==="in"?"credit":"debit")+"]')");
             assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),"/cabinet/objects/"+daily);
@@ -954,7 +961,7 @@ for(const width of [375,1440]){
 
         const openingObject=await create("cash","Новый банковский счёт");
         const openingPath="/objects/"+openingObject+"/cash";
-        await detail(openingObject,"Новый банковский счёт",visible("cash-account-unlinked"));
+        await detail(openingObject,"Новый банковский счёт",visible("cash-account-unlinked"));await tile("cash");
         const beforeOpening=await api("/export");
         await audit("40-opening-balance-form");
         await submit("#cash-account-create",{currency:"EUR",opening_amount:"1,001"});

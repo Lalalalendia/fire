@@ -101,7 +101,7 @@ for(const width of [375,1440]){
         assert.ok(await run(()=>!document.querySelector("#empty-objects").hidden
             &&document.querySelector("#empty-object-action > #new-object").getClientRects().length>0
             &&document.querySelector("#cabinet-help").hidden
-            &&document.querySelectorAll(".starter-steps li").length===3));
+            &&[...document.querySelectorAll("#cabinet-quick-start [data-create-kind]")].filter(button=>button.getClientRects().length).length===3));
         await audit("02-empty-cabinet");
 
         const cash=(await api("/accounts",{kind:"cash",label:"Основной счёт",currency:"RUB"})).id;

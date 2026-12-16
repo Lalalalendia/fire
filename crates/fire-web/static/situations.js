@@ -75,8 +75,8 @@ function render(state){
 }
 function overview(parent,state){
   const header=node("div",undefined,"panel-heading");
-  header.append(node("h2","Финансовые ситуации"),button("Обновить",()=>state.run(()=>state.reload())));
-  parent.append(header,node("p","Соберите связанные продукты, активы и людей в одном финансовом проекте. Ситуация ссылается на ваши записи, а не создаёт их копии.","muted-copy"));
+  header.append(node("h2","Покупки и финансовые проекты"),button("Обновить",()=>state.run(()=>state.reload())));
+  parent.append(header,node("p","Например, покупка квартиры: ипотека, кредит на первый взнос и сама квартира. Соберите уже добавленные записи, чтобы увидеть их вместе. Деньги и долги не будут продублированы.","muted-copy"));
   for(const item of state.list){
     const panel=node("section",undefined,"panel parameters stack");
     panel.append(node("h3",item.label+(item.archived?" · архив":"")),
@@ -84,7 +84,7 @@ function overview(parent,state){
     if(item.description)panel.append(node("p",item.description));
     panel.append(button("Открыть ситуацию",()=>state.run(()=>state.load(item.id))));parent.append(panel);
   }
-  if(!state.list.length)parent.append(node("p","Ситуаций пока нет."));
+  if(!state.list.length)parent.append(node("p","1. Добавьте кредиты в «Мои записи». 2. Создайте проект и выберите эти кредиты. 3. Откройте «Посчитать кредиты вместе» внутри проекта."));
   editor(parent,state,null);
 }
 const relations={collateral:"Обеспечивает залогом",finances:"Финансирует",allocates_to:"Распределён между участниками: доля",

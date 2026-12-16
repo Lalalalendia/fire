@@ -46,10 +46,10 @@ pub(crate) fn page(template: &str, active: Section, cabinet: bool) -> Html<Strin
 <nav aria-label="Разделы">"#
     );
     for (section, href, label) in [
-        (Section::Objects, "/cabinet", "Мои объекты"),
-        (Section::Ledger, "/cabinet/ledger", "Операции и календарь"),
-        (Section::Strategies, "/", "Стратегии"),
-        (Section::Tools, "/tools", "Расчёты"),
+        (Section::Objects, "/cabinet", "Мои финансы"),
+        (Section::Ledger, "/cabinet/ledger", "Журнал операций"),
+        (Section::Strategies, "/", "Сравнить варианты"),
+        (Section::Tools, "/tools", "Калькуляторы"),
     ] {
         if !cabinet && matches!(section, Section::Objects | Section::Ledger) {
             continue;

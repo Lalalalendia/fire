@@ -1,10 +1,18 @@
+use axum::Router;
 use axum::extract::{Json, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ApiError, Cabinet, Kind, auth};
+use super::{ApiError, Cabinet, Kind, auth, workspace};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route("/api/v1/cabinet/situation-catalog", get(list))
+        .merge(workspace::routes())
+}
 
 #[derive(Deserialize)]
 pub(super) struct Page {

@@ -77,6 +77,7 @@ pub(super) async fn initial_for(
     id: Uuid,
     person: Uuid,
 ) -> Result<(), ApiError> {
+    people::require_active(&mut *conn, owner, person).await?;
     sqlx::query(
         "INSERT INTO financial_ownership_sets
          (profile_id,object_id,revision,effective_on,contract_person_id,flow_person_id)

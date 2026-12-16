@@ -131,8 +131,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
         .merge(balance::routes())
         .merge(funding::routes())
-        .merge(workspace::routes())
-        .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
+        .merge(catalog::routes())
 }
 
 fn validate(definition: &Definition) -> Result<(), ApiError> {

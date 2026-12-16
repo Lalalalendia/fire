@@ -190,7 +190,6 @@ async fn create_in(
     if let Some(settings) = settings {
         calculations::calculate(&request.kind, settings)?;
     }
-    people::require_active(&mut *conn, owner, person).await?;
     sqlx::query(
         "INSERT INTO financial_objects (profile_id,id,kind,label,mortgage_purpose,settings,property_object_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7)",

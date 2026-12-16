@@ -172,7 +172,8 @@ async fn create(
     let profile = auth::profile(&cabinet, &headers).await?;
     let mut tx = cabinet.pool.begin().await?;
     let result = create_in(&mut tx, profile, &request).await?;
-    Ok(result)
+    tx.commit().await?;
+    Ok(Json(json!({"id":request.id,"revision":1,"result":result})))
 }
 
 pub(super) async fn create_in(
@@ -270,8 +271,7 @@ pub(super) async fn create_in(
     .bind(request.terms.owner.loan.balance_on)
     .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
-    Ok(Json(json!({"id":request.id,"revision":1,"result":result})))
+    Ok(result)
 }
 
 async fn update(

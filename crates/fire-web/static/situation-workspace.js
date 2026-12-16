@@ -1,5 +1,5 @@
 // Situation-first workspace. Canonical products are never copied.
-import {node,field,button,form,fields,today,decimal,cents} from "./distributed-loan-controls.js";
+import {node,field,button,form,fields,decimal,cents} from "./distributed-loan-controls.js";
 import {formatMoney} from "./object-cards.js";
 
 export const uuid=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value??"");
@@ -90,12 +90,13 @@ function productPanel(parent,state,snapshot,readonly,section,kinds,filter){
   const people=available(state,"person"),self=people.find(row=>row.is_self);
   const title=section==="loans"?"Новый банковский кредит":section==="property"?"Новая недвижимость":"Новый продукт";
   const el=form(parent,"situation-new-"+section,title,el=>{
+    try{
     const v=fields(el),mortgage=v.kind==="mortgage"||v.kind==="secured_loan";
     const kind=mortgage?"mortgage":v.kind,bank=bankKinds.has(kind);
     let settings=null;
     if(bank){
       const months=Number(v.term)*(v.term_unit==="years"?12:1);
-      if(!Number.isSafeInteger(months)||months<1||months>600)throw state.report("Проверьте срок кредита (до 600 месяцев).",true);
+      if(!Number.isSafeInteger(months)||months<1||months>600)throw Error("Проверьте срок кредита (до 600 месяцев).");
       settings={type:"dated_loan",loan_origin:v.loan_origin,balance_on:v.issued_on,terms:{
         principal:{amount:decimal(v.principal),currency:v.currency},annual_percent:decimal(v.annual_percent,8),
         issued_on:v.issued_on,first_payment:v.first_payment,months,kind:v.loan_kind,day_count:v.day_count
@@ -107,6 +108,7 @@ function productPanel(parent,state,snapshot,readonly,section,kinds,filter){
       new_property:mortgage&&v.property_mode==="new"?{id:crypto.randomUUID(),label:v.property_label}:null,
       funding_bank_id:v.kind==="mortgage"&&v.property_mode!=="none"?v.funding_bank_id||null:null
     },"Продукт и его связи сохранены. Откройте карточку для дополнительных условий.");
+    }catch(error){state.report(error.message,true);}
   });
   // The chosen owner is the legal party, cash-flow owner and 100% economic owner
   // on a newly created object. Existing shared assets are not reassigned.
@@ -124,7 +126,7 @@ function productPanel(parent,state,snapshot,readonly,section,kinds,filter){
   issued.addEventListener("change",()=>{first.value=followingMonth(issued.value);});
   field(contract,"term","Срок",{value:"20"});
   field(contract,"term_unit","Единица",{options:[["years","Лет"],["months","Месяцев"]],value:"years"});
-  field(contract,"loan_kind","Тип платежа",{options:[["annuity","Аннуитетный"],["differentiated","Дифференцированный"]],value:"annuity"});
+  field(contract,"loan_kind","Тип платежа",{options:[["annuity","Аннуитетный"],["equal_principal","Дифференцированный"]],value:"annuity"});
   field(contract,"day_count","Начисление процентов",{options:bases,value:bases[0][0]});
   field(contract,"loan_origin","Начало учёта",{options:[["original","С выдачи"],["statement","С остатка по выписке"]],value:"original"});
   contract.append(node("p","Платёж и график рассчитываются автоматически. Создание договора не проводит банковские платежи.","muted-copy span"));

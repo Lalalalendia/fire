@@ -370,6 +370,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Составная покупка v2')","Logged in");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="Составная покупка v2").querySelector("button").click());
+        await wait(visible("#situation-tiles"),"Situation workspace");
+        await click('[data-situation-tile="risks"]');
         await wait(visible("#situation-funding"),"Funding panel");
         await click("#situation-funding button","+ Создать группу финансирования");
         await wait(visible("#funding-group-edit"),"Group editor");

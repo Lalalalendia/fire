@@ -79,9 +79,11 @@ jobs:
           node --check crates/fire-web/static/situation-scenario-editors.js
           node tests/situation_integrated.mjs
           node --check crates/fire-web/static/situation-funding.js
+          node --check crates/fire-web/static/situation-workspace.js
           node tests/situation_funding.mjs
           node tests/distributed_cash_reconciliation.mjs
           node tests/situation_ui.mjs
+          node tests/situation_workspace_ui.mjs
           node --check crates/fire-web/static/object-movements.js
           node tests/object_movements.mjs
           node tests/movement_correction_ui.mjs

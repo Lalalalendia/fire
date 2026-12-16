@@ -18,7 +18,9 @@ for(const width of [375,1440]){
     const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
     const api=(path,body=null,status=200)=>run(async(path,body,status)=>{
         const res=await fetch("/api/v1/cabinet"+path,body===null?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-        const data=await res.json();if(res.status!==status)throw Error(path+" HTTP "+res.status+" expected "+status+" "+JSON.stringify(data));return data;
+        const raw=await res.text();
+        if(res.status!==status)throw Error(path+" HTTP "+res.status+" expected "+status+" "+raw.slice(0,2000));
+        try{return JSON.parse(raw);}catch(error){throw Error(path+" returned invalid JSON: "+raw.slice(0,1000),{cause:error});}
     },path,body,status);
     const click=(selector,text=null)=>run((selector,text)=>{
         const target=[...document.querySelectorAll(selector)].find(e=>text===null||e.textContent===text);
@@ -139,11 +141,23 @@ for(const width of [375,1440]){
             assert.ok(snapshot.links.some(row=>row.kind==="finances"&&row.from_id===bank&&row.to_id===apartment.id));
         }
         const total=(balance,key)=>Number(balance.totals.find(t=>t.currency==="RUB")[key]);
-        const mine=await api(path+"/balance?on="+date),participant=await api(path+"/balance?on="+date+"&person_id="+a);
+        const balanceQuery=new URLSearchParams({revision:String(snapshot.revision),on:date});
+        const mine=await api(path+"/balance?"+balanceQuery);
+        const participant=await api(path+"/balance?"+new URLSearchParams({...Object.fromEntries(balanceQuery),person_id:a}));
+        const secondParticipant=await api(path+"/balance?"+new URLSearchParams({...Object.fromEntries(balanceQuery),person_id:bb}));
         assert.equal(total(mine,"bank_debt"),1500000);assert.equal(total(mine,"receivables"),1350000);
         assert.equal(total(mine,"assets"),8000000);
         assert.equal(total(participant,"bank_debt"),4000000);assert.equal(total(participant,"personal_debt"),750000);
+        assert.equal(total(secondParticipant,"bank_debt"),3000000);assert.equal(total(secondParticipant,"personal_debt"),600000);
+        assert.equal(total(mine,"economic_bank_debt"),150000);
+        assert.equal(total(mine,"bank_debt")+total(participant,"bank_debt")+total(secondParticipant,"bank_debt"),8500000);
         assert.equal(mine.excluded.filter(x=>x.code==="bank_contract_deduplicated").length,1);
+        await tile("analytics");
+        await submit("#situation-balance-filter",{on:date,person_id:""});
+        await wait("document.querySelector('#situation-balance-result').textContent.includes('Баланс на "+date+"')","Owner balance visible");
+        const renderedTotals=await run(()=>document.querySelector("#situation-balance-result").textContent.replaceAll(/\s/g,""));
+        assert.ok(renderedTotals.includes("1500000,00")&&renderedTotals.includes("1350000,00"));
+        await capture("owner-balance","#situation-balance-result");
         // Attaching the same record must not duplicate it or increment revision.
         await api(path+"/workspace",{revision:snapshot.revision,action:{type:"attach",kind:"distributed_loan",id:dist,valid_from:date}});
         assert.equal((await api(path)).revision,snapshot.revision);

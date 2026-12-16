@@ -369,5 +369,7 @@ async fn remove(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(json!({"id":id,"removed":true,"removed_plans":plans.len()})))
+    Ok(Json(
+        json!({"id":id,"removed":true,"removed_plans":plans.len()}),
+    ))
 }

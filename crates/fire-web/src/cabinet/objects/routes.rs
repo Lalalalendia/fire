@@ -5,7 +5,9 @@ use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 
-use super::{Cabinet, bills, create, list, load, margins, movements, ownership, remove, schedules, update};
+use super::{
+    Cabinet, bills, create, list, load, margins, movements, ownership, remove, schedules, update,
+};
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()

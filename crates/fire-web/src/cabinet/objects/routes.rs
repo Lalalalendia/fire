@@ -47,6 +47,15 @@ pub(super) fn routes() -> Router<Cabinet> {
                 )
             }),
         )
+        .route(
+            "/finance-map.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../../../static/finance-map.js"),
+                )
+            }),
+        )
         .merge(ownership::routes())
         .route(
             "/distributed-loan-controls.js",

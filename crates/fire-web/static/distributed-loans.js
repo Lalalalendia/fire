@@ -66,6 +66,8 @@ export async function showDistributedLoans(people,api,report,alive){
     }
   };
   await state.reload();
+  const requested=new URLSearchParams(location.search).get("distributed");
+  if(state.active()&&requested&&state.loans.some(loan=>loan.id===requested))await state.load(requested);
 }
 function createForm(parent,state){
   const available=state.banks.filter(bank=>!state.loans.some(loan=>loan.bank_object_id===bank.id));

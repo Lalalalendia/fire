@@ -51,7 +51,7 @@ export async function verifyStaticCache(origin,cabinet){
         for(const ref of refs)await check(ref);
     }
     const names=[...seen.keys()].map(path=>prefix(path)[2]);
-    assert.equal(names.length,cabinet?42:6,"Entire module graph, not just entry scripts");
+    assert.equal(names.length,cabinet?44:6,"Entire module graph, not just entry scripts");
     const wrong=(revision[0]==="a"?"b":"a")+revision.slice(1);
     const rejected=["/assets/"+wrong+"/styles.css","/assets/"+revision+"/objects.html",
         "/assets/"+revision+"/does-not-exist.js"];
@@ -76,7 +76,7 @@ export async function verifyStaticCache(origin,cabinet){
         const order=["favicon.svg","styles.css","app.js","loan-tools.js","portfolio-editor.js","tools.js",
             "cabinet.js","calendar-activity.js","ledger-movement.js","movement-correction.js",
             "distributed-loan-calendar.js","distributed-loan-contributions.js","distributed-loan-contract.js","distributed-loan-controls.js","distributed-loan-payment.js","distributed-loan-review.js","distributed-loan-statement.js","distributed-loan-sharing.js","distributed-loans.js","object-assets.js",
-            "object-bills.js","object-calendar.js","object-cards.js","object-cash.js","object-loan-chart.js",
+            "object-bills.js","object-calendar.js","object-cards.js","object-workspace.js","object-property.js","object-cash.js","object-loan-chart.js",
             "object-movements.js","object-portfolio.js","object-savings-interest.js","object-savings.js",
             "object-settings.js","object-strategies.js","object-strategy-summary.js","objects.js","situations.js","situation-scenarios.js","situation-graph.js","situation-scenario-editors.js","situation-funding.js","session-controls.js","object-daily.js","statement-import.js","statement-review.js"];
         const digest=createHash("sha256");

@@ -169,3 +169,57 @@ for(const kind of ["cash","loan","mortgage","deposit","savings","credit_card","i
 }
 
 console.log("Objects: empty cabinet, independent loans/deposits, draft types, dated shares, isolation, export, routes and shared navigation passed.");
+
+/* Property links use the same object and capital accounting; no duplicate asset is created. */
+{
+    const owner=(await account()).cookie,outsider=(await account()).cookie;
+    const add=async(kind,label,purpose,session=owner)=>{
+        const id=randomUUID();await call("/objects",200,{cookie:session,body:{id,kind,label,mortgage_purpose:purpose}});return id;
+    };
+    const get=async(id,session=owner)=>(await call("/objects/"+id,200,{cookie:session})).data;
+    const link=(id,body,status=200,session=owner)=>call("/objects/"+id+"/mortgage-link",status,{cookie:session,body});
+    const details=(id,body,status=200,session=owner)=>call("/objects/"+id+"/property-details",status,{cookie:session,body});
+    const mort=await add("mortgage","Покупка","purchase"),pledge=await add("mortgage","Залог","collateral");
+    const foreign=await add("property","Чужой дом",undefined,outsider);
+    const ordinary=await add("loan","Обычный кредит");
+    await call("/objects",422,{cookie:owner,body:{id:randomUUID(),kind:"loan",label:"Некорректный",mortgage_purpose:"collateral"}});
+    assert.equal((await get(mort)).mortgage_purpose,"purchase");
+    await link(mort,{revision:1,purpose:"purchase",property_id:foreign},404);
+    await link(mort,{revision:1,purpose:"purchase",property_id:ordinary},404);
+    await link(mort,{revision:1,purpose:"unknown"},422);
+    await link(mort,{revision:1,purpose:"purchase"},404,outsider);
+    const home=randomUUID();
+    await link(mort,{revision:1,purpose:"purchase",new_property:{id:home,label:"Квартира"}});
+    assert.equal((await get(mort)).linked_property.id,home);
+    assert.equal((await get(home)).linked_mortgages.length,1);
+    const data={property_type:"apartment",address:"Тестовый адрес",area_m2:"54.25",purchase_price:{amount:"6000000",currency:"RUB"}};
+    await details(home,{revision:1,details:{...data,area_m2:"-1"}},422);
+    await details(home,{revision:1,details:{...data,purchase_price:{amount:"1.001",currency:"RUB"}}},422);
+    await details(home,{revision:1,details:data},404,outsider);
+    await details(ordinary,{revision:1,details:data},422);
+    await details(home,{revision:1,details:data});
+    await details(home,{revision:1,details:data},409);
+    assert.equal((await get(home)).property_details.area_m2,"54.25");
+    await call("/objects/"+home+"/valuations",200,{cookie:owner,body:{valued_on:"2020-01-01",value:{amount:"7000000",currency:"RUB"}}});
+    const before=(await call("/summary?date=2026-01-01",200,{cookie:owner})).data;
+    await link(pledge,{revision:1,purpose:"collateral",property_id:home});
+    assert.equal((await get(home)).linked_mortgages.length,2);
+    const after=(await call("/summary?date=2026-01-01",200,{cookie:owner})).data;
+    assert.deepEqual(after.totals,before.totals);
+    assert.equal(after.details.filter(d=>d.id===home).length,1);
+    assert.equal(Number(after.totals.find(t=>t.currency==="RUB").assets),7000000);
+    assert.deepEqual((await call("/properties",200,{cookie:owner})).data.rows.map(x=>x.id),[home]);
+    assert.deepEqual((await call("/properties",200,{cookie:outsider})).data.rows.map(x=>x.id),[foreign]);
+    const exported=(await call("/export",200,{cookie:owner})).data;
+    assert.equal(exported.operations.length,0);assert.equal(exported.entries.length,0);
+    assert.equal(exported.objects.find(o=>o.id===mort).property_object_id,home);
+    assert.equal(exported.objects.find(o=>o.id===pledge).mortgage_purpose,"collateral");
+    await call("/objects/"+home+"/remove",422,{cookie:owner,body:{revision:(await get(home)).revision}});
+    await link(mort,{revision:1,purpose:"purchase",property_id:null},409);
+    await call("/objects/"+mort+"/remove",200,{cookie:owner,body:{revision:(await get(mort)).revision}});
+    assert.equal((await get(home)).linked_mortgages.length,1);
+    await link(pledge,{revision:(await get(pledge)).revision,purpose:"collateral",property_id:null});
+    assert.equal((await get(home)).linked_mortgages.length,0);
+    assert.equal((await get(home)).property_details.address,"Тестовый адрес");
+    console.log("Property links: purpose, ownership isolation, decimal validation, revision, export, no duplicate capital, protected deletion PASS");
+}

@@ -532,7 +532,9 @@ for(const width of [375,1440]){
             form.requestSubmit();
         },login,password);
         await b.wait("!document.querySelector('#object-workspace').hidden","Logged in");
-        await b.navigate(origin+"/cabinet/objects/"+feeLoan,"document.querySelector('#object-movement-form button[type=submit]')?.textContent==='Добавить комиссию' && document.querySelector('#object-movement-form [name=account_id]')?.value==="+JSON.stringify(feeAccount));
+        await b.navigate(origin+"/cabinet/objects/"+feeLoan,"Boolean(document.querySelector('#product-tiles')?.getClientRects().length)");
+        await run(()=>document.querySelector('[data-product-tile="movements"]').click());
+        await b.wait("document.querySelector('#object-movement-form button[type=submit]')?.textContent==='Добавить комиссию' && document.querySelector('#object-movement-form [name=account_id]')?.value==="+JSON.stringify(feeAccount),"Fee section ready");
         assert.ok(await run(selector=>{
             const f=document.querySelector(selector);
             return Boolean(f.getClientRects().length)&&["kind","direction","account_id","occurrences"].every(name=>f.elements[name].disabled);

@@ -47,7 +47,7 @@ for(const width of [375,1440]){
         const plan=(await api(path,{...movement,id:randomUUID(),label:"Связанный план",kind:"planned",amount:"80.00"})).ids[0];
         await api("/plans/"+plan+"/match",{operation_id:matched,amount:"50.00"});
         const before=await api("/export");
-        await b.navigate(origin+"/cabinet/objects/"+object,ready);
+        await b.navigate(origin+"/cabinet/objects/"+object+"#product-movements",ready+" && Boolean(document.querySelector('#object-movement-form')?.getClientRects().length)");
         const protectedActions=await run(()=>[...document.querySelectorAll("#object-movement-rows tr")]
             .filter(row=>/Связанная оплата|Связанный план/.test(row.textContent))
             .map(row=>[row.textContent,row.querySelectorAll("button").length]));

@@ -40,6 +40,11 @@ export function renderCardPreview(container,object,portfolioRows=null) {
   const p=object.preview;
   if(!p||object.archived){container.hidden=true;return;}
   container.hidden=false;
+  if(!object.configured&&!manual.has(object.kind)&&!p.valuation?.value){
+    const note=debts.has(object.kind)?"Указать условия и остаток долга":object.kind==="cash"?"Подключить денежный счёт":"Указать условия продукта";
+    fact(container,debts.has(object.kind)?"Сумма долга":"Сумма","Не указана",note,true);
+    return;
+  }
   if(p.cash){
     fact(container,"Остаток по журналу",formatMoney(p.cash));
   }else if(p.portfolio_linked){
@@ -56,7 +61,7 @@ export function renderCardPreview(container,object,portfolioRows=null) {
     fact(container,debts.has(object.kind)?"Исходный основной долг":"Первоначальная сумма",
       formatMoney(p.initial.value),"На "+p.initial.date+" · не текущий остаток");
   }else if(assets.has(object.kind)){
-    fact(container,"Оценка","Не указана",null,true);
+    fact(container,debts.has(object.kind)?"Остаток долга":"Оценка","Не указана",null,true);
   }
   if(manual.has(object.kind)){
     if(p.monthly_actuals.length){
@@ -88,7 +93,7 @@ export function setupObjectRemoval(button,getObject,api,report) {
     const note=el("p","Объект, его настройки, оценки и несопоставленные планы будут удалены без восстановления. Записи журнала, счета и портфели сохранятся. При наличии связанных фактических платежей или защищённой истории удаление будет запрещено.");
     const actions=el("div");actions.className="object-form-actions";
     const cancel=el("button","Отмена");cancel.id="cancel-remove-object";cancel.type="button";cancel.className="secondary";cancel.autofocus=true;
-    const confirm=el("button","Удалить навсегда");confirm.id="confirm-remove-object";confirm.type="button";confirm.className="primary";
+    const confirm=el("button","Удалить навсегда");confirm.id="confirm-remove-object";confirm.type="button";confirm.className="primary destructive-action";
     cancel.addEventListener("click",()=>dialog.close());
     confirm.addEventListener("click",()=>dialog.close("delete"));
     actions.append(cancel,confirm);dialog.append(title,note,actions);document.body.append(dialog);

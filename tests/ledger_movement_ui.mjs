@@ -43,7 +43,7 @@ for(const width of [375,1440]){
         await api("/objects",{id:object,kind:"cash",label:"Копилка"});
         await api("/objects/"+object+"/cash",{action:"connect",revision:1,account_id:cash});
         const objectPath="/cabinet/objects/"+object;
-        const openCard=()=>b.navigate(origin+objectPath,"!document.querySelector('#cash-account-actions').hidden");
+        const openCard=()=>b.navigate(origin+objectPath+"#product-cash","Boolean(document.querySelector('#cash-account-actions')?.getClientRects().length)");
         const openMovement=async direction=>{
             await openCard();
             const link=await run(direction=>document.querySelector('#cash-account-actions [data-cash-movement="'+direction+'"]').href,direction);
@@ -57,7 +57,7 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#operation-form [name=debit]').parentElement.hidden"),true);
         assert.equal(await b.evaluate("document.querySelector('#operation-form [name=label]').value"),"Пополнение счёта");
         assert.equal(await b.evaluate("document.activeElement.name"),"credit");
-        assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),objectPath);
+        assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),objectPath+"#product-cash");
         assert.equal(await b.evaluate("document.querySelector('#account-form').getClientRects().length"),0);
         assert.deepEqual(await api("/export"),before);
         await update({credit:source,amount:"0"});
@@ -96,7 +96,7 @@ for(const width of [375,1440]){
         });
         assert.equal(await b.evaluate("document.querySelector('#cabinet-status').textContent"),"Операция записана.");
         await run(()=>document.querySelector("#movement-return").click());
-        await b.wait("location.pathname==="+JSON.stringify(objectPath)+"&&!document.querySelector('#cash-account-actions').hidden","Return to updated account");
+        await b.wait("location.pathname==="+JSON.stringify(objectPath)+"&&location.hash==='#product-cash'&&Boolean(document.querySelector('#cash-account-actions')?.getClientRects().length)","Return to updated account");
         assert.match(await b.evaluate("document.querySelector('#cash-account-balance').textContent"),/20,01/);
         await openMovement("out");
         assert.deepEqual((await options("debit")).filter(Boolean).sort(),[source,expense].sort());

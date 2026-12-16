@@ -55,6 +55,8 @@ jobs:
           node tests/session_management_ui.mjs
           node --check crates/fire-web/static/objects.js
           node --check crates/fire-web/static/object-settings.js
+          node --check crates/fire-web/static/object-workspace.js
+          node --check crates/fire-web/static/object-property.js
           node tests/objects.mjs
           node tests/distributed_loans.mjs
           node tests/distributed_statement.mjs
@@ -114,6 +116,7 @@ jobs:
           node tests/portfolio_editor_ui.mjs
           node tests/ui_release.mjs
           node tests/first_cabinet_ui.mjs
+          node tests/product_workspace_ui.mjs
           node tests/comparison_recovery_ui.mjs
           node tests/cabinet_restore.mjs seed
       - name: Restore the synthetic cabinet from a PostgreSQL backup

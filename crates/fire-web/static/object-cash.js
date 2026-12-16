@@ -11,7 +11,7 @@ export function showMovementLinks(container,accountId,objectId=null) {
   for(const link of container.querySelectorAll("[data-cash-movement]")){
     if(accountId){
       const query=new URLSearchParams({account_id:accountId,movement:link.dataset.cashMovement});
-      if(objectId)query.set("object_id",objectId);
+      if(objectId){query.set("object_id",objectId);query.set("return_section",container.id==="savings-cash-actions"?"savings-cash":"cash");}
       link.href="/cabinet/ledger?"+query+"#operation-form";
     }else{
       link.removeAttribute("href");

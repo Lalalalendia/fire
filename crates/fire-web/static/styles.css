@@ -494,3 +494,35 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
   white-space: nowrap; overflow-wrap: normal; max-width: none;
 }
 #situation-graph-frame > svg { display: block; max-width: 100%; height: auto; }
+
+/* Shared product workspace: one selected section, canonical editors, compact tiles. */
+.product-overview { display:grid; gap:var(--space-3); min-width:0; }
+.product-overview .loan-metrics { margin:0; }
+.product-tile-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:var(--space-3); }
+.product-tile { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:start; align-items:start; gap:var(--space-2); min-width:0; min-height:104px; padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); color:var(--ink); text-align:left; overflow-wrap:anywhere; }
+.product-tile:hover, .product-tile[aria-expanded="true"] { border-color:var(--accent); background:var(--selected-bg); }
+.product-tile strong { font-size:var(--font-body); line-height:1.35; }
+.product-tile small { display:block; font-size:var(--font-label); line-height:1.4; color:var(--muted); font-weight:400; margin-top:var(--space-1); }
+.product-tile .object-icon { color:var(--accent-dark); }
+.product-section-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-2); padding-block:var(--space-2); }
+[data-product-inactive] { display:none !important; }
+#object-form[data-product-mode="prepayments"] > label,
+#object-form[data-product-mode="prepayments"] > #object-state,
+#object-form[data-product-mode="prepayments"] #object-fields > :not(#loan-prepayments),
+#object-form[data-product-mode="terms"] #loan-prepayments,
+#object-form[data-product-mode="manage"] #object-fields,
+#object-form:not([data-product-mode="manage"]) #archive-object { display:none !important; }
+#object-removal-actions { justify-content:flex-start; }
+#remove-object { color:var(--error); }
+.destructive-action.primary, .destructive-action.primary:hover { background:var(--error); color:var(--surface); }
+#remove-object-dialog { max-width:min(440px,calc(100% - 32px)); max-height:calc(100% - 32px); overflow:auto; }
+#product-property-panel [data-error] { color:var(--error); }
+#product-property-panel form p { overflow-wrap:anywhere; }
+.product-property-links { display:grid; gap:var(--space-2); }
+.product-property-links a { overflow-wrap:anywhere; }
+@media (max-width:560px) {
+  .product-tile-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-2); }
+  .product-tile { grid-template-columns:1fr; min-height:100px; padding:var(--space-2); }
+  .product-tile strong { font-size:var(--font-small); }
+  .product-tile small { font-size:var(--font-caption); }
+}

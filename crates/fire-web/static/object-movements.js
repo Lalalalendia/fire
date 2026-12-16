@@ -16,6 +16,8 @@ export async function showMovements(object,people,api,report) {
   $("object-movement-rows").replaceChildren();
   $("object-movement-totals").replaceChildren();
   if(panel.hidden)return;
+  const credit=["loan","mortgage"].includes(object.kind);
+  panel.querySelector("h2").textContent=credit?"Дополнительные расходы и поступления":object.kind==="property"?"Аренда и другие движения":object.kind==="income"?"Поступления":object.kind==="expense"?"Расходы":plannedOnly?"Плановые движения":"Доходы и расходы";
   const path="/objects/"+object.id+"/movements";
   let accounts=[], pending=null, editing=null;
   const movementSubmit=movementForm.querySelector('button[type="submit"]');
@@ -74,8 +76,9 @@ export async function showMovements(object,people,api,report) {
     const query=new URLSearchParams(new FormData(periodForm));
     const data=await api(path+"?"+query);
     const totals=$("object-movement-totals");
-    totals.replaceChildren(el("p","Фактические движения · "+periodForm.elements.from.value+" — "+periodForm.elements.through.value));
-    if(data.totals.length===0)totals.append(el("p","Нет фактических движений за период."));
+    totals.replaceChildren(el("p",(plannedOnly?"Плановые движения · ":"Фактические движения · ")+periodForm.elements.from.value+" — "+periodForm.elements.through.value));
+    if(credit)totals.append(el("p",(object.schedule_binding?"Регулярные платежи уже берутся из графика кредита.":"Для регулярных платежей настройте условия кредита и привяжите график к денежному счёту.")+" Здесь учитываются дополнительные расходы (например, страховка); они не уменьшают основной долг. Досрочные взносы вводятся в отдельном разделе."));
+    if(!plannedOnly&&data.totals.length===0)totals.append(el("p","Нет фактических движений за период."));
     for(const t of data.totals)metricGrid(totals,[
       ["Доходы",formatMoney({amount:t.income,currency:t.currency}),t.currency],
       ["Расходы",formatMoney({amount:t.expense,currency:t.currency}),t.currency],

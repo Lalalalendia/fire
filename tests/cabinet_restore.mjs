@@ -14,6 +14,7 @@ const scopeId="1dc83f99-4442-4c64-bfa7-888f3fea35f0";
 const transferId="1dc83f99-4442-4c64-bfa7-888f3fea35f1";
 const savingsStrategyId="1dc83f99-4442-4c64-bfa7-888f3fea35f2";
 const property="487a4721-b149-4c91-be0b-9a7efebda6ac";
+const secured="487a4721-b149-4c91-be0b-9a7efebda6af";
 const dailySavings="487a4721-b149-4c91-be0b-9a7efebda6ad";
 const openingCash="487a4721-b149-4c91-be0b-9a7efebda6ae";
 const portfolio="a546d471-d78d-4649-9b41-8ce22215a1ba";
@@ -125,6 +126,9 @@ async function seed(){
 async function seedValuations(cookie,account){
     const send=async(path,body)=>(await call(path,200,{cookie,body})).data;
     await send("/objects",{id:property,kind:"property",label:"Недвижимость для восстановления"});
+    await send("/objects/"+property+"/property-details",{revision:1,details:{property_type:"apartment",address:"Тестовый адрес восстановления",area_m2:"54.25",purchase_price:money("90.00")}});
+    await send("/objects",{id:secured,kind:"mortgage",label:"Залог для восстановления",mortgage_purpose:"collateral"});
+    await send("/objects/"+secured+"/mortgage-link",{revision:1,purpose:"collateral",property_id:property});
     await send("/objects/"+property+"/valuations",{valued_on:"2024-02-28",value:money("99.99")});
     await send("/objects/"+property+"/valuations",{valued_on:date,value:money("100.01")});
     await send("/portfolios",{id:portfolio,label:"Портфель для восстановления",input:{as_of:date,
@@ -248,6 +252,15 @@ async function verify(){
     assert.equal(value(await report("2024-02-28"),property),"99.99");
     const current=await report(date);
     assert.equal(value(current,property),"100.01");
+    assert.equal(current.details.filter(row=>row.id===property).length,1);
+    const restoredProperty=(await call("/objects/"+property,200,{cookie})).data;
+    const restoredSecured=(await call("/objects/"+secured,200,{cookie})).data;
+    assert.equal(restoredProperty.property_details.area_m2,"54.25");
+    assert.equal(restoredProperty.property_details.address,"Тестовый адрес восстановления");
+    assert.equal(restoredProperty.linked_mortgages[0].id,secured);
+    assert.equal(restoredSecured.mortgage_purpose,"collateral");
+    assert.equal(restoredSecured.linked_property.id,property);
+    assert.equal(saved.objects.find(row=>row.id===secured).property_object_id,property);
     assert.equal(value(current,portfolioObject),"24.02");
     await call(ledgerPath,404,{cookie:otherCookie});
     const dailyPath="/objects/"+dailySavings+"/daily-savings";

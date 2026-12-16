@@ -6,6 +6,7 @@ export function createMovementContext({form,workspace,access,status,choices,repo
   const params=new URLSearchParams(location.search);
   const direction=params.get("movement"),accountId=params.get("account_id"),objectId=params.get("object_id");
   const requested=Boolean(accountId)&&["in","out"].includes(direction);
+  const returnSection=params.get("return_section");
   const incoming=direction==="in";
   const fixed=incoming?form.elements.debit:form.elements.credit;
   const other=incoming?form.elements.credit:form.elements.debit;
@@ -73,7 +74,7 @@ export function createMovementContext({form,workspace,access,status,choices,repo
     accountName.textContent=account.label+" · "+account.currency;
     if(!form.elements.label.value)form.elements.label.value=heading.textContent;
     context.hidden=false;
-    back.href=uuid.test(objectId??"")?"/cabinet/objects/"+encodeURIComponent(objectId):"/cabinet";
+    back.href=uuid.test(objectId??"")?"/cabinet/objects/"+encodeURIComponent(objectId)+(["cash","savings-cash"].includes(returnSection)?"#product-"+returnSection:""):"/cabinet";
     back.textContent=uuid.test(objectId??"")?"Вернуться к карточке счёта":"Вернуться в кабинет";
     workspace.classList.add("movement-context");
     feedback.append(status);

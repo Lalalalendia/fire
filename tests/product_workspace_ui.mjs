@@ -45,6 +45,8 @@ for(const width of [375,1440]){
         await detail(loan);
         assert.equal(await b.evaluate("document.querySelectorAll('#product-tiles [aria-expanded=true]').length"),0);
         const before=await api("/export");
+        assert.equal(await b.evaluate("document.querySelectorAll('#object-detail > [data-product-inactive]').length>0"),true);
+        assert.equal(await b.evaluate("document.querySelector('#object-form').getClientRects().length"),0);
         await b.capture(join(folder,width+"-tiles-mortgage-draft.png"),"#product-shell");
         await open("terms");
         await submit("#object-form",{principal:"1000000",annual_percent:"10",months:"10",balance_on:"2026-01-01",first_payment:"2026-02-01"});
@@ -103,8 +105,13 @@ for(const width of [375,1440]){
             for(const key of keys){
                 await open(key);
                 assert.equal(await b.evaluate("document.querySelectorAll('#product-tiles [aria-expanded=true]').length"),1);
+                assert.equal(await b.evaluate("location.hash"),"#product-"+key);
+                assert.ok(await run(()=>[...document.querySelectorAll("#object-detail > [data-product-inactive]")].every(panel=>!panel.getClientRects().length)));
                 assert.ok(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),key+" overflow");
             }
+            await click("#product-section-heading button");
+            assert.equal(await b.evaluate("document.querySelectorAll('#product-tiles [aria-expanded=true]').length"),0);
+            assert.equal(await b.evaluate("location.hash"),"");
             assert.deepEqual(await api("/export"),stored,"Opening tiles does not write");
         }
         const after=await api("/export");

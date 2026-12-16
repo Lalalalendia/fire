@@ -29,7 +29,7 @@ for(const width of [375,1440]){
         if(!res.ok)throw Error(path+" HTTP "+res.status+" "+await res.text());
         return res.json();
     },path,body??null);
-    const click=selector=>run(selector=>document.querySelector(selector).click(),selector);
+    const click=selector=>run(selector=>{const target=document.querySelector(selector);if(!target?.getClientRects().length||target.disabled)throw Error("Unavailable control: "+selector);target.click();},selector);
     const tile=key=>run(key=>{const b=document.querySelector(`[data-product-tile="${key}"]`);if(!b?.getClientRects().length)throw Error("Missing tile "+key);if(b.getAttribute("aria-expanded")!=="true")b.click();},key);
     const submit=(selector,values)=>run((selector,values)=>{
         const form=document.querySelector(selector);
@@ -938,11 +938,10 @@ for(const width of [375,1440]){
         const totalsBefore=await api("/summary?date="+today);
         const operationsBefore=(await api("/export")).operations.length;
         const movementLink=async direction=>{
-            await b.navigate(origin+"/cabinet/objects/"+daily,workspace+" && "+visible("savings-cash-actions"));
-            await tile("savings-cash");
+            await b.navigate(origin+"/cabinet/objects/"+daily+"#product-savings-cash",workspace+" && Boolean(document.querySelector('#savings-cash-actions')?.getClientRects().length)");
             const link=await run(direction=>document.querySelector('#savings-cash-actions [data-cash-movement="'+direction+'"]').href,direction);
             await b.navigate(link,visible("workspace")+" && document.activeElement===document.querySelector('#operation-form [name="+(direction==="in"?"credit":"debit")+"]')");
-            assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),"/cabinet/objects/"+daily);
+            assert.equal(await b.evaluate("document.querySelector('#movement-return').getAttribute('href')"),"/cabinet/objects/"+daily+"#product-savings-cash");
         };
         await movementLink("in");
         assert.deepEqual(await run(()=>[document.querySelector('#operation-form [name=credit]').value,document.querySelector('#operation-form [name=debit]').value]),["",savingsCash]);

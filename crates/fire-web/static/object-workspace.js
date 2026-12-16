@@ -7,7 +7,7 @@ const manual=new Set(["income","expense","other"]);
 const panelIds=["loan-editor","object-result","daily-savings","cash-account","object-portfolio","object-valuation","object-schedule","property-bills","object-movements","ownership-panel","object-removal-actions","product-property-panel"];
 const nestedIds=["savings-editor","savings-history","savings-forecast","savings-cash-actions","savings-journal","savings-no-account","object-portfolio-value","object-portfolio-form","object-portfolio-link","portfolio-reconciliation","portfolio-margin-panel","cash-account-actions","cash-account-history-empty","cash-account-table"];
 const anchorSections={"object-form":"terms","loan-prepayments":"prepayments","object-valuation":"valuation","object-schedule":"schedule","property-bills":"bills","object-movements":"movements","ownership-panel":"manage","cash-account":"cash","daily-savings":"savings-terms","object-portfolio":"portfolio","object-result":"result"};
-let state=null,selected=null,objectId=null,initialized=false;
+let state=null,selected=null,initialized=false;
 export function productTitle(object,types){
   if(object.kind==="mortgage")return mortgageTitle(object.mortgage_purpose);
   return types[object.kind]??object.kind;
@@ -138,7 +138,7 @@ export function openProductSection(key,scroll=false){
   }
 }
 export function clearProductWorkspace(){
-  state=null;selected=null;objectId=null;
+  state=null;selected=null;
   $("product-shell")?.remove();$("product-property-panel")?.remove();
   for(const id of [...panelIds,...nestedIds])toggleInactive(id,false);
 }
@@ -174,9 +174,9 @@ export function renderProductWorkspace(object,api,report,reload){
   heading.append(sectionTitle,back);
   const hint=el("p");hint.className="panel parameters";hint.hidden=true;
   shell.append(summary(object),grid,heading,hint);$("object-detail").prepend(shell);
-  const hash=sectionFromHash(),previous=objectId===object.id?selected:null;
-  objectId=object.id;state={object,tiles:list,grid,heading,sectionTitle,back,hint,propertyOpen};
+  const hash=sectionFromHash();
+  state={object,tiles:list,grid,heading,sectionTitle,back,hint,propertyOpen};
   // Every entry shows the same compact dashboard. Hashes are stable entry points
   // for related assets and for reloads after saving a section.
-  openProductSection(hash??previous);
+  openProductSection(hash);
 }

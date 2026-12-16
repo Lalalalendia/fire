@@ -150,7 +150,7 @@ fn recurring_day_remains_anchored_after_short_months() {
 }
 
 #[test]
-fn declines_invalid_calendar_and_unsupported_negative_amortization() {
+fn declines_invalid_calendar_and_invalid_rate() {
     let terms = terms();
     for invalid in [
         DatedLoanTerms {
@@ -162,9 +162,7 @@ fn declines_invalid_calendar_and_unsupported_negative_amortization() {
             ..terms.clone()
         },
         DatedLoanTerms {
-            annual_percent: "200".parse().unwrap(),
-            first_payment: "2026-01-31".parse().unwrap(),
-            months: 36,
+            annual_percent: "201".parse().unwrap(),
             ..terms.clone()
         },
     ] {
@@ -180,4 +178,98 @@ fn declines_invalid_calendar_and_unsupported_negative_amortization() {
         }),
         Err(CalculationError::InvalidDate(_))
     ));
+}
+
+#[test]
+fn long_high_rate_annuity_preserves_principal_and_carries_interest() {
+    // Independent integer-minor-unit oracle:
+    // accrue round(P * APR * sum(1 / days_in_year)) over (from, through],
+    // allocate interest first, and bisect the least cent payment clearing
+    // both balances over 360 dates. No interest is charged on unpaid interest.
+    let terms = DatedLoanTerms {
+        principal: rub("1500000"),
+        annual_percent: "21".parse().unwrap(),
+        issued_on: "2026-12-18".parse().unwrap(),
+        first_payment: "2027-01-18".parse().unwrap(),
+        months: 360,
+        as_of: Some("2027-01-18".parse().unwrap()),
+        ..terms()
+    };
+    for (basis, due, first_carry, second_carry, third_balance, final_due, total_interest) in [
+        (
+            InterestDayCount::ActualByCalendarYear,
+            "26293.75",
+            "459.67",
+            "919.34",
+            "1498789.97",
+            "26101.72",
+            "7965557.97",
+        ),
+        (
+            InterestDayCount::Actual365Fixed,
+            "26312.89",
+            "440.53",
+            "881.06",
+            "1498732.55",
+            "26074.44",
+            "7972401.95",
+        ),
+    ] {
+        let result = dated_loan_schedule(DatedLoanTerms {
+            day_count: basis,
+            ..terms.clone()
+        })
+        .unwrap();
+        assert_eq!(result.calculation_version, "dated-loan-v5");
+        assert_eq!(result.payments.len(), 360);
+        let first = &result.payments[0];
+        let second = &result.payments[1];
+        assert_eq!(first.payment.payment, rub(due));
+        assert_eq!(first.payment.principal, rub("0"));
+        assert_eq!(first.payment.remaining, terms.principal);
+        assert_eq!(first.remaining_interest, Some(rub(first_carry)));
+        assert_eq!(second.remaining_interest, Some(rub(second_carry)));
+        assert_eq!(result.payments[2].payment.remaining, rub(third_balance));
+        assert_eq!(result.payments[2].remaining_interest, None);
+        assert_eq!(result.outstanding_principal, terms.principal);
+        assert_eq!(result.accrued_interest, rub(first_carry));
+        let last = result.payments.last().unwrap();
+        assert_eq!(last.payment.payment, rub(final_due));
+        assert_eq!(last.payment.remaining, rub("0"));
+        assert_eq!(last.remaining_interest, None);
+        assert_eq!(result.total_interest, rub(total_interest));
+        let mut principal = terms.principal.amount;
+        let mut interest = rust_decimal::Decimal::ZERO;
+        for row in &result.payments {
+            assert_eq!(row.opening_principal.amount, principal);
+            assert_eq!(
+                row.payment.payment.amount,
+                row.payment.principal.amount + row.payment.interest.amount
+            );
+            principal -= row.payment.principal.amount;
+            assert_eq!(row.payment.remaining.amount, principal);
+            interest += row.payment.interest.amount;
+        }
+        assert!(principal.is_zero());
+        assert_eq!(interest, result.total_interest.amount);
+    }
+}
+
+#[test]
+fn deferred_interest_cannot_grow_principal_even_with_long_first_period() {
+    let terms = DatedLoanTerms {
+        annual_percent: "200".parse().unwrap(),
+        first_payment: "2026-01-31".parse().unwrap(),
+        months: 36,
+        as_of: Some("2026-01-31".parse().unwrap()),
+        ..terms()
+    };
+    let result = dated_loan_schedule(terms.clone()).unwrap();
+    assert_eq!(result.calculation_version, "dated-loan-v5");
+    assert_eq!(result.payments[0].payment.principal, rub("0"));
+    assert!(result.payments[0].remaining_interest.unwrap().amount > rust_decimal::Decimal::ZERO);
+    let last = result.payments.last().unwrap();
+    assert_eq!(last.payment.remaining, rub("0"));
+    assert_eq!(last.remaining_interest, None);
+    assert!(result.payments.len() <= terms.months as usize);
 }

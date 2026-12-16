@@ -186,3 +186,31 @@ assert.equal(monthlyCheck.unconfirmed_count,0);
 const saved=(await call("/export",200,{cookie})).data;
 assert.ok(saved.objects.some(o=>o.id===id&&o.settings.type==="dated_loan"));
 console.log("Dated loans: saved contract terms, identical guest/object schedules, rates and calendar, same-day prepayments, excess budget, protected facts and isolation passed.");
+
+// Regression for the reported mortgage: calendar-day interest can exceed
+// one equal installment; the remaining interest is separate from principal.
+{
+    const id=randomUUID(),path="/objects/"+id,label="Ипотека 1,5 млн · 21% · 30 лет";
+    const terms={principal:money(1500000),annual_percent:"21",issued_on:"2026-12-18",
+        first_payment:"2027-01-18",months:360,kind:"annuity",day_count:"actual_by_calendar_year",as_of:"2027-01-18"};
+    const guest=(await call("/api/v1/tools/loan-schedule",200,{guest:true,body:terms})).data;
+    assert.equal(guest.calculation_version,"dated-loan-v5");
+    assert.equal(guest.payments.length,360);
+    assert.equal(cents(guest.payments[0].payment.amount),2629375);
+    assert.equal(cents(guest.payments[0].remaining_interest.amount),45967);
+    assert.equal(cents(guest.payments[0].remaining.amount),150000000);
+    assert.equal(cents(guest.payments.at(-1).remaining.amount),0);
+    assert.equal(cents(guest.total_interest.amount),796555797);
+    assert.equal(cents(guest.accrued_interest.amount),45967);
+    const original=(await call("/export",200,{cookie})).data;
+    await call("/objects",200,{cookie,body:{id,kind:"mortgage",label,mortgage_purpose:"purchase"}});
+    await call(path,200,{cookie,body:{revision:1,label,archived:false,
+        settings:{type:"dated_loan",balance_on:terms.issued_on,terms}}});
+    const actual=(await call(path,200,{cookie})).data.result;
+    assert.deepEqual(actual.payments,guest.payments);
+    assert.deepEqual(actual.interest,guest.total_interest);
+    const after=(await call("/export",200,{cookie})).data;
+    assert.deepEqual(after.operations,original.operations);
+    assert.deepEqual(after.entries,original.entries);
+    console.log("Long high-rate annuity: 360 calendar-day installments, separate carried interest, exact payoff and cabinet/guest parity PASS");
+}

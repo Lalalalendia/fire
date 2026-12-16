@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 
 use crate::InterestDayCount;
 use crate::dated_loan::{DatedLoanPayment, DatedLoanPrepayment, ScheduledLoanPrepayment};
+use crate::day_count::InterestFactor;
 use crate::loan::{LoanKind, LoanPayment, PrepaymentMode, annuity_with_first_interest};
 use crate::loan_balance::{LoanBalance, LoanPayoffPayment};
 use crate::loan_calendar::PaymentDates;
@@ -19,6 +20,7 @@ pub(crate) struct ScheduleState {
     regular_due: Decimal,
     pub maturity: usize,
     pub total_interest: Decimal,
+    pub deferred_interest_model: bool,
 }
 
 impl ScheduleState {
@@ -43,6 +45,7 @@ impl ScheduleState {
             regular_due: Decimal::ZERO,
             maturity: dates.len(),
             total_interest: Decimal::ZERO,
+            deferred_interest_model: false,
         };
         let initial = state.rates.period(day_count, issued_on, issued_on);
         state.recast(dates, issued_on, &initial);
@@ -115,11 +118,6 @@ impl ScheduleState {
             outstanding
         } else {
             match self.kind {
-                LoanKind::Annuity if self.regular_due < self.balance.interest => {
-                    return Err(CalculationError::InvalidTerms(
-                        "аннуитетный платёж меньше процентов за период",
-                    ));
-                }
                 LoanKind::Annuity => self.regular_due.min(outstanding),
                 LoanKind::EqualPrincipal => {
                     self.regular_due.min(self.balance.principal) + self.balance.interest
@@ -129,12 +127,16 @@ impl ScheduleState {
         check_amount(due, "платёж по кредиту")?;
         let allocation = self.balance.apply(date.debit, self.money(due))?;
         self.book(date.accrual_through, accrued, &allocation, snapshot);
+        let carry = allocation.remaining_interest;
+        let remaining_interest = (!carry.amount.is_zero()).then_some(carry);
+        self.deferred_interest_model |= remaining_interest.is_some();
         Ok(Some(DatedLoanPayment {
             scheduled_on: date.scheduled,
             accrual_start,
             accrual_through: date.accrual_through,
             annual_percent_at_cutoff: period.annual_percent_at_cutoff,
             opening_principal,
+            remaining_interest,
             payment: LoanPayment {
                 date: date.debit,
                 payment: allocation.amount,
@@ -182,6 +184,15 @@ impl ScheduleState {
                     period
                         .factor
                         .add(self.day_count.factor(rate, from, dates[0].accrual_through));
+                let factors: Vec<_> = std::iter::once(first)
+                    .chain(dates.windows(2).map(|pair| {
+                        self.day_count.factor(
+                            rate,
+                            pair[0].accrual_through,
+                            pair[1].accrual_through,
+                        )
+                    }))
+                    .collect();
                 let later = dates.windows(2).map(|pair| {
                     self.day_count.period_rate(
                         rate,
@@ -189,11 +200,14 @@ impl ScheduleState {
                         pair[1].accrual_through,
                     )
                 });
-                annuity_with_first_interest(
+                let discounted = annuity_with_first_interest(
                     self.balance.principal,
                     self.balance.interest,
                     std::iter::once(first.period_rate()).chain(later),
-                )
+                );
+                let (due, deferred) = scheduled_annuity(&self.balance, &factors, discounted);
+                self.deferred_interest_model |= deferred;
+                due
             }
             LoanKind::EqualPrincipal => {
                 round_money(self.balance.principal / Decimal::from(dates.len()))
@@ -228,6 +242,59 @@ impl ScheduleState {
     fn money(&self, amount: Decimal) -> Money {
         Money::new(amount, self.currency)
     }
+}
+
+// Keep the existing discounted payment when it covers interest at every
+// non-final settlement. Otherwise solve the actual interest-first cash flow
+// in minor units. Unpaid interest is carried separately, never capitalized.
+fn scheduled_annuity(
+    balance: &LoanBalance,
+    factors: &[InterestFactor],
+    discounted: Decimal,
+) -> (Decimal, bool) {
+    let (_, shortfall) = projected_balance(balance, factors, discounted);
+    if !shortfall {
+        return (discounted, false);
+    }
+
+    // Paying everything at the first installment is a valid upper bound.
+    // The remaining balance is monotonic in the regular payment; interest
+    // rounding and the allocation waterfall are identical to actual bookings.
+    let mut upper = balance.principal + balance.interest + factors[0].interest(balance.principal);
+    upper.rescale(2);
+    let mut high = upper.mantissa();
+    let mut low = 0_i128;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let payment = Decimal::from_i128_with_scale(middle, 2);
+        if projected_balance(balance, factors, payment).0.is_zero() {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    (Decimal::from_i128_with_scale(low, 2), true)
+}
+
+fn projected_balance(
+    balance: &LoanBalance,
+    factors: &[InterestFactor],
+    payment: Decimal,
+) -> (Decimal, bool) {
+    let mut principal = balance.principal;
+    let mut interest = balance.interest;
+    let mut shortfall = false;
+    for (index, factor) in factors.iter().enumerate() {
+        interest += factor.interest(principal);
+        let paid_interest = payment.min(interest);
+        interest -= paid_interest;
+        principal -= (payment - paid_interest).min(principal);
+        shortfall |= !interest.is_zero() && index + 1 < factors.len();
+        if principal.is_zero() && interest.is_zero() {
+            break;
+        }
+    }
+    (principal + interest, shortfall)
 }
 
 pub(crate) struct Snapshot {

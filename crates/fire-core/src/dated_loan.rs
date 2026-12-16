@@ -42,6 +42,9 @@ pub struct DatedLoanPayment {
     pub accrual_through: NaiveDate,
     pub annual_percent_at_cutoff: Decimal,
     pub opening_principal: Money,
+    /// Unpaid simple interest carried to the next settlement, not principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_interest: Option<Money>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -118,7 +121,11 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
         prepayments.push(state.prepay(event, dates.len(), &dates, &mut snapshot)?);
     }
     Ok(DatedLoanSchedule {
-        calculation_version: "dated-loan-v4",
+        calculation_version: if state.deferred_interest_model {
+            "dated-loan-v5"
+        } else {
+            "dated-loan-v4"
+        },
         payments,
         prepayments,
         total_interest: money(state.total_interest),

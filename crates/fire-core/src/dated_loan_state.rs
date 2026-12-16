@@ -2,8 +2,8 @@ use chrono::NaiveDate;
 use rust_decimal::Decimal;
 
 use crate::InterestDayCount;
-use crate::day_count::InterestFactor;
 use crate::dated_loan::{DatedLoanPayment, DatedLoanPrepayment, ScheduledLoanPrepayment};
+use crate::day_count::InterestFactor;
 use crate::loan::{LoanKind, LoanPayment, PrepaymentMode, annuity_with_first_interest};
 use crate::loan_balance::{LoanBalance, LoanPayoffPayment};
 use crate::loan_calendar::PaymentDates;

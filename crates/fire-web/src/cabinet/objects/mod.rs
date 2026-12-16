@@ -148,6 +148,20 @@ async fn create(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    create_in(&mut tx, owner, owner, &request, None, None).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":request.id,"revision":1})))
+}
+
+async fn create_in(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+    person: Uuid,
+    request: &NewObject,
+    settings: Option<&Value>,
+    property_id: Option<Uuid>,
+) -> Result<(), ApiError> {
     let name = label(&request.label)?;
     if !KINDS.contains(&request.kind.as_str()) {
         return Err(ApiError::Bad("Выберите тип финансового объекта.".into()));
@@ -159,21 +173,38 @@ async fn create(
             "Укажите допустимое назначение ипотеки.".into(),
         ));
     }
-    let mut tx = cabinet.pool.begin().await?;
+    if let Some(property) = property_id {
+        if request.kind != "mortgage" || request.mortgage_purpose.is_none() {
+            return Err(ApiError::Bad("Укажите ипотеку и назначение залога.".into()));
+        }
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM financial_objects
+             WHERE profile_id=$1 AND id=$2 AND kind='property' AND NOT archived FOR SHARE",
+        )
+        .bind(owner)
+        .bind(property)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    }
+    if let Some(settings) = settings {
+        calculations::calculate(&request.kind, settings)?;
+    }
+    people::require_active(&mut *conn, owner, person).await?;
     sqlx::query(
-        "INSERT INTO financial_objects (profile_id,id,kind,label,mortgage_purpose)
-         VALUES ($1,$2,$3,$4,$5)",
+        "INSERT INTO financial_objects (profile_id,id,kind,label,mortgage_purpose,settings,property_object_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(owner)
     .bind(request.id)
     .bind(&request.kind)
     .bind(name)
     .bind(request.mortgage_purpose.as_deref())
-    .execute(&mut *tx)
+    .bind(settings)
+    .bind(property_id)
+    .execute(&mut *conn)
     .await?;
-    ownership::initial(&mut tx, owner, request.id).await?;
-    tx.commit().await?;
-    Ok(Json(json!({"id":request.id,"revision":1})))
+    ownership::initial_for(conn, owner, request.id, person).await
 }
 
 async fn load(

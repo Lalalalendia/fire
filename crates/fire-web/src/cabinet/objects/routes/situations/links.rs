@@ -9,7 +9,7 @@ use super::{ApiError, Kind, Member};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Relation {
+pub(super) enum Relation {
     Collateral,
     Finances,
     AllocatesTo,
@@ -21,16 +21,16 @@ enum Relation {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
-    id: Uuid,
-    kind: Relation,
-    from_kind: Kind,
-    from_id: Uuid,
-    to_kind: Kind,
-    to_id: Uuid,
-    valid_from: NaiveDate,
-    valid_until: Option<NaiveDate>,
+    pub(super) id: Uuid,
+    pub(super) kind: Relation,
+    pub(super) from_kind: Kind,
+    pub(super) from_id: Uuid,
+    pub(super) to_kind: Kind,
+    pub(super) to_id: Uuid,
+    pub(super) valid_from: NaiveDate,
+    pub(super) valid_until: Option<NaiveDate>,
     #[serde(default)]
-    note: String,
+    pub(super) note: String,
 }
 
 fn contains(member: &Member, link: &Link) -> bool {

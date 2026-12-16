@@ -4,6 +4,7 @@ mod funding;
 mod links;
 mod read;
 mod timeline;
+mod workspace;
 
 use std::collections::BTreeSet;
 
@@ -130,6 +131,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         )
         .merge(balance::routes())
         .merge(funding::routes())
+        .merge(workspace::routes())
         .route("/api/v1/cabinet/situation-catalog", get(catalog::list))
 }
 

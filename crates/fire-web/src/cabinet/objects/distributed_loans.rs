@@ -46,11 +46,11 @@ pub(super) fn routes() -> Router<Cabinet> {
 }
 
 #[derive(Deserialize)]
-struct NewLoan {
-    id: Uuid,
-    bank_object_id: Uuid,
-    label: String,
-    terms: DistributedCashTerms,
+pub(super) struct NewLoan {
+    pub(super) id: Uuid,
+    pub(super) bank_object_id: Uuid,
+    pub(super) label: String,
+    pub(super) terms: DistributedCashTerms,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +170,16 @@ async fn create(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let profile = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let result = create_in(&mut tx, profile, &request).await?;
+    Ok(result)
+}
+
+pub(super) async fn create_in(
+    conn: &mut PgConnection,
+    profile: Uuid,
+    request: &NewLoan,
+) -> Result<DistributedCashResult, ApiError> {
     let name = label(&request.label)?;
     if !request.terms.owner.loan.refinancings.is_empty() {
         return Err(ApiError::Bad(
@@ -182,14 +192,13 @@ async fn create(
         .keys()
         .map(|id| person_id(id))
         .collect::<Result<_, _>>()?;
-    let mut tx = cabinet.pool.begin().await?;
     let kind: String = sqlx::query_scalar(
         "SELECT kind FROM financial_objects
          WHERE profile_id=$1 AND id=$2 AND NOT archived FOR SHARE",
     )
     .bind(profile)
     .bind(request.bank_object_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?
     .ok_or(ApiError::NotFound)?;
     if !matches!(kind.as_str(), "loan" | "mortgage") {
@@ -200,7 +209,7 @@ async fn create(
     let mut persons = shares.clone();
     persons.insert(borrower);
     for id in persons {
-        people::require_active(&mut tx, profile, id).await?;
+        people::require_active(&mut *conn, profile, id).await?;
     }
     let contract_person: Option<Uuid> = sqlx::query_scalar(
         "SELECT contract_person_id FROM financial_ownership_sets
@@ -210,7 +219,7 @@ async fn create(
     .bind(profile)
     .bind(request.bank_object_id)
     .bind(request.terms.owner.loan.balance_on)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if contract_person != Some(borrower) {
         return Err(ApiError::Bad(
@@ -226,7 +235,7 @@ async fn create(
     .bind(request.bank_object_id)
     .bind(borrower)
     .bind(name)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     for person in shares {
         sqlx::query(
@@ -235,11 +244,11 @@ async fn create(
         .bind(profile)
         .bind(request.id)
         .bind(person)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     }
     insert_revision(
-        &mut tx,
+        &mut *conn,
         profile,
         request.id,
         1,
@@ -259,7 +268,7 @@ async fn create(
     .bind(request.id)
     .bind(request.bank_object_id)
     .bind(request.terms.owner.loan.balance_on)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     tx.commit().await?;
     Ok(Json(json!({"id":request.id,"revision":1,"result":result})))

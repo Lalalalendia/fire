@@ -406,6 +406,10 @@ async function loadDetail(initial=null) {
   const parent=$("object-back");
   parent.href=current.margin_link?"/cabinet/objects/"+encodeURIComponent(current.margin_link.portfolio_object_id):"/cabinet";
   parent.textContent=current.margin_link?"← "+current.margin_link.portfolio_label:"← Все объекты";
+  const context=new URLSearchParams(location.search),situation=context.get("situation");
+  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(situation??"")){
+    parent.href="/cabinet?"+new URLSearchParams({situation,section:context.get("section")??"structure"})+"#situations";parent.textContent="← К ситуации";
+  }
   if(current.kind==="margin")$("object-type").textContent=current.margin_link
     ?types.margin+" · "+current.margin_link.broker_account+" · "+current.margin_link.currency
     :types.margin+" · прежний непривязанный объект";

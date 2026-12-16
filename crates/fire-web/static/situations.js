@@ -4,6 +4,7 @@ import {scenarioPanel} from "./situation-scenarios.js";
 import {graphPanel} from "./situation-graph.js";
 import {fundingPanel} from "./situation-funding.js";
 import {stressPanel} from "./situation-scenario-editors.js";
+import {situationWorkspace,objectHref,uuid,productName} from "./situation-workspace.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -29,12 +30,12 @@ async function catalog(api,kind){
   return rows;
 }
 function sourceName(row){
-  return row.label+(row.object_kind?" · "+(types[row.object_kind]??row.object_kind):"")+
+  return row.label+(row.object_kind?" · "+(productName(row)??types[row.object_kind]??row.object_kind):"")+
     (row.source_archived?" · архив":"");
 }
 export async function showSituations(api,report,alive){
   clearSituations();
-  const state={api,report,alive,list:[],catalog:{},snapshot:null,busy:false};
+  const state={api,report,alive,list:[],catalog:{},snapshot:null,busy:false,section:null};
   session=state;
   state.active=()=>session===state&&alive();
   state.run=async action=>{
@@ -56,6 +57,7 @@ export async function showSituations(api,report,alive){
     const address=path(id)+(revision===null?"":"/revisions/"+revision)+(on?"?on="+encodeURIComponent(on):"");
     const result=await api(address);
     if(!state.active())return;
+    if(state.snapshot&&state.snapshot.id!==id)state.section=null;
     state.snapshot=result;render(state);
   };
   state.reload=async()=>{
@@ -67,6 +69,11 @@ export async function showSituations(api,report,alive){
     else render(state);
   };
   await state.reload();
+  const query=new URLSearchParams(location.search),requested=query.get("situation");
+  if(uuid(requested)&&state.list.some(row=>row.id===requested)&&state.active()){
+    state.section=query.get("section");await state.load(requested);
+    query.delete("situation");query.delete("section");history.replaceState(history.state,"",location.pathname+(query.size?"?"+query:"")+location.hash);
+  }
 }
 function render(state){
   if(!state.active())return;
@@ -239,11 +246,7 @@ function editor(parent,state,snapshot){
   el.append(button("+ Добавить продукт или человека",()=>add()));
   const linkFields=linkEditor(el,readMembers,snapshot?.links??[],()=>start.value,state.report);
   refreshLinks=linkFields.refresh;
-  const shortcuts=node("div",undefined,"panel-heading");
-  for(const [text,href] of [["Создать финансовый объект","#objects"],["Добавить человека","#settings"],["Создать распределённый кредит","#distributed"]]){
-    const link=node("a",text);link.href=href;shortcuts.append(link);
-  }
-  el.append(node("p","Создавайте недостающие записи в соответствующих разделах. Сохраните ситуацию перед переходом.","muted-copy"),shortcuts,
+  el.append(node("p",snapshot?"Для новых продуктов и людей используйте плитки ситуации. Здесь можно уточнять периоды и связи.":"Достаточно указать название и дату. Людей, имущество и кредиты можно добавить после создания.","muted-copy"),
     button(snapshot?"Сохранить новую версию":"Создать ситуацию",null,"submit"));
 }
 function memberRows(parent,snapshot){
@@ -253,7 +256,7 @@ function memberRows(parent,snapshot){
   table(parent,["Запись","Тип","Включено с","Исключено с","На дату"],snapshot.members.map(row=>{
     let title=sourceName(row);
     if(row.kind==="object"){
-      const link=node("a",title);link.href="/cabinet/objects/"+encodeURIComponent(row.id);title=link;
+      const link=node("a",title);link.href=objectHref(snapshot,row,"structure");title=link;
     }
     return [title,kinds[row.kind],row.valid_from,row.valid_until??"—",row.active_on_date?"В составе":"Вне состава"];
   }));
@@ -539,7 +542,7 @@ function liquidityPanel(parent,state,snapshot){
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
-  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;await state.reload();})));
+  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;await state.reload();})));
   parent.append(heading,node("p","Версия "+snapshot.revision+(readonly?" · историческая":" · текущая")+
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));
@@ -549,16 +552,17 @@ function details(parent,state){
   field(selectDate,"on","Дата",{type:"date",value:snapshot.on});
   selectDate.append(button("Показать состав",null,"submit"),button("Обновить текущую версию",()=>state.run(()=>state.reload())));
   const membership=node("section",undefined,"panel parameters stack");membership.id="situation-members";
-  membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);parent.append(membership);
-  linkRows(parent,snapshot);
-  graphPanel(parent,snapshot,relations,sourceName);
-  fundingPanel(parent,state,snapshot);
-  balancePanel(parent,state,snapshot);
-  liquidityPanel(parent,state,snapshot);
-  scenarioPanel(parent,state,snapshot);
-  timelinePanel(parent,state,snapshot);
-  if(!readonly)editor(parent,state,snapshot);
-  else parent.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));
+  const sections=situationWorkspace(parent,state,snapshot);
+  membership.append(node("h3","Продукты и участники"));memberRows(membership,snapshot);sections.structure.append(membership);
+  linkRows(sections.structure,snapshot);
+  graphPanel(sections.structure,snapshot,relations,sourceName);
+  fundingPanel(sections.risks,state,snapshot);
+  balancePanel(sections.analytics,state,snapshot);
+  liquidityPanel(sections.analytics,state,snapshot);
+  scenarioPanel(sections.risks,state,snapshot);
+  timelinePanel(sections.payments,state,snapshot);
+  if(!readonly)editor(sections.manage,state,snapshot);
+  else sections.manage.append(node("p","Историческая версия состава доступна только для чтения. Названия и статусы исходных записей показываются актуальные, не на дату прошлой версии."));
   const history=node("section",undefined,"panel parameters stack"),output=node("div",undefined,"stack");
   history.append(node("h3","История версий состава"),button("Показать версии",()=>state.run(async()=>{
     const versions=await pages(state.api,path(snapshot.id)+"/revisions","revisions");
@@ -568,5 +572,5 @@ function details(parent,state){
       String(row.revision),row.label,row.starts_on,button("Просмотреть версию "+row.revision,
         ()=>state.run(()=>state.load(snapshot.id,snapshot.on,row.revision)))
     ]));
-  })),output);parent.append(history);
+  })),output);sections.manage.append(history);
 }

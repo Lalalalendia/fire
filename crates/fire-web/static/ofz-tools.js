@@ -205,6 +205,71 @@ export function ofzTools({format,figures,notice,table,node}){
     },
   }};
 }
+// An explicit price scenario, never an exchange quote or an NKD forecast.
+function monthDate(start,month){
+  const d=new Date(start+"T00:00:00Z"),day=d.getUTCDate();
+  d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+month);
+  const end=new Date(d);end.setUTCMonth(end.getUTCMonth()+1,0);
+  d.setUTCDate(Math.min(day,end.getUTCDate()));
+  return date(d.toISOString().slice(0,10));
+}
+function mountQuoteRepeat(form,fields,node){
+  const group=fields.querySelector('[data-row-editor="quotes"]')?.closest("details.calc-record-group");
+  if(!group)return;
+  const panel=node("details","","calc-row-editor");
+  panel.id="ofz-repeat-quotes";
+  panel.append(node("summary","Повторить сценарную цену на период"),
+    node("p","Копирует выбранную цену, НКД, комиссии и лимиты. Только для незаполненных месяцев. Это допущение, а не прогноз рыночных цен или НКД.","calc-subtitle"));
+  const grid=node("div","","calc-field-grid");
+  const sourceLabel=node("label","Исходная котировка");
+  const source=document.createElement("select");source.id="ofz-repeat-source";sourceLabel.append(source);
+  const firstLabel=node("label","С месяца");
+  const first=document.createElement("input");first.id="ofz-repeat-first";first.type="number";first.min="1";first.max="600";first.value="1";firstLabel.append(first);
+  const lastLabel=node("label","По месяц включительно");
+  const last=document.createElement("input");last.id="ofz-repeat-last";last.type="number";last.min="1";last.max="600";last.value="1";lastLabel.append(last);
+  sourceLabel.classList.add("calc-wide");grid.append(sourceLabel,firstLabel,lastLabel);
+  const action=node("button","Заполнить пропуски","secondary");action.id="ofz-repeat-apply";action.type="button";
+  const status=node("p","","calc-subtitle");status.id="ofz-repeat-status";status.setAttribute("role","status");
+  function refresh(){
+    const old=source.value;
+    try{
+      const data=lines(form.elements.quotes.value,8);
+      source.replaceChildren(...data.map(row=>new Option(row[0]+" · месяц "+row[1]+" · цена "+row[2]+" ₽",JSON.stringify(row.slice(0,2)))));
+      if([...source.options].some(o=>o.value===old))source.value=old;
+      action.disabled=!data.length;
+    }catch{source.replaceChildren();action.disabled=true;}
+  }
+  panel.addEventListener("toggle",()=>{if(panel.open)refresh();});
+  source.addEventListener("focus",refresh);
+  form.elements.quotes.addEventListener("input",refresh);
+  // Editing copy controls alone does not change the calculation.
+  grid.addEventListener("input",e=>e.stopPropagation());
+  action.addEventListener("click",()=>{
+    status.removeAttribute("data-error");
+    try{
+      const v=Object.fromEntries(new FormData(form)),model=parse(v,"RUB"),rows=lines(v.quotes,8);
+      const [id,sourceMonth]=JSON.parse(source.value);
+      const template=rows.find(row=>row[0]===id&&row[1]===sourceMonth);
+      if(!template)throw Error("Исходная котировка отсутствует. Выберите её заново.");
+      const issue=model.issues.find(i=>i.id===id);
+      if(!issue)throw Error("Выпуск не найден.");
+      const from=integer(first.value,model.horizon_months),to=integer(last.value,model.horizon_months);
+      if(!from||to<from)throw Error("Проверьте диапазон месяцев.");
+      const maturity=issue.flows.at(-1).date;
+      if(monthDate(model.start,to)>=maturity)throw Error("Диапазон включает дату погашения или более поздние даты.");
+      const existing=new Set(rows.filter(r=>r[0]===id).map(r=>Number(r[1])));
+      const added=[];
+      for(let m=from;m<=to;m++){
+        if(!existing.has(m))added.push([id,String(m),...template.slice(2)].join(";"));
+      }
+      const next=[v.quotes.trim(),...added].filter(Boolean).join("\n");
+      parse({...v,quotes:next},"RUB");
+      if(added.length){form.elements.quotes.value=next;form.elements.quotes.dispatchEvent(new Event("input",{bubbles:true}));}
+      status.textContent="Добавлено котировок: "+added.length+". Уже заполненные месяцы сохранены.";
+    }catch(error){status.dataset.error="";status.textContent=error.message;}
+  });
+  panel.append(grid,action,status);group.insertBefore(panel,group.querySelector("[data-row-editor]"));refresh();
+}
 export function mountOfzImport(form,fields,{node,getRevision,isCurrent}){
   const panel=node("details","","panel");
   panel.append(node("summary","Импорт выпусков и графиков"));
@@ -244,4 +309,5 @@ export function mountOfzImport(form,fields,{node,getRevision,isCurrent}){
   });
   panel.append(hint,idLabel,label,save,status);
   fields.append(panel);
+  mountQuoteRepeat(form,fields,node);
 }

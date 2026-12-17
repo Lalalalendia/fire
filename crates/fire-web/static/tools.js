@@ -1,6 +1,7 @@
 import {loanTools} from "./loan-tools.js";
 import {mountPortfolioEditor} from "./portfolio-editor.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
+import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview} from "./calculator-ui.js";
 
 const form = document.querySelector("#tool-form");
 const fields = document.querySelector("#tool-fields");
@@ -13,6 +14,15 @@ let portfolioDraft;
 let portfolioReady;
 let refreshPortfolioEditor;
 let inputRevision=0;
+let refreshCatalog=()=>{},refreshFields=()=>{},refreshCalendar=()=>{};
+let recalcTimer,requestController,requestSequence=0;
+const autoTools=new Set(["loan-schedule","loan-payoff","monthly-strategies","bond"]);
+function queueCalculation(){
+  clearTimeout(recalcTimer);
+  if(autoTools.has(kind.value))recalcTimer=setTimeout(()=>{
+    if(form.checkValidity())form.requestSubmit();
+  },420);
+}
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const money = (amount, currency) => ({amount:decimal(amount),currency});
 const decimal = amount => amount.trim().replace(/\s/g,"").replace(",", ".");
@@ -223,7 +233,12 @@ const tools = {
 
 function renderFields() {
   inputRevision++;
+  requestController?.abort();
+  clearTimeout(recalcTimer);
+  form.querySelector('button[type="submit"]').disabled=false;
   refreshPortfolioEditor=undefined;
+  refreshCalendar=()=>{};
+  refreshCatalog();
   const tool=tools[kind.value];
   const inputs=[["currency","Валюта расчёта","select","RUB",false,tool.rubOnly?[["RUB","RUB"]]:undefined], ...tool.fields];
   const renderField=([name, title, type, value, optional, choices]) => {
@@ -239,13 +254,13 @@ function renderFields() {
     label.append(control);
     return label;
   };
-  fields.replaceChildren(...inputs.map(renderField));
+  refreshFields=arrangeCalculatorFields(kind.value,fields,inputs.map(renderField));
   if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
   if(kind.value==="ofz-strategies")mountOfzImport(form,fields,{node,getRevision:()=>inputRevision,isCurrent:()=>kind.value==="ofz-strategies"});
   if(tool.calendarFields) {
     const calendar=node("details","");
     const settings=node("div","","stack");
-    settings.append(...tool.calendarFields.map(renderField));
+    refreshCalendar=arrangeCalendar(kind.value,settings,tool.calendarFields.map(renderField));
     calendar.append(node("summary","Календарь платежей"),settings);
     fields.append(calendar);
   }
@@ -254,6 +269,8 @@ function renderFields() {
   summary.replaceChildren();
   portfolioReady=undefined;
   showSave();
+  if(autoTools.has(kind.value))queueCalculation();
+  else summary.append(node("p","Заполните параметры и нажмите «Рассчитать».","calc-empty"));
 }
 
 function node(tag,text,className) {
@@ -281,7 +298,7 @@ function notice(text) {
 
 function table(title,columns,values) {
   const panel=node("details","","panel table-panel");
-  panel.open=true;
+  panel.open=values.length<=8&&columns.length<=5;
   const scroll=node("div","","scroll");
   const table=node("table","");
   const head=table.createTHead().insertRow();
@@ -327,6 +344,9 @@ function transfer(events) {
 }
 
 kind.addEventListener("change",()=>{
+  const url=new URL(location.href);url.searchParams.set("tool",kind.value);
+  if(kind.value!=="portfolio")url.searchParams.delete("portfolio");
+  history.replaceState(null,"",url);
   renderFields();
   if (kind.value==="portfolio" && portfolioDraft) fillPortfolio(portfolioDraft.input);
 });
@@ -336,48 +356,57 @@ function showSave() {
 }
 form.addEventListener("input",()=>{
   inputRevision++;
-  if(["ofz-strategies","monthly-strategies"].includes(kind.value))summary.replaceChildren();
+  refreshFields();refreshCalendar();
+  requestController?.abort();
+  summary.replaceChildren();
+  status.removeAttribute("data-error");
+  status.textContent=autoTools.has(kind.value)?"Обновляем расчёт…":"Данные изменились. Рассчитайте заново.";
   portfolioReady=undefined;
   showSave();
+  queueCalculation();
 });
 form.addEventListener("submit",async event=>{
   event.preventDefault();
+  clearTimeout(recalcTimer);
   const values=Object.fromEntries(new FormData(form));
-  const name=kind.value,revision=inputRevision;
+  const name=kind.value,revision=inputRevision,sequence=++requestSequence;
   const tool=tools[name];
   const submit=form.querySelector('button[type="submit"]');
+  requestController?.abort();
+  const controller=new AbortController();requestController=controller;
   submit.disabled=true;
   status.textContent="Выполняем расчёт…";
   status.removeAttribute("data-error");
   try {
     let payload;
     try { payload=tool.input(values,values.currency); }
-    catch (error) { throw new Error(error instanceof TypeError ? "Заполните все столбцы в каждой строке." : error.message); }
+    catch (error) { throw new Error(error instanceof TypeError ? "Проверьте заполнение параметров." : error.message); }
     const response=await fetch("/api/v1/tools/"+name,{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
     const result=await response.json();
     if(!response.ok) throw new Error(result.error??"Не удалось выполнить расчёт.");
-    if(kind.value===name&&inputRevision===revision) {
+    if(kind.value===name&&inputRevision===revision&&sequence===requestSequence) {
       status.textContent="";
-      summary.replaceChildren(...tool.render(result,values.currency,payload).filter(Boolean));
+      const overview=calculatorOverview(name,result,format);
+      summary.replaceChildren(...overview,...tool.render(result,values.currency,payload).filter(Boolean));
       if (name==="portfolio") {
         portfolioReady=payload;
         showSave();
       }
     }
   } catch(error) {
-    if(kind.value===name&&inputRevision===revision){
+    if(error.name!=="AbortError"&&kind.value===name&&inputRevision===revision&&sequence===requestSequence){
       status.dataset.error="";
       status.textContent=error.message;
     }
   } finally {
-    if(kind.value===name&&inputRevision!==revision&&status.textContent==="Выполняем расчёт…")
-      status.textContent="Данные изменились. Рассчитайте заново.";
-    submit.disabled=false;
+    if(sequence===requestSequence)submit.disabled=false;
   }
 });
 const requestedTool=new URLSearchParams(location.search).get("tool");
-if (["portfolio","ofz-strategies","monthly-strategies"].includes(requestedTool)) kind.value=requestedTool;
+if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
+if (new URLSearchParams(location.search).has("portfolio")) kind.value="portfolio";
+refreshCatalog=mountCalculatorCatalog(form);
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{

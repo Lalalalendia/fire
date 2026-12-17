@@ -51,6 +51,36 @@ const r=await calculate(base);
 reconcile(base,r);
 assert.equal(cents(r.scheduled_payment),3597303n);
 assert.deepEqual(r.paths.map(p=>p.closed_month),[179,360,147,159]);
+// Separate integer-cent oracle: use the contractual fixed monthly payment,
+// rational loan interest and an integer effective-return multiplier.
+const scale=100000000000000n;
+const multiplier=BigInt(Math.round(Math.pow(1.12,1/12)*Number(scale)));
+const roundDiv=(n,d)=>(n+d/2n)/d;
+function monthlyCentOracle(share,autoClose){
+    let debt=600000000n,portfolio=0n;
+    const payment=3597303n,budget=5097303n;
+    return Array.from({length:360},(_,i)=>{
+        portfolio=roundDiv(portfolio*multiplier,scale);
+        const interest=roundDiv(debt*6n,1200n);
+        const total=debt+interest;
+        const due=i===359?total:total<payment?total:payment;
+        debt=total-due;
+        const free=budget-due;
+        const planned=roundDiv(free*share,10000n);
+        const extra=debt<planned?debt:planned;
+        debt-=extra;
+        portfolio+=free-extra;
+        if(autoClose&&debt>0n&&portfolio>=debt){portfolio-=debt;debt=0n;}
+        return [debt,portfolio];
+    });
+}
+for(const [i,[share,autoClose]] of [[10000n,false],[0n,false],[0n,true],[5000n,true]].entries()){
+    const expected=monthlyCentOracle(share,autoClose);
+    for(const [j,row] of r.paths[i].rows.entries()){
+        assert.equal(cents(row.debt),expected[j][0],"independent debt cents at month "+(j+1));
+        assert.equal(cents(row.portfolio),expected[j][1],"independent portfolio cents at month "+(j+1));
+    }
+}
 const oracle=[24576616.56,45780199.32,35136416.06,30603507.81];
 // Course oracle retains full precision; engine rounds each monthly cash flow to cents.
 for(let i=0;i<4;i++)assert.ok(Math.abs(Number(r.paths[i].rows.at(-1).portfolio.amount)-oracle[i])<100);

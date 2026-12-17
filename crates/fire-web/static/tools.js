@@ -57,6 +57,44 @@ const tools = {
   },
   ...loanTools({money, decimal, rows, format, figures, notice, table}),
   ...ofzTools({format, figures, notice, table, node}),
+  "monthly-strategies": {
+    fields:[
+      ["principal","Остаток ипотечного долга","text","6000000"],
+      ["loan_rate","Номинальная ставка ипотеки, %","text","6"],
+      ["loan_months","Осталось платежей","text","360"],
+      ["horizon","Горизонт, месяцев","text","360"],
+      ["extra","Дополнительный бюджет в месяц","text","15000"],
+      ["return","Сценарная чистая эффективная доходность, %","text","12"],
+      ["share","Доля досрочно в смешанном варианте, %","text","50"],
+      ["reserve","Отдельный денежный резерв","text","0"],
+      ["haircut","Дисконт при продаже, %","text","0"],
+      ["forced","Разрешить вынужденную продажу при нехватке денег","checkbox",false],
+      ["changes","Стресс: месяц;общий бюджет этого месяца;новая годовая доходность %;новый дисконт %. Незаданные поля оставьте пустыми.","textarea","",true],
+    ],
+    input(v,c) {
+      const bps=value=>Math.round(Number(decimal(value))*100);
+      return {principal:money(v.principal,c),loan_annual_percent:decimal(v.loan_rate),
+        loan_months:Number(v.loan_months),horizon_months:Number(v.horizon),
+        extra_budget:money(v.extra,c),portfolio_annual_percent:decimal(v.return),
+        mixed_share_bps:bps(v.share),opening_reserve:money(v.reserve,c),
+        liquidation_haircut_bps:bps(v.haircut),allow_forced_sale:v.forced==="on",
+        changes:rows(v.changes).map(([month,budget="",rate="",haircut=""])=>({
+          month:Number(month),budget:budget===""?null:money(budget,c),
+          annual_percent:rate===""?null:decimal(rate),haircut_bps:haircut===""?null:bps(haircut),
+        }))};
+    },
+    render(r) {
+      const labels={prepay:"Досрочно",invest:"Инвестировать",accumulate_and_close:"Накопить и закрыть",mixed:"Смешанная"};
+      return [
+        figures([["Обычный платёж",format(r.scheduled_payment)],["Общий бюджет",format(r.normal_budget)]]),
+        notice("Условная доходность, не прогноз ОФЗ. Резерв используется только для обязательного платежа. При дефиците путь останавливается; результаты на разных датах нельзя напрямую сравнивать. Продажа моделируется дробной стоимостью портфеля, без целых лотов."),
+        table("Сравнение на общей дате",["Стратегия","Закрытие, месяц","Первый дефицит","Месяц оценки","Долг","Портфель","Резерв","Чистый капитал","После продажи"],
+          r.paths.map(p=>{const x=p.rows.at(-1);return [labels[p.strategy],p.closed_month??"—",p.first_shortfall??"—",x.month,format(x.debt),format(x.portfolio),format(x.reserve),format(x.net_worth),format(x.liquidation_net_worth)];})),
+        ...r.paths.map(p=>{const panel=table(labels[p.strategy]+" · помесячно",["Месяц","Бюджет","Платёж","Досрочно","В портфель","Продажа (до дисконта)","Из портфеля на закрытие","Долг","Портфель","Дефицит"],
+          p.rows.map(x=>[x.month,format(x.budget),format(x.scheduled_paid),format(x.extra_payment),format(x.portfolio_contribution),format(x.sale_gross),format(x.payoff_from_portfolio),format(x.debt),format(x.portfolio),format(x.shortfall)]));panel.open=false;return panel;}),
+      ];
+    },
+  },
   bond: {
     fields:[
       ["settlement","Дата расчётов","date","2026-12-01"], ["nominal","Номинал на бумагу","text","1000"],
@@ -298,7 +336,7 @@ function showSave() {
 }
 form.addEventListener("input",()=>{
   inputRevision++;
-  if(kind.value==="ofz-strategies")summary.replaceChildren();
+  if(["ofz-strategies","monthly-strategies"].includes(kind.value))summary.replaceChildren();
   portfolioReady=undefined;
   showSave();
 });
@@ -339,7 +377,7 @@ form.addEventListener("submit",async event=>{
   }
 });
 const requestedTool=new URLSearchParams(location.search).get("tool");
-if (["portfolio","ofz-strategies"].includes(requestedTool)) kind.value=requestedTool;
+if (["portfolio","ofz-strategies","monthly-strategies"].includes(requestedTool)) kind.value=requestedTool;
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{

@@ -9,6 +9,7 @@ use fire_core::{
     calculate_loan_payoff, calculate_margin, calculate_portfolio, cash_ladder, dated_loan_schedule,
     search_allocations,
 };
+use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
 use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;
 use serde_json::json;
@@ -73,6 +74,14 @@ pub(crate) fn routes() -> Router {
             post(
                 |input: Result<Json<LoanPayoffTerms>, JsonRejection>| async move {
                     calculation(input, |input| calculate_loan_payoff(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/monthly-strategies",
+            post(
+                |input: Result<Json<MonthlyStrategyInput>, JsonRejection>| async move {
+                    calculation(input, |input| compare_monthly_strategies(&input))
                 },
             ),
         )

@@ -306,7 +306,7 @@ function table(title,columns,values) {
   const body=table.createTBody();
   for(const valuesRow of values) {
     const row=body.insertRow();
-    row.append(...valuesRow.map(value=>node("td",value)));
+    row.append(...valuesRow.map((value,i)=>{const cell=node("td",value);cell.dataset.columnLabel=columns[i];return cell;}));
   }
   scroll.append(table);
   panel.append(node("summary",title),scroll);
@@ -389,7 +389,7 @@ form.addEventListener("submit",async event=>{
     if(!response.ok) throw new Error(result.error??"Не удалось выполнить расчёт.");
     if(kind.value===name&&inputRevision===revision&&sequence===requestSequence) {
       status.textContent="";
-      const overview=calculatorOverview(name,result,format);
+      const overview=calculatorOverview(name,result,format,payload);
       summary.replaceChildren(...overview,...tool.render(result,values.currency,payload).filter(Boolean));
       if(event.submitter&&matchMedia("(max-width: 900px)").matches)
         document.querySelector("#tool-heading").scrollIntoView({block:"start"});
@@ -427,7 +427,7 @@ if (portfolioId) {
     renderFields();
     fillPortfolio(portfolioDraft.input);
     portfolioSave.elements.label.value=portfolioDraft.label;
-    summary.replaceChildren(...tools.portfolio.render(portfolioDraft.result));
+    summary.replaceChildren(...calculatorOverview("portfolio",portfolioDraft.result,format,portfolioDraft.input),...tools.portfolio.render(portfolioDraft.result));
     portfolioReady=portfolioDraft.input;
     showSave();
   }).catch(error=>{status.dataset.error="";status.textContent=error.message;});

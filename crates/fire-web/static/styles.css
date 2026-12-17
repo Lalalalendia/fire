@@ -578,3 +578,15 @@ body > .page { width: 100%; flex: 1 0 auto; margin: 0 auto; }
 .calc-empty { padding: var(--space-5); border: 1px dashed var(--line); border-radius: var(--radius); }
 @media (max-width: 900px) { .calc-workspace { grid-template-columns: minmax(0,1fr); } .calc-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 480px) { .calc-tiles, .calc-strategy-cards, .calc-field-grid, .calc-hero { grid-template-columns: minmax(0,1fr); } .calc-results .tool-figures .details { grid-template-columns: minmax(0,1fr); } .calc-tile { min-height: 64px; } .calc-hero { padding: var(--space-4); } .calc-legend { grid-template-columns: minmax(0,1fr); } }
+
+.calc-quick-control { display: grid; gap: var(--space-1); min-width: 0; }
+.calc-quick-range, .calc-chart-inspect input[type="range"] { accent-color: var(--accent); min-height: 28px; padding: 0; border: 0; background: transparent; }
+.calc-record-group { border: 1px solid var(--line); border-radius: var(--radius-control); }
+.calc-record-group[open] { padding-bottom: var(--space-3); }
+.calc-record-group > .calc-row-editor { padding: 0 var(--space-3); }
+.calc-chart-inspect { display: grid; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.calc-inspect-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-3); }
+.calc-inspect-values .calc-hero-metric strong, .calc-position .calc-hero-metric strong { font-size: var(--font-body); }
+.calc-position { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-bottom: 1px solid var(--line); }
+.calc-position progress { width: 100%; height: 8px; accent-color: var(--accent); }
+@media (max-width: 480px) { .calc-inspect-values { grid-template-columns: minmax(0,1fr); } .calc-quick-range, .calc-chart-inspect input[type="range"] { min-height: 44px; } .calc-results .scroll table { min-width: 0; } .calc-results .scroll thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .calc-results .scroll tbody, .calc-results .scroll tr, .calc-results .scroll td { display: block; min-width: 0; } .calc-results .scroll tr { border-top: 1px solid var(--line); padding: var(--space-2) 0; } .calc-results .scroll td { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-2); border: 0; padding: 5px 12px; overflow-wrap: anywhere; } .calc-results .scroll td::before { content: attr(data-column-label); color: var(--muted); font-size: var(--font-caption); } }

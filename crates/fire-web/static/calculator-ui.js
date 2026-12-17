@@ -184,6 +184,34 @@ function rowEditor(raw,spec){
   raw.addEventListener("input",refresh);
   refresh();return {wrapper,refresh};
 }
+// Optional quick controls never replace the exact, named contractual input.
+const quickRanges={
+  "loan-schedule":{annual_percent:[0,40,.1,"%"],months:[1,600,1,"мес."]},
+  "loan-payoff":{annual_percent:[0,40,.1,"%"]},
+  "monthly-strategies":{loan_rate:[0,40,.1,"%"],loan_months:[1,600,1,"мес."],horizon:[1,600,1,"мес."],return:[-30,40,.1,"%"],share:[0,100,1,"%"]},
+  "ofz-strategies":{rate:[0,40,.1,"%"],loan_months:[1,600,1,"мес."],horizon:[1,600,1,"мес."],share:[0,100,1,"%"]},
+};
+function addQuickRange(label,control,range){
+  const [min,max,step,unit]=range,slider=document.createElement("input");
+  slider.type="range";slider.min=String(min);slider.max=String(max);slider.step=String(step);
+  slider.className="calc-quick-range";
+  const caption=label.textContent.trim();
+  slider.setAttribute("aria-label","Быстрая настройка: "+caption);
+  const update=()=>{
+    const v=Number(control.value.trim().replace(/\s/g,"").replace(",","."));
+    slider.disabled=!control.value.trim()||!Number.isFinite(v)||v<min||v>max;
+    if(!slider.disabled)slider.value=String(v);
+    slider.setAttribute("aria-valuetext",slider.value+" "+unit);
+  };
+  slider.addEventListener("input",event=>{
+    event.stopPropagation();control.value=slider.value;update();
+    control.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  control.addEventListener("input",update);update();
+  // Do not put two labelable controls inside the same label.
+  const box=el("div","","calc-quick-control");
+  box.append(label,slider);return box;
+}
 export function arrangeCalculatorFields(name,fields,controls){
   const byName=new Map(controls.map(label=>[label.querySelector("input,select,textarea").name,label]));
   const refreshers=[];
@@ -191,10 +219,16 @@ export function arrangeCalculatorFields(name,fields,controls){
     const control=label.querySelector("input,select,textarea");
     const spec=control.tagName==="TEXTAREA"?editors[name]?.[control.name]:null;
     if(spec){
-      const editor=rowEditor(control,spec);refreshers.push(editor.refresh);grid.append(editor.wrapper);
+      const editor=rowEditor(control,spec);refreshers.push(editor.refresh);
+      if(name==="ofz-strategies"&&["flows","quotes"].includes(control.name)){
+        const details=el("details","","calc-row-editor calc-record-group");
+        details.append(el("summary",control.name==="flows"?"График купонов и погашений":"Цены и лимиты покупки / продажи"),editor.wrapper);
+        grid.append(details);
+      }else grid.append(editor.wrapper);
     }else{
       if(control.type==="checkbox"||control.tagName==="TEXTAREA")label.classList.add("calc-wide");
-      grid.append(label);
+      const range=quickRanges[name]?.[control.name];
+      grid.append(range?addQuickRange(label,control,range):label);
     }
   };
   fields.replaceChildren();
@@ -227,9 +261,9 @@ const svg=(tag,attrs={})=>{
   const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const [key,value] of Object.entries(attrs))n.setAttribute(key,String(value));return n;
 };
-function graph(title,series,format,currency){
+function graph(title,series,format,currency,labels=[]){
   const panel=el("section","","panel calc-graph"),head=el("h3",title);
-  const values=series.flatMap(s=>s.values.filter(x=>x!==null));
+  const values=series.flatMap(s=>s.values.filter(x=>x!==null&&Number.isFinite(x)));
   if(!values.length)return null;
   const low=Math.min(0,...values),high=Math.max(0,...values),span=high-low||1;
   const count=Math.max(1,...series.map(s=>s.values.length)),len=Math.max(2,count);
@@ -255,10 +289,42 @@ function graph(title,series,format,currency){
     const caption=el("span",s.label);const swatch=svg("svg",{viewBox:"0 0 16 6",width:16,height:8,"aria-hidden":"true"});
     swatch.append(svg("path",{d:"M1 3H15",stroke:color,"stroke-width":3}));caption.prepend(swatch);legend.append(caption);
   });
-  for(const [x,text] of [[left,"1-й период"],[right,count+"-й период"]]){
+  const period=i=>labels[i]??("Месяц "+(i+1));
+  for(const [x,text] of [[left,period(0)],[right,period(count-1)]]){
     const n=svg("text",{x,y:222,fill:"var(--muted)","font-size":13,"text-anchor":x===left?"start":"end"});n.textContent=text;chart.append(n);
   }
-  panel.append(head,el("p","Валюта: "+currency,"calc-subtitle"),chart,legend);
+  // Inspect server-returned amounts, not interpolated values or chart coordinates.
+  const cursor=svg("line",{x1:left,x2:left,y1:20,y2:200,stroke:"var(--muted)","stroke-dasharray":"3 4"});
+  chart.append(cursor);
+  const points=series.map((_,i)=>svg("circle",{r:4,fill:palette[i%palette.length],stroke:"var(--surface)","stroke-width":1.5}));
+  chart.append(...points);
+  const range=document.createElement("input");range.type="range";range.min="0";range.max=String(count-1);range.step="1";range.value=String(count-1);
+  range.setAttribute("aria-label","Период: "+title);
+  range.disabled=count===1;
+  const inspect=el("div","","calc-chart-inspect"),caption=el("strong"),items=el("div","","calc-inspect-values");
+  inspect.append(caption,range,items);
+  const render=()=>{
+    const i=Number(range.value),x=left+plotWidth*i/(len-1);
+    cursor.setAttribute("x1",x);cursor.setAttribute("x2",x);
+    caption.textContent=period(i);range.setAttribute("aria-valuetext",period(i));
+    items.replaceChildren();
+    series.forEach((s,j)=>{
+      const v=s.values[i],known=v!==undefined&&v!==null&&Number.isFinite(v);
+      points[j].setAttribute("visibility",known?"visible":"hidden");
+      if(known){points[j].setAttribute("cx",x);points[j].setAttribute("cy",20+180*(high-v)/span);}
+      items.append(metric(s.label,known?format(s.raw?.[i]??{amount:String(v),currency}):"Нет оценки"));
+    });
+  };
+  range.addEventListener("input",render);
+  chart.addEventListener("click",event=>{
+    if(count===1)return;
+    const rect=chart.getBoundingClientRect();
+    const x=(event.clientX-rect.left)*width/rect.width;
+    range.value=String(Math.max(0,Math.min(count-1,Math.round((x-left)/plotWidth*(len-1)))));
+    render();
+  });
+  render();
+  panel.append(head,el("p","Валюта: "+currency+(labels.length?" · по порядку событий":" · месяцы"),"calc-subtitle"),chart,legend,inspect);
   return panel;
 }
 const number=v=>v==null?null:Number(v.amount);
@@ -266,18 +332,82 @@ function metric(title,value,sub){
   const n=el("div","","calc-hero-metric");
   n.append(el("span",title),el("strong",value));if(sub)n.append(el("small",sub));return n;
 }
-export function calculatorOverview(name,result,format){
+const moneySeries=(label,raw)=>({label,raw,values:raw.map(number)});
+function chartRows(title,rows,keys,format,currency){
+  if(!rows.length)return null;
+  return graph(title,keys.map(([label,key])=>moneySeries(label,rows.map(row=>row[key]))),format,currency,rows.map(row=>row.date));
+}
+function cashOverview(forecast,c,format){
+  const rows=forecast.days.filter(d=>d.currency===c);
+  if(!rows.length)return null;
+  return chartRows("Деньги: остаток и минимум внутри дня",rows,[["Остаток к концу дня","closing"],["Минимум внутри дня","lowest"]],format,c);
+}
+function heroMetrics(entries){
+  const hero=el("section","","panel calc-hero");
+  hero.append(...entries.map(([label,value,sub])=>metric(label,value,sub)));
+  return hero;
+}
+function portfolioOverview(r,format){
+  const groups=new Map();
+  for(const p of r.positions){
+    if(!p.market_value)continue;
+    const c=p.market_value.currency,group=groups.get(c)??[];
+    group.push(p);groups.set(c,group);
+  }
+  const panels=[];
+  for(const [currency,positions] of groups){
+    const sorted=positions.slice().sort((a,b)=>Math.abs(number(b.market_value))-Math.abs(number(a.market_value)));
+    const panel=el("section","","panel calc-graph");
+    panel.append(el("h3","Оценённые позиции · "+currency),
+      el("p","Только позиции с известной ценой; валюты не суммируются. До 12 крупнейших по модулю оценки.","calc-subtitle"));
+    const max=Math.max(1,...sorted.map(p=>Math.abs(number(p.market_value))));
+    for(const p of sorted.slice(0,12)){
+      const row=el("div","","calc-position");
+      row.append(metric(p.instrument+" · "+p.account,format(p.market_value),p.mark_date??"Дата цены неизвестна"));
+      const bar=document.createElement("progress");bar.max=max;bar.value=Math.abs(number(p.market_value));
+      bar.setAttribute("aria-label","Модуль оценки позиции "+p.instrument+" · "+p.account);
+      row.append(bar);panel.append(row);
+    }
+    panels.push(panel);
+  }
+  if(r.missing_marks)panels.unshift(el("p","Позиций без оценки: "+r.missing_marks+". Они не включены в стоимость оценённых позиций.","conditional"));
+  return panels;
+}
+export function calculatorOverview(name,result,format,input){
   if(name==="loan-schedule"&&result.payments.length){
     const first=result.payments[0],last=result.payments.at(-1),hero=el("section","","panel calc-hero");
     hero.append(metric("Первый регулярный платёж",format(first.payment),first.date),
       metric("Проценты за весь срок",format(result.total_interest)),metric("Последний платёж",last.date,"По рассчитанному графику"));
-    return [hero,graph("Как уменьшается основной долг",[{label:"Остаток долга",values:result.payments.map(p=>number(p.remaining))}],format,first.payment.currency)].filter(Boolean);
+    return [hero,chartRows("Как уменьшается основной долг",result.payments,[["Остаток долга","remaining"]],format,first.payment.currency),chartRows("Состав регулярного платежа",result.payments,[["Основной долг","principal"],["Проценты","interest"]],format,first.payment.currency)].filter(Boolean);
   }
   if(name==="loan-payoff"){
     const hero=el("section","","panel calc-hero");
     hero.append(metric("Сумма к закрытию",format(result.total)),metric("Основной долг",format(result.principal)),metric("Неуплаченные проценты",format(result.interest)));
     return [hero];
   }
+  if(name==="bond"){
+    const r=result,complete=Number(r.remaining_nominal.amount)===0,c=r.purchase_cost.currency;
+    const amounts=r.cash_events.map(e=>({currency:c,amount:(e.direction==="out"?"-":"")+e.amount.amount}));
+    return [heroMetrics([["Годовая доходность по графику",r.annual_yield_percent===null?"Не рассчитана":r.annual_yield_percent+" %",r.projected_coupon?"Часть выплат прогнозная":"До налогов"],
+      ["Стоимость покупки",format(r.purchase_cost)], [complete?"Прибыль до налогов":"Денежный результат по графику",format(r.gross_profit)]]),
+      graph("Покупка и выплаты", [moneySeries("Денежный поток",amounts)],format,c,r.cash_events.map(e=>e.date))].filter(Boolean);
+  }
+  if(name==="credit-chain"){
+    const r=result,c=r.fees.currency;
+    return [heroMetrics([["Первый дефицит",r.forecast.first_shortfall[c]??"Нет в графике"],["Максимальный долг по карте",format(r.largest_card_balance)],["Комиссии",format(r.fees)]]),
+      chartRows("Долг рассрочки и карты",r.debt,[["Рассрочка","installment_debt"],["Карта","card_debt"],["Общий долг","combined_debt"]],format,c),cashOverview(r.forecast,c,format)].filter(Boolean);
+  }
+  if(name==="ladder"){
+    const r=result,c=input?.opening?.[0]?.currency??Object.keys(r.calendar.closing)[0];
+    if(!c)return [];
+    return [heroMetrics([["Свободные деньги к горизонту",format(r.calendar.closing[c])],["Первый кассовый разрыв",r.calendar.first_shortfall[c]??"Нет в графике"],["Первый день ниже резерва",r.calendar.first_below_reserve[c]??"Нет в графике"]]),cashOverview(r.calendar,c,format)].filter(Boolean);
+  }
+  if(name==="margin"){
+    const r=result,c=r.total.currency;
+    return [heroMetrics([["Стоимость финансирования",format(r.total)],["Запас обеспечения",format(r.coverage)],["Запас в стресс-сценарии",format(r.stressed_coverage)]]),
+      chartRows("Долг по дням",r.daily,[["Долг","debt"]],format,c),chartRows("Плата брокеру по дням",r.daily,[["Начислено","charged"]],format,c)].filter(Boolean);
+  }
+  if(name==="portfolio")return portfolioOverview(result,format);
   if(!["monthly-strategies","ofz-strategies"].includes(name))return [];
   const cards=el("section","","calc-strategy-cards");
   cards.setAttribute("aria-label","Результаты четырёх стратегий");
@@ -289,11 +419,12 @@ export function calculatorOverview(name,result,format){
     card.append(tag,label,metric("Чистый капитал",format(last.net_worth),"На "+(last.date??("месяц "+last.month))),
       metric("Остаток долга",format(last.debt)),metric(name==="ofz-strategies"?"Деньги":"Портфель",format(last.cash??last.portfolio)),
       metric("Закрытие ипотеки",p.closed_month===null?"Не закрыта":p.closed_month===0?"Долга нет":p.closed_month+" мес."));
+    if(name==="ofz-strategies")card.insertBefore(metric("Рыночная оценка",format(last.market_value)),card.lastElementChild);
     if(p.first_shortfall!==null)card.append(el("p","Остановка: дефицит в месяце "+p.first_shortfall,"conditional"));
     cards.append(card);
   }
   const currency=result.scheduled_payment.currency;
-  const paths=key=>result.paths.map(p=>({label:names[p.strategy],values:p.rows.map(r=>number(r[key]))}));
+  const paths=key=>result.paths.map(p=>moneySeries(names[p.strategy],p.rows.map(r=>r[key])));
   const header=el("section","","panel calc-hero");
   header.append(metric("Общий месячный бюджет",format(result.normal_budget)),metric("Обычный платёж",format(result.scheduled_payment)));
   return [header,dates.size>1?el("p","Сценарии остановились в разные даты. Итоговый капитал напрямую не сравнивается.","conditional"):null,

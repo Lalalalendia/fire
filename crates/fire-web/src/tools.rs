@@ -36,6 +36,15 @@ pub(crate) fn routes() -> Router {
             }),
         )
         .route(
+            "/calculator-ui.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/calculator-ui.js"),
+                )
+            }),
+        )
+        .route(
             "/ofz-tools.js",
             get(|| async {
                 (

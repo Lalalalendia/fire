@@ -248,10 +248,10 @@ if (process.argv.includes("--cabinet")) {
             assert.equal(cents(v.forecast.closing.RUB),cents(base.forecast.closing.RUB));
         }
     });
-    // Do not count unimplemented combined dynamic workflows as passing.
+    // FIRE-13..15 are executed in the dedicated dated, monthly and integrated suites.
+    // They are not counted as passed by this file.
     for (const id of ["FIRE-13","FIRE-14","FIRE-15"]) {
-        cases.push({id,status:"BLOCKED",reason:"Integrated recurring OFZ/loan strategy not exposed by guest compare"});
-        console.log(id + " BLOCKED (not an executed acceptance case)");
+        console.log(id + " SEPARATE SUITE (not counted here)");
     }
 }
 console.log("OFZ_COURSE_ACCEPTANCE " + JSON.stringify(cases));

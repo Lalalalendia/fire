@@ -164,6 +164,7 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ready
           FIRE_EXPECTED_COMMIT="$GITHUB_SHA" node tests/preview.mjs
           node tests/ofz_course_acceptance.mjs
+          node tests/ofz_course_integrated.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

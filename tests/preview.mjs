@@ -201,3 +201,5 @@ assert.equal(Number(completeBond.remaining_nominal.amount), 0);
 assert.equal(Number(completeBond.gross_profit.amount), 150);
 assert.equal(Number(completeBond.annual_yield_percent), 7.5);
 assert.ok((await bond({...bondInput, quantity:1000000, nominal:money(1000000000)}, 422)).error);
+
+await import("./ofz_course_monthly.mjs");

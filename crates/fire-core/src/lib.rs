@@ -27,6 +27,7 @@ mod loan_rates;
 mod margin;
 mod margin_scenario;
 mod money;
+mod monthly_strategy;
 mod portfolio;
 mod portfolio_scenario;
 mod saved_strategy;
@@ -149,4 +150,9 @@ pub use saved_strategy::{
 mod strategy;
 pub use strategy::{
     AllocationSearch, Candidate, CashLadder, Ladder, cash_ladder, search_allocations,
+};
+
+pub use monthly_strategy::{
+    MonthlyStrategyChange, MonthlyStrategyInput, MonthlyStrategyKind, MonthlyStrategyPath,
+    MonthlyStrategyResult, MonthlyStrategyRow, compare_monthly_strategies,
 };

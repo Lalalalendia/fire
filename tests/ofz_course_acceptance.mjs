@@ -98,7 +98,13 @@ if (process.argv.includes("--cabinet")) {
             {label:"OFZ course module 8",input:comparisonInput},session.cookie)).data;
         const reloaded = await get("/comparisons/" + saved.id);
         assert.deepEqual(reloaded.result,saved.result);
-        assert.deepEqual(reloaded.input,saved.input);
+        // POST returns id/result; GET returns the stored, normalized input.
+        assert.equal(reloaded.input.start,comparisonInput.start);
+        assert.equal(reloaded.input.horizon,comparisonInput.horizon);
+        equalMoney(reloaded.input.allocation,9976000);
+        assert.deepEqual(reloaded.input.bond,baseBond);
+        assert.deepEqual(reloaded.input.cash_events,income);
+        assert.deepEqual(await compare(reloaded.input),reloaded.result);
         assert.ok(reloaded.input.bond);
         equalMoney(variant(reloaded.result,"bond").forecast.closing.RUB,12624000,"saved result");
         const after = await get("/export");

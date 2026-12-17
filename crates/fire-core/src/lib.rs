@@ -27,6 +27,8 @@ mod loan_rates;
 mod margin;
 mod margin_scenario;
 mod money;
+mod ofz_inventory;
+mod ofz_strategy;
 mod portfolio;
 mod portfolio_scenario;
 mod saved_strategy;
@@ -130,6 +132,11 @@ pub use margin::{
 pub use margin_scenario::{
     MarginScenarioComparison, MarginScenarioDay, MarginScenarioInput, MarginScenarioMovement,
     MarginScenarioPath, MarginScenarioProjection, compare_margin_scenarios,
+};
+pub use ofz_inventory::{OfzFlow, OfzHolding, OfzIssue, OfzQuote, OfzReceipt, OfzTrade};
+pub use ofz_strategy::{
+    OfzBudgetChange, OfzStrategyInput, OfzStrategyKind, OfzStrategyPath, OfzStrategyResult,
+    OfzStrategyRow, compare_ofz_strategies,
 };
 pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,

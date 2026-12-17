@@ -46,6 +46,7 @@ const icon = await request("/favicon.svg", 200);
 assert.equal(icon.headers.get("content-type"), "image/svg+xml");
 assert.match(await icon.text(), /<svg[\s>]/);
 await verifyStaticCache(origin,false);
+await import("./ofz_course_dated.mjs");
 
 // Existing deterministic deposit fixture, exercised over the actual release HTTP API.
 const input = {

@@ -136,6 +136,8 @@ assert.equal(sd.paths[1].first_shortfall,2);
 assert.equal(cents(sd.paths[1].rows[1].shortfall),7500n);
 assert.equal(sd.paths[1].rows[1].receipts.length,0);
 assert.equal(sd.paths[1].rows[1].trades.length,0);
+assert.equal(sd.paths[1].rows[1].market_value,null);
+assert.equal(sd.paths[1].rows[1].net_worth,null);
 console.log("OFZ-03 PASS income shock, reserve, forced sale, same-day ordering and stop");
 const mixed={...base,principal:money(12000),extra_budget:money(300),
     mixed_share_bps:0,mixed_coupons_to_loan:true,horizon_months:2,

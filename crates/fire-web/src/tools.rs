@@ -99,9 +99,11 @@ pub(crate) fn routes() -> Router {
         )
         .route(
             "/api/v1/tools/ofz-strategies",
-            post(|input: Result<Json<OfzStrategyInput>, JsonRejection>| async move {
-                calculation(input, |input| compare_ofz_strategies(&input))
-            }),
+            post(
+                |input: Result<Json<OfzStrategyInput>, JsonRejection>| async move {
+                    calculation(input, |input| compare_ofz_strategies(&input))
+                },
+            ),
         )
         .route(
             "/api/v1/tools/portfolio",

@@ -33,6 +33,18 @@ for(const width of [375,1440]){
         await set({principal:"6000000",annual_percent:"6",months:"360",issued_on:"2027-01-01",
             first_payment:"2027-02-01",as_of:"2027-01-01"});
         await waitResult();
+        const original=await run(()=>document.querySelector(".calc-hero-metric strong").textContent);
+        await run(()=>{
+            const field=document.querySelector('[name=annual_percent]');
+            const slider=field.closest(".calc-quick-control").querySelector("input[type=range]");
+            slider.value="7";slider.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        await waitResult();
+        assert.equal(await run(()=>document.querySelector('[name=annual_percent]').value),"7");
+        assert.notEqual(await run(()=>document.querySelector(".calc-hero-metric strong").textContent),original);
+        await set({annual_percent:"6"});
+        await waitResult();
+        assert.equal(await run(()=>document.querySelector(".calc-hero-metric strong").textContent),original);
         const previous=await run(()=>document.querySelector(".calc-hero-metric strong").textContent);
         assert.ok(previous.includes("₽"));
         assert.ok(await run(()=>document.querySelector(".calc-graph > svg")!==null));
@@ -59,17 +71,44 @@ for(const width of [375,1440]){
         const close=await run(()=>[...document.querySelectorAll('[data-strategy-card]')].map(e=>[...e.querySelectorAll(".calc-hero-metric strong")].at(-1).textContent));
         assert.deepEqual(close,["179 мес.","360 мес.","147 мес.","159 мес."]);
         assert.equal(await run(()=>document.querySelectorAll("#tool-output .calc-graph").length),2);
+        // Inspect exact month 60 amounts from the response, not interpolated chart coordinates.
+        const m=amount=>({amount:String(amount),currency:"RUB"});
+        const response=await fetch(origin+"/api/v1/tools/monthly-strategies",{method:"POST",
+            headers:{"Content-Type":"application/json"},body:JSON.stringify({
+                principal:m(6000000),loan_annual_percent:"6",loan_months:360,horizon_months:360,
+                extra_budget:m(15000),portfolio_annual_percent:"12",mixed_share_bps:5000,
+                opening_reserve:m(0),liquidation_haircut_bps:0,allow_forced_sale:false,changes:[],
+            })});
+        assert.equal(response.status,200);
+        const oracle=await response.json();
+        await run(()=>{
+            const range=document.querySelector("#tool-output .calc-chart-inspect input");
+            range.value="59";range.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        assert.equal(await run(()=>document.querySelector("#tool-output .calc-chart-inspect > strong").textContent),"Месяц 60");
+        const expected=oracle.paths.map(p=>new Intl.NumberFormat("ru",{style:"currency",currency:"RUB"}).format(p.rows[59].net_worth.amount));
+        assert.deepEqual(await run(()=>[...document.querySelector("#tool-output .calc-chart-inspect").querySelectorAll(".calc-inspect-values strong")].map(e=>e.textContent).slice(0,4)),expected);
+
         assert.ok(await geometry());
         await b.capture(join(folder,width+"-calculator-strategies.png"),"#tool-output");
         for(const name of ["loan-payoff","bond","credit-chain","ladder","margin","portfolio","ofz-strategies"]){
             await choose(name);
             assert.ok(await run(()=>document.querySelector('#tool-form').checkValidity()),name+" initial form valid");
             await submit();await waitResult();
+            if(["bond","credit-chain","ladder","margin","portfolio","ofz-strategies"].includes(name))
+                assert.ok(await run(()=>document.querySelector("#tool-output .calc-graph")!==null),name+" visual result");
             assert.ok(await geometry(),name+" viewport");
             assert.equal(await run(name=>document.querySelector('[data-calculator="'+name+'"]').getAttribute("aria-pressed"),name),"true");
         }
         assert.equal(await run(()=>document.querySelectorAll("[data-strategy-card]").length),4);
         assert.ok(await run(()=>document.querySelector('[data-row-editor=quotes]')!==null));
+        assert.ok(await run(()=>document.querySelector('[data-row-editor=quotes]').closest("details.calc-record-group").open===false));
+        if(width===375){
+            await run(()=>document.querySelector('[data-ofz-summary]').open=true);
+            const label=await run(()=>getComputedStyle(document.querySelector('[data-ofz-summary] td'),"::before").content);
+            assert.ok(label.includes("Стратегия"),"Mobile detail cards keep field labels");
+            assert.ok(await geometry());
+        }
         await b.capture(join(folder,width+"-calculator-ofz-input.png"),"#tool-form");
         await b.capture(join(folder,width+"-calculator-ofz-result.png"),"#tool-output");
         // Direct tool links must be stable, including legacy portfolio routes.
@@ -77,6 +116,6 @@ for(const width of [375,1440]){
         await waitResult();
         assert.equal(await run(()=>document.querySelector("#tool-form").elements.selected_tool.value),"bond");
         assert.deepEqual(b.errors,[]);
-        console.log(width+"px CALCULATORS UX PASS all nine workspaces, structured edit, auto recalculation, strategy cards, graphs and deep links");
+        console.log(width+"px CALCULATORS UX PASS all nine workspaces, structured edit, auto recalculation, exact interactive chart, strategy cards, mobile labels and deep links");
     }finally{await b.close();}
 }

@@ -87,7 +87,7 @@ export async function verifyStaticCache(origin,cabinet){
                 const data=Buffer.from(part),length=Buffer.alloc(8);
                 length.writeBigUInt64BE(BigInt(data.length));digest.update(length);digest.update(data);
             }
-            digest.update(Buffer.from([i>=6?1:0]));
+            digest.update(Buffer.from([i>=7?1:0]));
         }
         assert.equal(digest.digest("hex"),revision,"Revision identifies actual delivered bytes");
     }

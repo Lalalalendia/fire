@@ -1,0 +1,297 @@
+// Shared interaction and presentation for calculator screens. No financial models here.
+const el=(tag,text="",className="")=>{
+  const n=document.createElement(tag);n.textContent=text;if(className)n.className=className;return n;
+};
+const button=(text,action,style="secondary")=>{
+  const b=el("button",text,style);b.type="button";b.addEventListener("click",action);return b;
+};
+const catalog={
+  "loan-schedule":["Кредит и ипотека","Платёж, проценты, график и досрочные взносы","Кредит"],
+  "loan-payoff":["Полное погашение","Сумма к закрытию на выбранную дату","Кредит"],
+  "monthly-strategies":["Ипотека или инвестиции","Четыре стратегии на общем бюджете","Стратегии"],
+  "ofz-strategies":["Ипотека и ОФЗ","Покупки, купоны, лоты и закрытие долга","Стратегии"],
+  bond:["Облигации","Стоимость покупки и доходность по выплатам","Инвестиции"],
+  ladder:["Вклады и облигации","Календарь поступлений и запас денег","Инвестиции"],
+  portfolio:["Портфель","Сделки, доходы и стоимость позиций","Инвестиции"],
+  "credit-chain":["Карта и рассрочка","Сроки выплат, лимит и кассовые разрывы","Кредит"],
+  margin:["Маржинальный кредит","Стоимость финансирования и обеспечение","Инвестиции"],
+};
+export function mountCalculatorCatalog(form){
+  const kind=form.elements.selected_tool;
+  const panel=el("details","","panel calc-catalogue");
+  panel.id="calculator-catalogue";
+  const heading=el("summary","Все калькуляторы");
+  const tiles=el("div","","calc-tiles");
+  const nodes=new Map();
+  for(const [key,[title,description,category]] of Object.entries(catalog)){
+    const tile=button("",()=>{
+      if(kind.value!==key){kind.value=key;kind.dispatchEvent(new Event("change",{bubbles:true}));}
+      panel.open=false;
+      document.querySelector("#tool-form h2").focus({preventScroll:true});
+      form.scrollIntoView({block:"start",behavior:"auto"});
+    },"calc-tile");
+    tile.dataset.calculator=key;
+    tile.append(el("small",category),el("strong",title),el("span",description));
+    nodes.set(key,tile);tiles.append(tile);
+  }
+  panel.append(heading,tiles);
+  document.querySelector(".calc-workspace").before(panel);
+  const title=form.querySelector("h2");title.tabIndex=-1;
+  const subtitle=el("p","","calc-subtitle");title.after(subtitle);
+  // Preserve native select as a fallback and the canonical selected_tool field.
+  kind.parentElement.hidden=true;
+  const update=()=>{
+    const [name,description]=catalog[kind.value];
+    title.textContent=name;subtitle.textContent=description;
+    heading.textContent="Выбрать калькулятор · "+name;
+    for(const [key,tile] of nodes)tile.setAttribute("aria-pressed",String(key===kind.value));
+  };
+  panel.open=!new URLSearchParams(location.search).has("tool")&&!new URLSearchParams(location.search).has("portfolio");
+  update();return update;
+}
+const sections={
+  "loan-schedule":[["Основные условия",["principal","annual_percent","months","currency","issued_on","first_payment","kind"]],["Досрочное погашение",["prepayments"]],["Дополнительные условия договора",["rate_changes","payment_day","day_count","as_of"],true]],
+  "loan-payoff":[["Остаток и дата погашения",["principal","annual_percent","currency","balance_on","payoff_on"]],["Платежи после расчёта остатка",["payments"]],["Дополнительные условия",["outstanding_interest","rate_changes","day_count"],true]],
+  "monthly-strategies":[["Ипотека",["principal","loan_rate","loan_months","currency"]],["Инвестиции и бюджет",["extra","return","horizon","share"]],["Резерв и стресс-тест",["reserve","haircut","forced","changes"],true]],
+  "ofz-strategies":[["Ипотека и бюджет",["principal","rate","loan_months","start","horizon","extra","share","currency"]],["Облигации",["issues","flows","quotes"]],["Резерв и стресс-тест",["reserve","forced","coupon_to_loan","budgets"],true]],
+  bond:[["Покупка",["settlement","nominal","quantity","clean","currency"]],["Выплаты",["flows","projected"]],["Расходы на покупку",["accrued","commission"],true]],
+  ladder:[["Период и деньги",["start","horizon","opening","reserve","currency"]],["Вклады",["deposits"]],["Облигации",["bonds"]],["Другие денежные движения",["events"],true]],
+  portfolio:[["Оценка",["as_of","currency"]]],
+  "credit-chain":[["Рассрочка и деньги",["purchase_on","principal","opening","reserve","currency"]],["Кредитная карта",["limit","fee","grace"]],["График платежей",["installments"]],["Другие условия",["minimums","events"],true]],
+  margin:[["Период и валюта",["start","end","currency"]],["Долг",["balances"]],["Тарифы брокера",["tariffs"]],["Обеспечение",["collateral"],true]],
+};
+const col=(label,type="text",value="",choices)=>({label,type,value,choices});
+const choose=(label,choices,value)=>col(label,"select",value,choices);
+const date=label=>col(label,"date");
+const num=(label,value="0")=>col(label,"decimal",value);
+const optNum=label=>col(label,"decimal","");
+const direction=choose("Движение",[["in","Поступление"],["out","Расход"]],"out");
+const editors={
+  "loan-schedule":{
+    prepayments:["Досрочные взносы",[date("Дата"),num("Сумма"),choose("Что изменить",[["срок","Сократить срок"],["платёж","Уменьшить платёж"],["платеж","Уменьшить платеж (старый формат)"]],"срок")]],
+    rate_changes:["Изменения ставки",[date("Дата начала"),num("Новая ставка, %")]],
+    day_changes:["Изменения дня платежа",[date("Дата вступления"),num("День месяца","1")]],
+    holidays:["Нерабочие даты",[date("Дата")]],extra_working_days:["Дополнительные рабочие даты",[date("Дата")]],
+  },
+  "loan-payoff":{
+    rate_changes:["Изменения ставки",[date("Дата начала"),num("Новая ставка, %")]],
+    payments:["Промежуточные платежи",[date("Дата"),num("Сумма")]],
+  },
+  "monthly-strategies":{
+    changes:["Изменения по месяцам",[num("Месяц","1"),optNum("Бюджет на этот месяц"),optNum("Новая доходность, %"),optNum("Новый дисконт, %")]],
+  },
+  "ofz-strategies":{
+    issues:["Выпуски",[col("Код выпуска"),num("Остаток номинала","1000"),num("Бумаг в лоте","1")]],
+    flows:["Выплаты",[col("Код выпуска"),date("Дата выплаты"),num("Купон на бумагу"),num("Погашение на бумагу"),num("Удержание на бумагу")]],
+    quotes:["Сценарные цены",[col("Код выпуска"),num("Месяц","1"),num("Чистая цена"),num("НКД"),num("Комиссия на лот"),num("Расход продажи на лот"),num("Лимит покупки лотов","100"),num("Лимит продажи лотов","100")]],
+    budgets:["Изменения бюджета",[num("Месяц","1"),num("Весь бюджет месяца")]],
+  },
+  bond:{flows:["Купоны и погашение",[date("Дата"),num("Купон на бумагу"),num("Погашение на бумагу")]]},
+  ladder:{
+    deposits:["Вклады",[date("Открытие"),date("Погашение"),num("Сумма"),num("Ставка, %"),choose("Выплата",[["at_maturity","В конце срока"],["monthly_payout","Ежемесячно"],["monthly_capitalization","Капитализация"]],"at_maturity"),choose("База дней",[["","По умолчанию"],["actual_365_fixed","Всегда 365"],["actual_by_calendar_year","Календарный год"]],"")]],
+    bonds:["Облигации и выплаты",[date("Покупка"),num("Номинал","1000"),num("Количество","1"),num("Цена, %","100"),num("НКД"),num("Комиссия"),date("Дата выплаты"),num("Купон"),num("Погашение")]],
+    events:["Денежные движения",[date("Дата"),direction,num("Сумма"),col("Назначение")]],
+  },
+  "credit-chain":{
+    installments:["Платежи рассрочки",[date("Дата"),num("Сумма"),date("Оплата картой до (необязательно)")]],
+    minimums:["Минимальные платежи",[date("Срок выписки"),date("Дата взноса"),num("Сумма")]],
+    events:["Денежные движения",[date("Дата"),direction,num("Сумма"),col("Назначение")]],
+  },
+  margin:{
+    balances:["Изменения долга",[date("Дата"),num("Остаток")]],
+    tariffs:["Ступени тарифа",[date("Дата начала"),num("Бесплатный лимит"),choose("База дней",[["360","360"],["365","365"],["366","366"]],"365"),choose("Начислять в выходные",[["true","Да"],["false","Нет"]],"true"),choose("Только на превышение",[["true","Да"],["false","Нет"]],"true"),num("Порог долга"),choose("Вид платы",[["annual","Годовая ставка"],["fixed","Фиксированная в день"]],"annual"),num("Ставка или плата")]],
+    collateral:["Обеспечение",[num("Рыночная стоимость"),num("Дисконт, %"),num("Снижение цены, %")]],
+  },
+};
+function rowEditor(raw,spec){
+  const [title,columns]=spec,datesOnly=["holidays","extra_working_days"].includes(raw.name);
+  const wrapper=el("section","","calc-row-editor");
+  wrapper.dataset.rowEditor=raw.name;
+  const header=el("div","","calc-row-header"),count=el("span");
+  header.append(el("h3",title),count);
+  const list=el("div","","calc-row-list"),pages=el("div","","calc-row-header"),message=el("p","","calc-subtitle");
+  message.setAttribute("role","status");
+  const advanced=el("details","","calc-raw");
+  advanced.append(el("summary","Пакетный ввод"),raw.parentElement);
+  raw.required=false;
+  let items=[],page=0,last=null,comments=[],malformed=false;
+  const pageSize=4;
+  function refresh(){
+    if(last===raw.value)return;
+    last=raw.value;comments=[];
+    const lines=datesOnly?last.trim().split(/\s+/):last.split(/\r?\n/);
+    items=lines.map(s=>s.trim()).filter(Boolean).filter(s=>{
+      if(s.startsWith("#")&&["issues","flows","quotes","budgets"].includes(raw.name)&&document.querySelector("#tool-form").elements.selected_tool.value==="ofz-strategies"){
+        comments.push(s);return false;
+      }return true;
+    }).map(line=>line.split(";").map(s=>s.trim()));
+    malformed=items.some(row=>row.length>columns.length);
+    items=items.map(row=>[...row,...Array(Math.max(0,columns.length-row.length)).fill("")]);
+    page=0;draw();
+  }
+  function save(){
+    last=[...comments,...items.map(r=>r.join(";"))].join("\n");
+    raw.value=last;
+    raw.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  function draw(){
+    list.replaceChildren();pages.replaceChildren();
+    count.textContent=items.length+" записей";
+    message.textContent=malformed?"В пакетном вводе есть лишние столбцы. Исправьте их, чтобы продолжить редактирование.":items.length?"":"Пока нет записей. Добавьте нужные данные.";
+    add.disabled=malformed;
+    if(malformed){advanced.open=true;return;}
+    const totalPages=Math.max(1,Math.ceil(items.length/pageSize));page=Math.min(page,totalPages-1);
+    items.slice(page*pageSize,(page+1)*pageSize).forEach((row,index)=>{
+      const i=page*pageSize+index,card=el("div","","calc-row-card");
+      const top=el("div","","calc-row-header");
+      top.append(el("strong","Запись "+(i+1)),button("Удалить",()=>{items.splice(i,1);save();draw();},"link"));
+      const grid=el("div","","calc-field-grid");
+      columns.forEach((column,j)=>{
+        const label=el("label",column.label),control=document.createElement(column.choices?"select":"input");
+        if(column.choices){
+          control.append(...column.choices.map(([v,t])=>new Option(t,v)));
+          if(!column.choices.some(([v])=>v===row[j]))control.append(new Option(row[j]||"Не задано",row[j]));
+        }else{
+          control.type=column.type==="date"?"date":"text";
+          if(column.type==="decimal")control.inputMode="decimal";
+        }
+        control.value=row[j];
+        control.dataset.column=String(j);
+        control.addEventListener("input",()=>{
+          if(/[;\r\n]/.test(control.value)){
+            control.setCustomValidity("Не используйте точку с запятой или перенос строки.");return;
+          }
+          control.setCustomValidity("");row[j]=control.value;save();
+        });
+        label.append(control);grid.append(label);
+      });
+      card.append(top,grid);list.append(card);
+    });
+    if(totalPages>1){
+      const prev=button("Назад",()=>{page--;draw();}),next=button("Далее",()=>{page++;draw();});
+      prev.disabled=page===0;next.disabled=page===totalPages-1;
+      pages.append(prev,el("span",(page+1)+" / "+totalPages),next);
+    }
+  }
+  const add=button("+ Добавить запись",()=>{
+    const previous=items.at(-1),values=columns.map(c=>c.value);
+    if(previous&&columns[0].label==="Код выпуска")values[0]=previous[0];
+    items.push(values);page=Math.floor((items.length-1)/pageSize);save();draw();
+    list.lastElementChild?.querySelector("input,select")?.focus();
+  });
+  wrapper.append(header,message,list,pages,add,advanced);
+  raw.addEventListener("input",refresh);
+  refresh();return {wrapper,refresh};
+}
+export function arrangeCalculatorFields(name,fields,controls){
+  const byName=new Map(controls.map(label=>[label.querySelector("input,select,textarea").name,label]));
+  const refreshers=[];
+  const place=(label,grid)=>{
+    const control=label.querySelector("input,select,textarea");
+    const spec=control.tagName==="TEXTAREA"?editors[name]?.[control.name]:null;
+    if(spec){
+      const editor=rowEditor(control,spec);refreshers.push(editor.refresh);grid.append(editor.wrapper);
+    }else{
+      if(control.type==="checkbox"||control.tagName==="TEXTAREA")label.classList.add("calc-wide");
+      grid.append(label);
+    }
+  };
+  fields.replaceChildren();
+  for(const [title,keys,advanced] of sections[name]){
+    const section=el(advanced?"details":"section","","calc-field-section");
+    section.append(el(advanced?"summary":"h3",title));
+    const grid=el("div","","calc-field-grid");
+    for(const key of keys){
+      const label=byName.get(key);if(label){place(label,grid);byName.delete(key);}
+    }
+    section.append(grid);fields.append(section);
+  }
+  // Existing portfolio editor owns its raw inputs; no duplicate editor.
+  for(const label of byName.values())place(label,fields);
+  return ()=>refreshers.forEach(refresh=>refresh());
+}
+export function arrangeCalendar(name,settings,controls){
+  const refreshers=[];
+  settings.className="calc-field-grid";
+  for(const label of controls){
+    const control=label.querySelector("input,select,textarea"),spec=editors[name]?.[control.name];
+    if(spec){const editor=rowEditor(control,spec);settings.append(editor.wrapper);refreshers.push(editor.refresh);}
+    else settings.append(label);
+  }
+  return ()=>refreshers.forEach(refresh=>refresh());
+}
+const names={prepay:"Досрочное погашение",invest:"Инвестировать",accumulate_and_close:"Накопить и закрыть",mixed:"Смешанная стратегия"};
+const palette=["#06674e","#4169a1","#a56b20","#7554a6"];
+const svg=(tag,attrs={})=>{
+  const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [key,value] of Object.entries(attrs))n.setAttribute(key,String(value));return n;
+};
+function graph(title,series,format,currency){
+  const panel=el("section","","panel calc-graph"),head=el("h3",title);
+  const values=series.flatMap(s=>s.values.filter(x=>x!==null));
+  if(!values.length)return null;
+  const low=Math.min(0,...values),high=Math.max(0,...values),span=high-low||1;
+  const len=Math.max(2,...series.map(s=>s.values.length));
+  const chart=svg("svg",{viewBox:"0 0 640 240",role:"img","aria-label":title});
+  const short=n=>new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(n);
+  for(let i=0;i<=4;i++){
+    const y=20+180*i/4,n=high-span*i/4;
+    chart.append(svg("line",{x1:80,y1:y,x2:620,y2:y,stroke:"var(--line)"}));
+    const label=svg("text",{x:72,y:y+4,"text-anchor":"end","font-size":13,fill:"var(--muted)"});
+    label.textContent=short(n);chart.append(label);
+  }
+  const legend=el("div","","calc-legend");
+  series.forEach((s,i)=>{
+    const color=palette[i%palette.length];let d="",open=false;
+    s.values.forEach((v,j)=>{
+      if(v===null){open=false;return;}
+      d+=(open?"L":"M")+(80+540*j/(len-1)).toFixed(2)+" "+(20+180*(high-v)/span).toFixed(2)+" ";open=true;
+    });
+    chart.append(svg("path",{d,fill:"none",stroke:color,"stroke-width":3,"stroke-linejoin":"round","stroke-linecap":"round"}));
+    const caption=el("span",s.label);const swatch=svg("svg",{viewBox:"0 0 16 6",width:16,height:8,"aria-hidden":"true"});
+    swatch.append(svg("path",{d:"M1 3H15",stroke:color,"stroke-width":3}));caption.prepend(swatch);legend.append(caption);
+  });
+  for(const [x,text] of [[80,"1-й месяц"],[620,len+"-й месяц"]]){
+    const n=svg("text",{x,y:222,fill:"var(--muted)","font-size":13,"text-anchor":x===80?"start":"end"});n.textContent=text;chart.append(n);
+  }
+  panel.append(head,el("p","Валюта: "+currency,"calc-subtitle"),chart,legend);
+  return panel;
+}
+const number=v=>v==null?null:Number(v.amount);
+function metric(title,value,sub){
+  const n=el("div","","calc-hero-metric");
+  n.append(el("span",title),el("strong",value));if(sub)n.append(el("small",sub));return n;
+}
+export function calculatorOverview(name,result,format){
+  if(name==="loan-schedule"&&result.payments.length){
+    const first=result.payments[0],last=result.payments.at(-1),hero=el("section","","panel calc-hero");
+    hero.append(metric("Первый регулярный платёж",format(first.payment),first.date),
+      metric("Проценты за весь срок",format(result.total_interest)),metric("Последний платёж",last.date,"По рассчитанному графику"));
+    return [hero,graph("Как уменьшается основной долг",[{label:"Остаток долга",values:result.payments.map(p=>number(p.remaining))}],format,first.payment.currency)].filter(Boolean);
+  }
+  if(name==="loan-payoff"){
+    const hero=el("section","","panel calc-hero");
+    hero.append(metric("Сумма к закрытию",format(result.total)),metric("Основной долг",format(result.principal)),metric("Неуплаченные проценты",format(result.interest)));
+    return [hero];
+  }
+  if(!["monthly-strategies","ofz-strategies"].includes(name))return [];
+  const cards=el("section","","calc-strategy-cards");
+  cards.setAttribute("aria-label","Результаты четырёх стратегий");
+  const dates=new Set(result.paths.map(p=>p.rows.at(-1).date??p.rows.at(-1).month));
+  for(const [i,p] of result.paths.entries()){
+    const last=p.rows.at(-1),card=el("article","","panel calc-strategy-card");
+    card.dataset.strategyCard=p.strategy;
+    const label=el("h3",names[p.strategy]);const tag=el("span","0"+(i+1),"calc-strategy-number");
+    card.append(tag,label,metric("Чистый капитал",format(last.net_worth),"На "+(last.date??("месяц "+last.month))),
+      metric("Остаток долга",format(last.debt)),metric(name==="ofz-strategies"?"Деньги":"Портфель",format(last.cash??last.portfolio)),
+      metric("Закрытие ипотеки",p.closed_month===null?"Не закрыта":p.closed_month===0?"Долга нет":p.closed_month+" мес."));
+    if(p.first_shortfall!==null)card.append(el("p","Остановка: дефицит в месяце "+p.first_shortfall,"conditional"));
+    cards.append(card);
+  }
+  const currency=result.scheduled_payment.currency;
+  const paths=key=>result.paths.map(p=>({label:names[p.strategy],values:p.rows.map(r=>number(r[key]))}));
+  const header=el("section","","panel calc-hero");
+  header.append(metric("Общий месячный бюджет",format(result.normal_budget)),metric("Обычный платёж",format(result.scheduled_payment)));
+  return [header,dates.size>1?el("p","Сценарии остановились в разные даты. Итоговый капитал напрямую не сравнивается.","conditional"):null,
+    cards,graph("Чистый капитал по месяцам",paths("net_worth"),format,currency),graph("Остаток ипотечного долга",paths("debt"),format,currency)].filter(Boolean);
+}

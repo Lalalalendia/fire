@@ -1,0 +1,82 @@
+// Real browser/API acceptance for the nine calculator workspaces.
+import assert from "node:assert/strict";
+import {mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+for(const width of [375,1440]){
+    const b=await browser(width,900);
+    const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
+    const set=values=>run(values=>{
+        const f=document.querySelector("#tool-form");
+        for(const [name,value] of Object.entries(values)){
+            const field=f.elements[name];field.value=value;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+    },values);
+    const choose=name=>run(name=>{
+        document.querySelector("#calculator-catalogue").open=true;
+        document.querySelector('[data-calculator="'+name+'"]').click();
+    },name);
+    const waitResult=()=>b.wait("document.querySelector('#tool-output .tool-figures')!==null && document.querySelector('#tool-status').textContent===''", "API result");
+    const submit=()=>run(()=>document.querySelector("#tool-form").requestSubmit());
+    const geometry=()=>run(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1);
+    try{
+        await b.navigate(origin+"/tools");
+        await b.wait("document.querySelectorAll('[data-calculator]').length===9","Catalogue ready");
+        assert.ok(await geometry());
+        await b.capture(join(folder,width+"-calculators-catalogue.png"),"#calculator-catalogue");
+        await choose("loan-schedule");
+        await set({principal:"6000000",annual_percent:"6",months:"360",issued_on:"2027-01-01",
+            first_payment:"2027-02-01",as_of:"2027-01-01"});
+        await waitResult();
+        const previous=await run(()=>document.querySelector(".calc-hero-metric strong").textContent);
+        assert.ok(previous.includes("₽"));
+        assert.ok(await run(()=>document.querySelector(".calc-graph > svg")!==null));
+        assert.ok(await run(()=>document.querySelector('textarea[name=prepayments]').closest("details").open===false));
+        await b.capture(join(folder,width+"-calculator-mortgage-input.png"),"#tool-form");
+        await b.capture(join(folder,width+"-calculator-mortgage-result.png"),"#tool-output");
+        await run(()=>{
+            const editor=document.querySelector('[data-row-editor=prepayments]');
+            [...editor.querySelectorAll("button")].find(b=>b.textContent.includes("Добавить запись")).click();
+            const row=editor.querySelector(".calc-row-card");
+            const [date,amount,mode]=row.querySelectorAll("[data-column]");
+            for(const [input,value] of [[date,"2027-03-01"],[amount,"100000"],[mode,"срок"]]){
+                input.value=value;input.dispatchEvent(new Event("input",{bubbles:true}));
+            }
+        });
+        assert.equal(await run(()=>document.querySelector("#tool-form").elements.prepayments.value),"2027-03-01;100000;срок");
+        await waitResult();
+        assert.match(await run(()=>document.querySelector("#tool-output").textContent),/Досрочные взносы/);
+        await run(()=>document.querySelector('[data-row-editor=prepayments] .calc-row-card button').click());
+        assert.equal(await run(()=>document.querySelector("#tool-form").elements.prepayments.value),"");
+        await waitResult();
+        await choose("monthly-strategies");
+        await b.wait("document.querySelectorAll('[data-strategy-card]').length===4","Four strategy cards");
+        const close=await run(()=>[...document.querySelectorAll('[data-strategy-card]')].map(e=>[...e.querySelectorAll(".calc-hero-metric strong")].at(-1).textContent));
+        assert.deepEqual(close,["179 мес.","360 мес.","147 мес.","159 мес."]);
+        assert.equal(await run(()=>document.querySelectorAll("#tool-output .calc-graph").length),2);
+        assert.ok(await geometry());
+        await b.capture(join(folder,width+"-calculator-strategies.png"),"#tool-output");
+        for(const name of ["loan-payoff","bond","credit-chain","ladder","margin","portfolio","ofz-strategies"]){
+            await choose(name);
+            assert.ok(await run(()=>document.querySelector('#tool-form').checkValidity()),name+" initial form valid");
+            await submit();await waitResult();
+            assert.ok(await geometry(),name+" viewport");
+            assert.equal(await run(name=>document.querySelector('[data-calculator="'+name+'"]').getAttribute("aria-pressed"),name),"true");
+        }
+        assert.equal(await run(()=>document.querySelectorAll("[data-strategy-card]").length),4);
+        assert.ok(await run(()=>document.querySelector('[data-row-editor=quotes]')!==null));
+        await b.capture(join(folder,width+"-calculator-ofz-input.png"),"#tool-form");
+        await b.capture(join(folder,width+"-calculator-ofz-result.png"),"#tool-output");
+        // Direct tool links must be stable, including legacy portfolio routes.
+        await b.navigate(origin+"/tools?tool=bond");
+        await waitResult();
+        assert.equal(await run(()=>document.querySelector("#tool-form").elements.selected_tool.value),"bond");
+        assert.deepEqual(b.errors,[]);
+        console.log(width+"px CALCULATORS UX PASS all nine workspaces, structured edit, auto recalculation, strategy cards, graphs and deep links");
+    }finally{await b.close();}
+}

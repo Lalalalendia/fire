@@ -139,6 +139,7 @@ function rowEditor(raw,spec){
     count.textContent=items.length+" записей";
     message.textContent=malformed?"В пакетном вводе есть лишние столбцы. Исправьте их, чтобы продолжить редактирование.":items.length?"":"Пока нет записей. Добавьте нужные данные.";
     add.disabled=malformed;
+    wrapper.toggleAttribute("data-invalid",malformed);
     if(malformed){advanced.open=true;return;}
     const totalPages=Math.max(1,Math.ceil(items.length/pageSize));page=Math.min(page,totalPages-1);
     items.slice(page*pageSize,(page+1)*pageSize).forEach((row,index)=>{
@@ -231,13 +232,15 @@ function graph(title,series,format,currency){
   const values=series.flatMap(s=>s.values.filter(x=>x!==null));
   if(!values.length)return null;
   const low=Math.min(0,...values),high=Math.max(0,...values),span=high-low||1;
-  const len=Math.max(2,...series.map(s=>s.values.length));
-  const chart=svg("svg",{viewBox:"0 0 640 240",role:"img","aria-label":title});
+  const count=Math.max(1,...series.map(s=>s.values.length)),len=Math.max(2,count);
+  const width=matchMedia("(max-width: 480px)").matches?340:640;
+  const left=64,right=width-16,plotWidth=right-left;
+  const chart=svg("svg",{viewBox:"0 0 "+width+" 240",role:"img","aria-label":title});
   const short=n=>new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(n);
   for(let i=0;i<=4;i++){
     const y=20+180*i/4,n=high-span*i/4;
-    chart.append(svg("line",{x1:80,y1:y,x2:620,y2:y,stroke:"var(--line)"}));
-    const label=svg("text",{x:72,y:y+4,"text-anchor":"end","font-size":13,fill:"var(--muted)"});
+    chart.append(svg("line",{x1:left,y1:y,x2:right,y2:y,stroke:"var(--line)"}));
+    const label=svg("text",{x:left-7,y:y+4,"text-anchor":"end","font-size":13,fill:"var(--muted)"});
     label.textContent=short(n);chart.append(label);
   }
   const legend=el("div","","calc-legend");
@@ -245,14 +248,15 @@ function graph(title,series,format,currency){
     const color=palette[i%palette.length];let d="",open=false;
     s.values.forEach((v,j)=>{
       if(v===null){open=false;return;}
-      d+=(open?"L":"M")+(80+540*j/(len-1)).toFixed(2)+" "+(20+180*(high-v)/span).toFixed(2)+" ";open=true;
+      d+=(open?"L":"M")+(left+plotWidth*j/(len-1)).toFixed(2)+" "+(20+180*(high-v)/span).toFixed(2)+" ";open=true;
     });
     chart.append(svg("path",{d,fill:"none",stroke:color,"stroke-width":3,"stroke-linejoin":"round","stroke-linecap":"round"}));
+    if(count===1&&s.values[0]!==null)chart.append(svg("circle",{cx:left,cy:20+180*(high-s.values[0])/span,r:4,fill:color}));
     const caption=el("span",s.label);const swatch=svg("svg",{viewBox:"0 0 16 6",width:16,height:8,"aria-hidden":"true"});
     swatch.append(svg("path",{d:"M1 3H15",stroke:color,"stroke-width":3}));caption.prepend(swatch);legend.append(caption);
   });
-  for(const [x,text] of [[80,"1-й месяц"],[620,len+"-й месяц"]]){
-    const n=svg("text",{x,y:222,fill:"var(--muted)","font-size":13,"text-anchor":x===80?"start":"end"});n.textContent=text;chart.append(n);
+  for(const [x,text] of [[left,"1-й период"],[right,count+"-й период"]]){
+    const n=svg("text",{x,y:222,fill:"var(--muted)","font-size":13,"text-anchor":x===left?"start":"end"});n.textContent=text;chart.append(n);
   }
   panel.append(head,el("p","Валюта: "+currency,"calc-subtitle"),chart,legend);
   return panel;

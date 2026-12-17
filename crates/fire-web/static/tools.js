@@ -379,6 +379,8 @@ form.addEventListener("submit",async event=>{
   status.removeAttribute("data-error");
   try {
     let payload;
+    const invalidEditor=form.querySelector("[data-row-editor][data-invalid]");
+    if(invalidEditor)throw new Error("Исправьте лишние столбцы в редакторе записей.");
     try { payload=tool.input(values,values.currency); }
     catch (error) { throw new Error(error instanceof TypeError ? "Проверьте заполнение параметров." : error.message); }
     const response=await fetch("/api/v1/tools/"+name,{method:"POST",
@@ -389,6 +391,8 @@ form.addEventListener("submit",async event=>{
       status.textContent="";
       const overview=calculatorOverview(name,result,format);
       summary.replaceChildren(...overview,...tool.render(result,values.currency,payload).filter(Boolean));
+      if(event.submitter&&matchMedia("(max-width: 900px)").matches)
+        document.querySelector("#tool-heading").scrollIntoView({block:"start"});
       if (name==="portfolio") {
         portfolioReady=payload;
         showSave();

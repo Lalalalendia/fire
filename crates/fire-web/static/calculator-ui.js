@@ -35,7 +35,17 @@ export function mountCalculatorCatalog(form){
     nodes.set(key,tile);tiles.append(tile);
   }
   panel.append(heading,tiles);
-  document.querySelector(".calc-workspace").before(panel);
+  const workspace=document.querySelector(".calc-workspace");
+  const jump=el("div","","calc-jump");
+  jump.setAttribute("role","group");jump.setAttribute("aria-label","Переход между параметрами и результатами");
+  const go=target=>{
+    const section=document.querySelector(target);
+    section.focus({preventScroll:true});section.scrollIntoView({block:"start"});
+  };
+  document.querySelector("#tool-heading").tabIndex=-1;
+  jump.append(button("Параметры",()=>go("#tool-form h2")),button("Результат",()=>go("#tool-heading")));
+  jump.firstElementChild.id="calc-jump-input";jump.lastElementChild.id="calc-jump-result";
+  workspace.before(panel,jump);
   const title=form.querySelector("h2");title.tabIndex=-1;
   const subtitle=el("p","","calc-subtitle");title.after(subtitle);
   // Preserve native select as a fallback and the canonical selected_tool field.
@@ -46,7 +56,7 @@ export function mountCalculatorCatalog(form){
     heading.textContent="Выбрать калькулятор · "+name;
     for(const [key,tile] of nodes)tile.setAttribute("aria-pressed",String(key===kind.value));
   };
-  panel.open=!new URLSearchParams(location.search).has("tool")&&!new URLSearchParams(location.search).has("portfolio");
+  panel.open=!matchMedia("(max-width: 900px)").matches&&!new URLSearchParams(location.search).has("tool")&&!new URLSearchParams(location.search).has("portfolio");
   update();return update;
 }
 const sections={
@@ -409,24 +419,50 @@ export function calculatorOverview(name,result,format,input){
   }
   if(name==="portfolio")return portfolioOverview(result,format);
   if(!["monthly-strategies","ofz-strategies"].includes(name))return [];
-  const cards=el("section","","calc-strategy-cards");
-  cards.setAttribute("aria-label","Результаты четырёх стратегий");
-  const dates=new Set(result.paths.map(p=>p.rows.at(-1).date??p.rows.at(-1).month));
-  for(const [i,p] of result.paths.entries()){
-    const last=p.rows.at(-1),card=el("article","","panel calc-strategy-card");
-    card.dataset.strategyCard=p.strategy;
-    const label=el("h3",names[p.strategy]);const tag=el("span","0"+(i+1),"calc-strategy-number");
-    card.append(tag,label,metric("Чистый капитал",format(last.net_worth),"На "+(last.date??("месяц "+last.month))),
-      metric("Остаток долга",format(last.debt)),metric(name==="ofz-strategies"?"Деньги":"Портфель",format(last.cash??last.portfolio)),
-      metric("Закрытие ипотеки",p.closed_month===null?"Не закрыта":p.closed_month===0?"Долга нет":p.closed_month+" мес."));
-    if(name==="ofz-strategies")card.insertBefore(metric("Рыночная оценка",format(last.market_value)),card.lastElementChild);
-    if(p.first_shortfall!==null)card.append(el("p","Остановка: дефицит в месяце "+p.first_shortfall,"conditional"));
-    cards.append(card);
+  const commonEnd=Math.min(...result.paths.map(p=>p.rows.length));
+  const comparison=el("section","","panel calc-comparison");
+  comparison.append(el("h3","Сравнение на одной дате"),el("p","Финансовый капитал за вычетом долга, без стоимости жилья. Это результат заданного сценария, не обещание доходности.","calc-subtitle"));
+  const periodLabel=el("label","Месяц сравнения");
+  const period=document.createElement("select");period.id="calc-comparison-month";
+  for(let m=1;m<=commonEnd;m++){
+    const row=result.paths[0].rows[m-1];
+    period.add(new Option(row.date?m+" мес. · "+row.date:m+" мес.",String(m)));
   }
+  period.value=String(commonEnd);periodLabel.append(period);comparison.append(periodLabel);
+  const cards=el("div","","calc-strategy-cards");
+  cards.setAttribute("aria-label","Результаты четырёх стратегий на выбранную дату");
+  const dates=new Set(result.paths.map(p=>p.rows.at(-1).date??p.rows.at(-1).month));
+  function renderComparison(){
+    const m=Number(period.value);
+    const previousOpen=new Set([...cards.querySelectorAll("article:has(details[open])")].map(c=>c.dataset.strategyCard));
+    cards.replaceChildren();
+    for(const [i,p] of result.paths.entries()){
+      const row=p.rows[m-1],card=el("article","","calc-strategy-card");
+      card.dataset.strategyCard=p.strategy;
+      const title=el("h3",(i+1)+". "+names[p.strategy]);
+      const close=p.closed_month===null?"Не закрыта в прогнозе":p.closed_month===0?"Долга нет":p.closed_month+" мес.";
+      const closeMetric=metric("Закрытие по прогнозу",close);closeMetric.dataset.strategyClose="";
+      const head=el("div","","calc-strategy-head");
+      head.append(metric("Чистый капитал",format(row.net_worth)),closeMetric);
+      const detail=el("details","","calc-strategy-detail");
+      detail.open=previousOpen.has(p.strategy);
+      const metrics=el("div","","calc-field-grid");
+      metrics.append(metric("Остаток долга",format(row.debt)),metric(name==="ofz-strategies"?"Деньги":"Портфель",format(row.cash??row.portfolio)),
+        metric("Резерв",format(row.reserve)));
+      if(name==="ofz-strategies")metrics.append(metric("Рыночная оценка",format(row.market_value)),metric("Доступно для закрытия",format(row.liquidation_available)));
+      else metrics.append(metric("Капитал после продажи",format(row.liquidation_net_worth)));
+      detail.append(el("summary","Долг, активы и резерв"),metrics);
+      card.append(title,head,detail);
+      if(p.first_shortfall!==null)card.append(el("p","Дефицит в прогнозе: месяц "+p.first_shortfall,"conditional"));
+      cards.append(card);
+    }
+  }
+  period.addEventListener("change",renderComparison);renderComparison();
+  comparison.append(cards);
+  if(dates.size>1)comparison.append(el("p","Пути остановились на разных датах. Сравнение ограничено последним общим месяцем; полный график каждого пути ниже.","conditional"));
   const currency=result.scheduled_payment.currency;
   const paths=key=>result.paths.map(p=>moneySeries(names[p.strategy],p.rows.map(r=>r[key])));
   const header=el("section","","panel calc-hero");
   header.append(metric("Общий месячный бюджет",format(result.normal_budget)),metric("Обычный платёж",format(result.scheduled_payment)));
-  return [header,dates.size>1?el("p","Сценарии остановились в разные даты. Итоговый капитал напрямую не сравнивается.","conditional"):null,
-    cards,graph("Чистый капитал по месяцам",paths("net_worth"),format,currency),graph("Остаток ипотечного долга",paths("debt"),format,currency)].filter(Boolean);
+  return [header,comparison,graph("Чистый капитал по месяцам",paths("net_worth"),format,currency),graph("Остаток ипотечного долга",paths("debt"),format,currency)].filter(Boolean);
 }

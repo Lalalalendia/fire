@@ -14,6 +14,7 @@ let portfolioDraft;
 let portfolioReady;
 let refreshPortfolioEditor;
 let inputRevision=0;
+const calculatorDrafts=new Map();let activeTool;
 let refreshCatalog=()=>{},refreshFields=()=>{},refreshCalendar=()=>{};
 let recalcTimer,requestController,requestSequence=0;
 const autoTools=new Set(["loan-schedule","loan-payoff","monthly-strategies","bond"]);
@@ -232,6 +233,7 @@ const tools = {
 };
 
 function renderFields() {
+  activeTool=kind.value;
   inputRevision++;
   requestController?.abort();
   clearTimeout(recalcTimer);
@@ -344,11 +346,25 @@ function transfer(events) {
 }
 
 kind.addEventListener("change",()=>{
+  // Keep the canonical form values during tool switches; not saved to browser storage.
+  if(activeTool&&activeTool!=="portfolio"){
+    const values=[...fields.querySelectorAll("[name]")].filter(f=>f.type!=="file").map(f=>[f.name,f.type==="checkbox"?f.checked:f.value]);
+    calculatorDrafts.set(activeTool,values);
+  }
   const url=new URL(location.href);url.searchParams.set("tool",kind.value);
   if(kind.value!=="portfolio")url.searchParams.delete("portfolio");
   history.replaceState(null,"",url);
   renderFields();
   if (kind.value==="portfolio" && portfolioDraft) fillPortfolio(portfolioDraft.input);
+  else if(calculatorDrafts.has(kind.value)){
+    for(const [name,value] of calculatorDrafts.get(kind.value)){
+      const control=form.elements.namedItem(name);
+      if(!control)continue;
+      if(control.type==="checkbox")control.checked=value;
+      else control.value=value;
+      control.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  }
 });
 
 function showSave() {

@@ -68,22 +68,34 @@ pub(super) async fn initial(
     owner: Uuid,
     id: Uuid,
 ) -> Result<(), ApiError> {
+    initial_for(conn, owner, id, owner).await
+}
+
+pub(super) async fn initial_for(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    person: Uuid,
+) -> Result<(), ApiError> {
+    people::require_active(&mut *conn, owner, person).await?;
     sqlx::query(
         "INSERT INTO financial_ownership_sets
          (profile_id,object_id,revision,effective_on,contract_person_id,flow_person_id)
-         VALUES ($1,$2,1,DATE '1900-01-01',$1,$1)",
+         VALUES ($1,$2,1,DATE '1900-01-01',$3,$3)",
     )
     .bind(owner)
     .bind(id)
+    .bind(person)
     .execute(&mut *conn)
     .await?;
     sqlx::query(
         "INSERT INTO financial_object_shares
          (profile_id,object_id,ownership_revision,person_id,share_bps)
-         VALUES ($1,$2,1,$1,10000)",
+         VALUES ($1,$2,1,$3,10000)",
     )
     .bind(owner)
     .bind(id)
+    .bind(person)
     .execute(conn)
     .await?;
     Ok(())

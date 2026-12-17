@@ -23,7 +23,9 @@ function formAction(form,button,status,action){
   });
 }
 function link(id,section,title){
-  const a=el("a",title);a.className="secondary";a.href="/cabinet/objects/"+encodeURIComponent(id)+"#product-"+section;return a;
+  const a=el("a",title);a.className="secondary";const params=new URLSearchParams(location.search),situation=params.get("situation");
+  const context=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(situation??"")?"?"+new URLSearchParams({situation,section:params.get("section")??"property"}):"";
+  a.href="/cabinet/objects/"+encodeURIComponent(id)+context+"#product-"+section;return a;
 }
 function decimal(value){const s=value.trim().replace(/\s/g,"").replace(",",".");if(!s)return null;if(!/^\d+(?:\.\d{1,2})?$/.test(s)||Number(s)<=0)throw Error("Укажите положительное число с точностью до двух знаков.");return s;}
 function detailsPanel(panel,object,api,report,reload){

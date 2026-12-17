@@ -350,9 +350,9 @@ for(const width of [375,1440]){
     const visible=selector=>"Boolean(document.querySelector("+JSON.stringify(selector)+")?.getClientRects().length)";
     const idle="document.querySelector('#cabinet-view-situations')?.getAttribute('aria-busy')!=='true'";
     const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
-    const click=(selector,label)=>run((selector,label)=>{
-        const el=[...document.querySelectorAll(selector)].find(e=>e.textContent===label);
-        if(!el||el.disabled)throw Error("Unavailable: "+label);
+    const click=(selector,label=null)=>run((selector,label)=>{
+        const el=[...document.querySelectorAll(selector)].find(e=>label===null||e.textContent===label);
+        if(!el?.getClientRects().length||el.disabled)throw Error("Unavailable: "+selector+" "+label);
         el.click();
     },selector,label);
     const submit=(selector,values)=>run((selector,values)=>{
@@ -370,6 +370,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Составная покупка v2')","Logged in");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="Составная покупка v2").querySelector("button").click());
+        await wait(visible("#situation-tiles"),"Situation workspace");
+        await click('[data-situation-tile="risks"]');
         await wait(visible("#situation-funding"),"Funding panel");
         await click("#situation-funding button","+ Создать группу финансирования");
         await wait(visible("#funding-group-edit"),"Group editor");

@@ -70,6 +70,8 @@ jobs:
           node tests/situations.mjs
           node tests/situation_timeline.mjs
           node tests/situation_balance.mjs
+          node --check crates/fire-web/static/situation-workspace.js
+          node tests/situation_workspace_ui.mjs
           node tests/situation_liquidity.mjs
           node tests/situation_existing_products.mjs
           node tests/situation_statement_debt.mjs

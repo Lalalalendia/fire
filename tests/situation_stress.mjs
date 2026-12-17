@@ -100,6 +100,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Стресс-тестовый проект')","Logged in");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="Стресс-тестовый проект").querySelector("button").click());
+        await wait("Boolean(document.querySelector('#situation-tiles')?.getClientRects().length)","Situation workspace");
+        await run(()=>document.querySelector('[data-situation-tile="analytics"]').click());
         await wait("Boolean(document.querySelector('#situation-liquidity-filter')?.getClientRects().length)","Situation open");
         await submit("#situation-liquidity-filter",{as_of:today,from:today,through:date(3),person_id:""});
         await wait("document.querySelector('#situation-liquidity-result').textContent.includes('Подготовить стресс-тест')","Liquidity");

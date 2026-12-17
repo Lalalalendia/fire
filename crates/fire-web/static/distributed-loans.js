@@ -66,6 +66,8 @@ export async function showDistributedLoans(people,api,report,alive){
     }
   };
   await state.reload();
+  const query=new URLSearchParams(location.search),id=query.get("distribution");
+  if(state.active()&&state.loans.some(loan=>loan.id===id))await state.load(id);
 }
 function createForm(parent,state){
   const available=state.banks.filter(bank=>!state.loans.some(loan=>loan.bank_object_id===bank.id));
@@ -146,6 +148,10 @@ function details(parent,state){
   const currency=bank.bank_principal.currency,date=terms.owner.loan.as_of;
   const title=node("div",undefined,"panel-heading");
   title.append(node("h2",snapshot.label),button("Обновить кредит",()=>state.run(()=>state.load(snapshot.id))),button("К списку",()=>state.run(async()=>{state.snapshot=null;await state.reload();})));
+  const context=new URLSearchParams(location.search),situation=context.get("situation");
+  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(situation??"")){
+    const back=node("a","← К ситуации");back.href="/cabinet?"+new URLSearchParams({situation,section:"distribution"})+"#situations";title.append(back);
+  }
   parent.append(title,node("p","Расчёт на "+date+" · ревизия "+snapshot.revision+" · заёмщик: "+state.name(snapshot.borrower_id),"muted-copy"));
   const card=node("section",undefined,"panel parameters stack");card.id="dist-balances";
   metricGrid(card,[["Основной долг банку",formatMoney(bank.bank_principal)],

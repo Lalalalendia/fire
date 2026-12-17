@@ -172,9 +172,9 @@ for(const width of [375,1440]){
     const visible=selector=>"Boolean(document.querySelector("+JSON.stringify(selector)+")?.getClientRects().length)";
     const idle="document.querySelector('#cabinet-view-situations')?.getAttribute('aria-busy')!=='true'";
     const wait=(expression,description)=>b.wait(expression+" && "+idle,description);
-    const click=(selector,label)=>run((selector,label)=>{
-        const el=[...document.querySelectorAll(selector)].find(e=>e.textContent===label);
-        if(!el||el.disabled)throw Error("Unavailable: "+label);
+    const click=(selector,label=null)=>run((selector,label)=>{
+        const el=[...document.querySelectorAll(selector)].find(e=>label===null||e.textContent===label);
+        if(!el?.getClientRects().length||el.disabled)throw Error("Unavailable: "+selector+" "+label);
         el.click();
     },selector,label);
     const submit=(selector,values)=>run((selector,values)=>{
@@ -192,6 +192,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Сквозной финансовый сценарий')","Logged in");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="Сквозной финансовый сценарий").querySelector("button").click());
+        await wait("Boolean(document.querySelector('#situation-tiles')?.getClientRects().length)","Situation workspace");
+        await run(()=>document.querySelector('[data-situation-tile="structure"]').click());
         await wait(visible("#situation-graph"),"Graph");
         assert.ok(await run(()=>document.querySelector("#situation-graph").textContent.includes("экономических связей: 1")));
         const geometry=await run(()=>{
@@ -206,6 +208,8 @@ for(const width of [375,1440]){
         assert.equal(geometry.visible,true,"Graph nodes fit horizontally");
         assert.equal(geometry.scrolls,false,"Graph does not need horizontal scrolling");
         await b.capture(join(folder,width+"-integrated-graph.png"),"#situation-graph");
+        await click('[data-situation-tile="risks"]');
+        await wait(visible("#situation-scenario-base"),"Risks and scenarios");
         await click("#situation-saved-scenarios button","Обновить список вариантов");
         await wait(visible('[data-saved-scenario="'+saved.id+'"]'),"Saved combined scenario");
         await click('[data-saved-scenario="'+saved.id+'"] button',"Открыть сохранённый вариант");

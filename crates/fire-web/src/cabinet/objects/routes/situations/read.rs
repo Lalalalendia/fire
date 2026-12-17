@@ -86,7 +86,8 @@ async fn snapshot(
                 SELECT jsonb_agg(jsonb_build_object(
                     'kind',m.kind,'id',m.member_id,'valid_from',m.valid_from,
                     'valid_until',m.valid_until,'label',coalesce(o.label,p.label,d.label),
-                    'object_kind',o.kind,'source_archived',coalesce(o.archived,p.archived,false),
+                    'object_kind',o.kind,'mortgage_purpose',o.mortgage_purpose,
+                    'property_object_id',o.property_object_id,'source_archived',coalesce(o.archived,p.archived,false),
                     'source_revision',coalesce(o.revision,d.revision),
                     'bank_object_id',d.bank_object_id,'portfolio_object_id',ml.portfolio_object_id,
                     'active_on_date',m.valid_from<=$4 AND (m.valid_until IS NULL OR $4<m.valid_until))

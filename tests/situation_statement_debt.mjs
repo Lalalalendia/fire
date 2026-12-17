@@ -159,6 +159,8 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Долги по выпискам')","Login");
         await run(()=>[...document.querySelectorAll("#cabinet-view-situations section")].find(el=>
             el.querySelector("h3")?.textContent==="Долги по выпискам").querySelector("button").click());
+        await wait("Boolean(document.querySelector('#situation-tiles')?.getClientRects().length)","Situation workspace");
+        await run(()=>document.querySelector('[data-situation-tile="risks"]').click());
         await wait(visible("#situation-scenario-base"),"Statement situation open");
         await submit("#situation-scenario-base",{as_of:today,through:date(20),person_id:""});
         await wait(visible("#situation-scenario-edit"),"Statement baseline");

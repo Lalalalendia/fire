@@ -1,5 +1,6 @@
 import {loanTools} from "./loan-tools.js";
 import {mountPortfolioEditor} from "./portfolio-editor.js";
+import {ofzTools, mountOfzImport} from "./ofz-tools.js";
 
 const form = document.querySelector("#tool-form");
 const fields = document.querySelector("#tool-fields");
@@ -55,6 +56,7 @@ const tools = {
     },
   },
   ...loanTools({money, decimal, rows, format, figures, notice, table}),
+  ...ofzTools({format, figures, notice, table, node}),
   bond: {
     fields:[
       ["settlement","Дата расчётов","date","2026-12-01"], ["nominal","Номинал на бумагу","text","1000"],
@@ -185,7 +187,7 @@ function renderFields() {
   inputRevision++;
   refreshPortfolioEditor=undefined;
   const tool=tools[kind.value];
-  const inputs=[["currency","Валюта расчёта","select","RUB"], ...tool.fields];
+  const inputs=[["currency","Валюта расчёта","select","RUB",false,tool.rubOnly?[["RUB","RUB"]]:undefined], ...tool.fields];
   const renderField=([name, title, type, value, optional, choices]) => {
     const label=node("label",title,type==="checkbox"?"inline-field":"");
     const control=document.createElement(type==="textarea"||type==="select"?type:"input");
@@ -201,6 +203,7 @@ function renderFields() {
   };
   fields.replaceChildren(...inputs.map(renderField));
   if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
+  if(kind.value==="ofz-strategies")mountOfzImport(form,fields,{node,getRevision:()=>inputRevision,isCurrent:()=>kind.value==="ofz-strategies"});
   if(tool.calendarFields) {
     const calendar=node("details","");
     const settings=node("div","","stack");
@@ -295,6 +298,7 @@ function showSave() {
 }
 form.addEventListener("input",()=>{
   inputRevision++;
+  if(kind.value==="ofz-strategies")summary.replaceChildren();
   portfolioReady=undefined;
   showSave();
 });
@@ -334,7 +338,8 @@ form.addEventListener("submit",async event=>{
     submit.disabled=false;
   }
 });
-if (new URLSearchParams(location.search).get("tool")==="portfolio") kind.value="portfolio";
+const requestedTool=new URLSearchParams(location.search).get("tool");
+if (["portfolio","ofz-strategies"].includes(requestedTool)) kind.value=requestedTool;
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{

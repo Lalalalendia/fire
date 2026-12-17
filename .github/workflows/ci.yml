@@ -116,6 +116,8 @@ jobs:
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
           node tests/portfolio_editor_ui.mjs
+          node --check crates/fire-web/static/ofz-tools.js
+          node tests/ofz_course_ui.mjs
           node tests/ui_release.mjs
           node tests/first_cabinet_ui.mjs
           node tests/product_workspace_ui.mjs

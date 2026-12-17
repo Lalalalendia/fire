@@ -39,6 +39,7 @@ const ASSETS: &[Asset] = &[
     asset!("app.js", JS, false),
     asset!("loan-tools.js", JS, false),
     asset!("portfolio-editor.js", JS, false),
+    asset!("ofz-tools.js", JS, false),
     asset!("tools.js", JS, false),
     asset!("cabinet.js", JS, true),
     asset!("calendar-activity.js", JS, true),

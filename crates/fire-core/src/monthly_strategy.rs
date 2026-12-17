@@ -94,9 +94,7 @@ fn invalid(field: &'static str) -> CalculationError {
 // Only the dimensionless effective-rate conversion uses floating point.
 // All cash movements, sale proceeds and balances are rounded in Decimal.
 fn monthly_factor(rate: Decimal) -> Result<Decimal, CalculationError> {
-    if rate <= Decimal::from(-100) || rate > Decimal::ONE_HUNDRED
-        || rate.normalize().scale() > 8
-    {
+    if rate <= Decimal::from(-100) || rate > Decimal::ONE_HUNDRED || rate.normalize().scale() > 8 {
         return Err(invalid("чистая эффективная доходность"));
     }
     let annual = rate.to_f64().ok_or_else(|| invalid("доходность"))?;
@@ -124,8 +122,8 @@ fn sell(portfolio: &mut Decimal, need: Decimal, haircut: u32) -> (Decimal, Decim
         return (Decimal::ZERO, Decimal::ZERO);
     }
     let factor = Decimal::ONE - fraction(haircut);
-    let gross = ((need / factor * Decimal::ONE_HUNDRED).ceil() / Decimal::ONE_HUNDRED)
-        .min(*portfolio);
+    let gross =
+        ((need / factor * Decimal::ONE_HUNDRED).ceil() / Decimal::ONE_HUNDRED).min(*portfolio);
     let net = floor_cents(gross * factor);
     *portfolio -= gross;
     (gross, net)
@@ -316,7 +314,14 @@ fn simulate(
         let liquidation = liquidation_value(portfolio, haircut);
         let net = reserve + portfolio - debt - unpaid_interest;
         let liquidation_net = reserve + liquidation - debt - unpaid_interest;
-        for amount in [debt, interest, portfolio, reserve, net.abs(), liquidation_net.abs()] {
+        for amount in [
+            debt,
+            interest,
+            portfolio,
+            reserve,
+            net.abs(),
+            liquidation_net.abs(),
+        ] {
             check_amount(amount, "результат сценария")?;
         }
         rows.push(MonthlyStrategyRow {

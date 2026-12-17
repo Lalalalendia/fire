@@ -51,6 +51,7 @@ jobs:
           trap 'kill "$fire_pid"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/health
           node tests/cabinet.mjs
+          node tests/ofz_course_acceptance.mjs --cabinet
           node tests/session_management.mjs
           node tests/session_management_ui.mjs
           node --check crates/fire-web/static/objects.js
@@ -116,6 +117,8 @@ jobs:
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
           node tests/portfolio_editor_ui.mjs
+          node --check crates/fire-web/static/ofz-tools.js
+          node tests/ofz_course_ui.mjs
           node tests/ui_release.mjs
           node tests/first_cabinet_ui.mjs
           node tests/product_workspace_ui.mjs
@@ -160,6 +163,8 @@ jobs:
           trap 'docker stop fire-ci' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:8080/ready
           FIRE_EXPECTED_COMMIT="$GITHUB_SHA" node tests/preview.mjs
+          node tests/ofz_course_acceptance.mjs
+          node tests/ofz_course_integrated.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

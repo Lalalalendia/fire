@@ -9,6 +9,8 @@ use fire_core::{
     calculate_loan_payoff, calculate_margin, calculate_portfolio, cash_ladder, dated_loan_schedule,
     search_allocations,
 };
+use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
+use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;
 use serde_json::json;
 
@@ -30,6 +32,15 @@ pub(crate) fn routes() -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../static/portfolio-editor.js"),
+                )
+            }),
+        )
+        .route(
+            "/ofz-tools.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/ofz-tools.js"),
                 )
             }),
         )
@@ -67,6 +78,14 @@ pub(crate) fn routes() -> Router {
             ),
         )
         .route(
+            "/api/v1/tools/monthly-strategies",
+            post(
+                |input: Result<Json<MonthlyStrategyInput>, JsonRejection>| async move {
+                    calculation(input, |input| compare_monthly_strategies(&input))
+                },
+            ),
+        )
+        .route(
             "/api/v1/tools/bond",
             post(|input: Result<Json<BondInput>, JsonRejection>| async move {
                 calculation(input, |input| calculate_bond(&input))
@@ -93,6 +112,14 @@ pub(crate) fn routes() -> Router {
             post(
                 |input: Result<Json<CashLadder>, JsonRejection>| async move {
                     calculation(input, |input| cash_ladder(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/ofz-strategies",
+            post(
+                |input: Result<Json<OfzStrategyInput>, JsonRejection>| async move {
+                    calculation(input, |input| compare_ofz_strategies(&input))
                 },
             ),
         )

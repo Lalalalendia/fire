@@ -46,6 +46,7 @@ const icon = await request("/favicon.svg", 200);
 assert.equal(icon.headers.get("content-type"), "image/svg+xml");
 assert.match(await icon.text(), /<svg[\s>]/);
 await verifyStaticCache(origin,false);
+await import("./ofz_course_dated.mjs");
 
 // Existing deterministic deposit fixture, exercised over the actual release HTTP API.
 const input = {
@@ -201,3 +202,5 @@ assert.equal(Number(completeBond.remaining_nominal.amount), 0);
 assert.equal(Number(completeBond.gross_profit.amount), 150);
 assert.equal(Number(completeBond.annual_yield_percent), 7.5);
 assert.ok((await bond({...bondInput, quantity:1000000, nominal:money(1000000000)}, 422)).error);
+
+await import("./ofz_course_monthly.mjs");

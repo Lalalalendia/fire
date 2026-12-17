@@ -97,6 +97,7 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.querySelectorAll(".calc-strategy-detail[open]").length),0);
         if(width===375){
             assert.ok(await run(()=>getComputedStyle(document.querySelector(".calc-jump")).display!=="none"));
+            assert.ok(await run(()=>[...document.querySelectorAll(".calc-strategy-head > :first-child strong")].every(e=>{const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size===1;})),"Typical strategy amounts fit on one line at 375px");
             await run(()=>document.querySelector("#calc-jump-result").click());
             assert.ok(await run(()=>document.querySelector("#tool-heading").getBoundingClientRect().top>=0&&document.querySelector("#tool-heading").getBoundingClientRect().top<200));
         }
@@ -110,6 +111,8 @@ for(const width of [375,1440]){
             if(["bond","credit-chain","ladder","margin","portfolio","ofz-strategies"].includes(name))
                 assert.ok(await run(()=>document.querySelector("#tool-output .calc-graph")!==null),name+" visual result");
             assert.ok(await geometry(),name+" viewport");
+            await b.capture(join(folder,width+"-calculator-"+name+"-input.png"),"#tool-form");
+            await b.capture(join(folder,width+"-calculator-"+name+"-result.png"),"#tool-output");
             assert.equal(await run(name=>document.querySelector('[data-calculator="'+name+'"]').getAttribute("aria-pressed"),name),"true");
         }
         assert.equal(await run(()=>document.querySelectorAll("[data-strategy-card]").length),4);

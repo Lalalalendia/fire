@@ -462,7 +462,7 @@ export function calculatorOverview(name,result,format,input){
   if(dates.size>1)comparison.append(el("p","Пути остановились на разных датах. Сравнение ограничено последним общим месяцем; полный график каждого пути ниже.","conditional"));
   const currency=result.scheduled_payment.currency;
   const paths=key=>result.paths.map(p=>moneySeries(names[p.strategy],p.rows.map(r=>r[key])));
-  const header=el("section","","panel calc-hero");
+  const header=el("section","","panel calc-hero calc-budget");
   header.append(metric("Общий месячный бюджет",format(result.normal_budget)),metric("Обычный платёж",format(result.scheduled_payment)));
   return [header,comparison,graph("Чистый капитал по месяцам",paths("net_worth"),format,currency),graph("Остаток ипотечного долга",paths("debt"),format,currency)].filter(Boolean);
 }

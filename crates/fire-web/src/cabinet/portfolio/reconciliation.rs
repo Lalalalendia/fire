@@ -96,6 +96,9 @@ pub(super) async fn saved_portfolio(
 }
 
 fn cash_change(trade: &Trade) -> Result<Money, ApiError> {
+    if trade.is_opening() {
+        return Err(ApiError::Bad("Начальная позиция не является денежной операцией.".into()));
+    }
     trade
         .cash_change()
         .map_err(|error| ApiError::Bad(error.to_string()))

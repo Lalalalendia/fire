@@ -92,8 +92,8 @@ fn portfolio_matches_integer_oracle_through_partial_and_final_sales() {
                     assert_eq!(value.positions.len(), 1);
                     assert_eq!(value.missing_marks, 0);
                     assert_eq!(position.quantity, quantity(remaining));
-                    assert_eq!(position.cost, cash(remaining_basis, currency));
-                    assert_eq!(position.net_realized, cash(realized, currency));
+                    assert_eq!(position.cost, Some(cash(remaining_basis, currency)));
+                    assert_eq!(position.net_realized, Some(cash(realized, currency)));
                     assert_eq!(position.mark_date, Some(date("2024-03-01")));
                     assert_eq!(position.market_value, Some(cash(valuation, currency)));
                     assert_eq!(
@@ -119,10 +119,10 @@ fn portfolio_matches_integer_oracle_through_partial_and_final_sales() {
                     let position = &closed.positions[0];
                     let total_realized = proceeds + last + income + expense - basis;
                     assert_eq!(position.quantity, Decimal::ZERO);
-                    assert_eq!(position.cost, cash(0, currency));
+                    assert_eq!(position.cost, Some(cash(0, currency)));
                     assert_eq!(position.market_value, Some(cash(0, currency)));
                     assert_eq!(position.unrealized, Some(cash(0, currency)));
-                    assert_eq!(position.net_realized, cash(total_realized, currency));
+                    assert_eq!(position.net_realized, Some(cash(total_realized, currency)));
                     assert_eq!(closed.missing_marks, 0);
                 }
             }
@@ -144,8 +144,8 @@ fn repeating_quantity_ratio_rounds_exact_half_cent_up() {
     // Basis 700000.07 / 14 = 50000.005, not 50000.004999...
     let value = calculate_portfolio(&input).unwrap();
     let position = &value.positions[0];
-    assert_eq!(position.cost, cash(65_000_006, currency));
-    assert_eq!(position.net_realized, cash(-1, currency));
+    assert_eq!(position.cost, Some(cash(65_000_006, currency)));
+    assert_eq!(position.net_realized, Some(cash(-1, currency)));
     assert_eq!(position.quantity, quantity(13_000_000));
     assert_eq!(value.missing_marks, 1);
 }
@@ -170,10 +170,10 @@ fn independent_accounts_and_currencies_do_not_share_basis() {
     let primary_rub = value
         .positions
         .iter()
-        .find(|p| p.account == "Broker A" && p.cost.currency == Currency::Rub)
+        .find(|p| p.account == "Broker A" && p.currency == Currency::Rub)
         .unwrap();
-    assert_eq!(primary_rub.cost, cash(101, Currency::Rub));
-    assert_eq!(primary_rub.net_realized, cash(8, Currency::Rub));
+    assert_eq!(primary_rub.cost, Some(cash(101, Currency::Rub)));
+    assert_eq!(primary_rub.net_realized, Some(cash(8, Currency::Rub)));
     assert_eq!(
         value.realized_by_currency[&Currency::Rub],
         cash(8, Currency::Rub)

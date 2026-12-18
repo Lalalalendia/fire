@@ -184,7 +184,7 @@ async fn income(
         .filter(|position| position.instrument.starts_with("bond:") && !position.quantity.is_zero())
         .map(|position| BondIncomeHolding {
             instrument: position.instrument,
-            currency: position.cost.currency,
+            currency: position.currency,
             quantity: position.quantity,
         })
         .collect();

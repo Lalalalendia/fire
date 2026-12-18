@@ -145,6 +145,11 @@ pub(super) async fn post(
         .map_err(|error| ApiError::Bad(error.to_string()))?
         .remove(&(index as usize))
         .ok_or(ApiError::NotFound)?;
+    if trade.inventory_change().is_some() && accounting.basis_unknown {
+        return Err(ApiError::Bad(
+            "Себестоимость позиции неизвестна. Используйте сверку фактического денежного движения.".into(),
+        ));
+    }
     if accounting.cash.amount.is_zero() {
         return Err(ApiError::Bad(
             "У операции нет денежного движения для проведения.".into(),
@@ -248,6 +253,7 @@ pub(super) async fn post(
         TradeKind::Sell => "Продажа",
         TradeKind::Income => "Выплата",
         TradeKind::Expense => "Расход",
+        TradeKind::Opening | TradeKind::OpeningUnknown => return Err(ApiError::Internal),
     };
     let label = format!("{kind} · {}", trade.instrument);
     write_operation(

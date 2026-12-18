@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
@@ -14,6 +14,10 @@ pub enum TradeKind {
     Sell,
     Income,
     Expense,
+    /// Existing inventory; price is its total documented cost, not a payment.
+    Opening,
+    /// Existing inventory without a documented cost. Price and fee must be zero.
+    OpeningUnknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,9 +36,13 @@ impl Trade {
         (&self.account, &self.instrument, self.price.currency)
     }
 
+    pub fn is_opening(&self) -> bool {
+        matches!(self.kind, TradeKind::Opening | TradeKind::OpeningUnknown)
+    }
+
     pub fn inventory_change(&self) -> Option<Decimal> {
         match self.kind {
-            TradeKind::Buy => Some(self.quantity),
+            TradeKind::Buy | TradeKind::Opening | TradeKind::OpeningUnknown => Some(self.quantity),
             TradeKind::Sell => Some(-self.quantity),
             _ => None,
         }
@@ -59,6 +67,12 @@ impl Trade {
             TradeKind::Sell if quantity > Decimal::ZERO => consideration(quantity, price) - fee,
             TradeKind::Income if quantity.is_zero() => price - fee,
             TradeKind::Expense if quantity.is_zero() => -price - fee,
+            TradeKind::Opening if quantity > Decimal::ZERO && fee.is_zero() => Decimal::ZERO,
+            TradeKind::OpeningUnknown
+                if quantity > Decimal::ZERO && price.is_zero() && fee.is_zero() =>
+            {
+                Decimal::ZERO
+            }
             _ => {
                 return Err(CalculationError::InvalidTerms(
                     "операция портфеля или доступная позиция",
@@ -90,8 +104,10 @@ pub struct PositionValue {
     pub account: String,
     pub instrument: String,
     pub quantity: Decimal,
-    pub cost: Money,
-    pub net_realized: Money,
+    pub cost: Option<Money>,
+    pub net_realized: Option<Money>,
+    #[serde(default)]
+    pub currency: Currency,
     pub mark_date: Option<NaiveDate>,
     pub market_value: Option<Money>,
     pub unrealized: Option<Money>,
@@ -103,6 +119,8 @@ pub struct PortfolioValue {
     pub realized_by_currency: BTreeMap<Currency, Money>,
     pub valued_market_by_currency: BTreeMap<Currency, Money>,
     pub missing_marks: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_realized_currencies: Vec<Currency>,
 }
 
 #[derive(Default)]
@@ -110,6 +128,9 @@ struct Position {
     quantity: Decimal,
     basis: Decimal,
     realized: Decimal,
+    inventory_seen: bool,
+    basis_unknown: bool,
+    realized_unknown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +140,14 @@ pub struct TradeAccounting {
     pub cost_before: Decimal,
     pub cost_change: Decimal,
     pub realized: Decimal,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub basis_unknown: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub realized_unknown: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 type Positions<'a> = BTreeMap<(&'a str, &'a str, Currency), Position>;
@@ -143,7 +172,16 @@ fn account_trades(
         let position = positions.entry(trade.position_key()).or_default();
         let quantity_before = position.quantity;
         let cost_before = position.basis;
+        if trade.is_opening() && position.inventory_seen {
+            return Err(CalculationError::InvalidTerms(
+                "начальная позиция должна предшествовать покупкам и продажам",
+            ));
+        }
+        let basis_unknown = position.basis_unknown || trade.kind == TradeKind::OpeningUnknown;
+        let realized_unknown = basis_unknown && trade.kind == TradeKind::Sell;
         let cost_change = match trade.kind {
+            TradeKind::Opening => trade.price.amount,
+            TradeKind::OpeningUnknown => Decimal::ZERO,
             TradeKind::Buy => -cash.amount,
             TradeKind::Sell if trade.quantity == position.quantity => -position.basis,
             TradeKind::Sell if trade.quantity < position.quantity => {
@@ -156,9 +194,18 @@ fn account_trades(
                 ));
             }
         };
-        let realized = cash.amount + cost_change;
-        position.quantity += trade.inventory_change().unwrap_or_default();
+        let realized = if trade.is_opening() || realized_unknown {
+            Decimal::ZERO
+        } else {
+            cash.amount + cost_change
+        };
+        if let Some(change) = trade.inventory_change() {
+            position.inventory_seen = true;
+            position.quantity += change;
+        }
         position.basis += cost_change;
+        position.basis_unknown = basis_unknown && !position.quantity.is_zero();
+        position.realized_unknown |= realized_unknown;
         position.realized += realized;
         accounting.insert(
             index,
@@ -168,6 +215,8 @@ fn account_trades(
                 cost_before,
                 cost_change,
                 realized,
+                basis_unknown,
+                realized_unknown,
             },
         );
     }
@@ -200,6 +249,7 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
     let mut realized = BTreeMap::<Currency, Decimal>::new();
     let mut market = BTreeMap::<Currency, Decimal>::new();
     let mut missing_marks = 0;
+    let mut unknown_realized = BTreeSet::new();
     for ((account, instrument, c), position) in positions {
         let mark = marks.get(&(instrument, c));
         let market_value = if position.quantity.is_zero() {
@@ -207,6 +257,9 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
         } else {
             mark.map(|mark| consideration(position.quantity, mark.price.amount))
         };
+        if position.realized_unknown {
+            unknown_realized.insert(c);
+        }
         *realized.entry(c).or_default() += position.realized;
         if let Some(amount) = market_value {
             *market.entry(c).or_default() += amount;
@@ -217,18 +270,23 @@ pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, Cal
             account: account.into(),
             instrument: instrument.into(),
             quantity: position.quantity,
-            cost: Money::new(position.basis, c),
-            net_realized: Money::new(position.realized, c),
+            cost: (!position.basis_unknown).then(|| Money::new(position.basis, c)),
+            net_realized: (!position.realized_unknown).then(|| Money::new(position.realized, c)),
+            currency: c,
             mark_date: mark.map(|mark| mark.date),
             market_value: market_value.map(|amount| Money::new(amount, c)),
-            unrealized: market_value.map(|amount| Money::new(amount - position.basis, c)),
+            unrealized: market_value
+                .filter(|_| !position.basis_unknown)
+                .map(|amount| Money::new(amount - position.basis, c)),
         });
     }
+    realized.retain(|currency, _| !unknown_realized.contains(currency));
     Ok(PortfolioValue {
         positions: values,
         realized_by_currency: money(realized),
         valued_market_by_currency: money(market),
         missing_marks,
+        unknown_realized_currencies: unknown_realized.into_iter().collect(),
     })
 }
 

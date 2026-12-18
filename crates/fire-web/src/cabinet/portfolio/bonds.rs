@@ -63,7 +63,7 @@ async fn save(
     .bind(owner)
     .bind(request.id)
     .bind(revision)
-    .bind(&definition)
+    .bind(definition)
     .bind(request.archived)
     .bind(previous)
     .fetch_optional(&cabinet.pool)
@@ -78,7 +78,7 @@ async fn save(
         .bind(owner)
         .bind(request.id)
         .bind(revision)
-        .bind(&definition)
+        .bind(definition)
         .bind(request.archived)
         .fetch_optional(&cabinet.pool)
         .await?;

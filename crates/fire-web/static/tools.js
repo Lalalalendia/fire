@@ -142,7 +142,7 @@ const tools = {
   portfolio: {
     fields:[
       ["as_of","Дата оценки","date","2026-12-03"],
-      ["trades","Операции · дата;счёт;бумага;buy/sell/income/expense/opening/opening_unknown;количество;цена или сумма;комиссия;валюта (необязательно)",
+      ["trades","Операции · дата;счёт;бумага;buy/sell/income/expense/opening/opening_unknown/redemption/amortization;количество или доля;цена или сумма;комиссия;валюта (необязательно)",
        "textarea","2026-12-01;Основной;OFZ;buy;10;960;30\n2026-12-02;Основной;OFZ;income;0;135;0\n2026-12-03;Другой;OFZ;buy;1;965;2"],
       ["marks","Оценки · бумага;дата;цена;валюта (необязательно)","textarea","OFZ;2026-12-03;980",true],
     ],
@@ -156,7 +156,7 @@ const tools = {
       return [
         figures([["Реализованный результат",totals(r.realized_by_currency)],
           ["Оценка позиций с ценой",totals(r.valued_market_by_currency)],["Позиций без оценки",String(r.missing_marks)]]),
-        notice("Себестоимость списывается по средней цене. Для дохода и расхода укажите количество 0 и общую денежную сумму. Начальная позиция: opening — общая себестоимость, opening_unknown — неизвестная себестоимость (цена и комиссия 0)."),
+        notice("Себестоимость списывается по средней цене. Для дохода и расхода укажите количество 0 и общую денежную сумму. Начальная позиция: opening — общая себестоимость, opening_unknown — неизвестная себестоимость (цена и комиссия 0). Redemption — количество списанных облигаций и выплата на бумагу; amortization — доля оставшегося номинала (0–1) и общая выплата номинала без купона."),
         ...(r.unknown_realized_currencies?.length?[notice("Реализованный результат не определён: "+r.unknown_realized_currencies.join(", "))]:[]),
         table("Позиции по счетам",["Счёт","Бумага","Количество","Себестоимость","Оценка","Дата оценки","Переоценка","Реализовано"],
           r.positions.map(p=>[p.account,p.instrument,p.quantity,format(p.cost),format(p.market_value),p.mark_date??"—",format(p.unrealized),format(p.net_realized)])),

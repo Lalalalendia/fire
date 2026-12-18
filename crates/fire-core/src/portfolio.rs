@@ -12,6 +12,11 @@ use crate::{CalculationError, Currency, Money};
 pub enum TradeKind {
     Buy,
     Sell,
+    /// Actual final principal redemption; quantity is the number of retired units.
+    Redemption,
+    /// Actual partial principal repayment; quantity is the fraction of remaining face value.
+    /// Price is the total principal received, not a unit price. Units remain outstanding.
+    Amortization,
     Income,
     Expense,
     /// Existing inventory; price is its total documented cost, not a payment.
@@ -43,7 +48,9 @@ impl Trade {
     pub fn inventory_change(&self) -> Option<Decimal> {
         match self.kind {
             TradeKind::Buy | TradeKind::Opening | TradeKind::OpeningUnknown => Some(self.quantity),
-            TradeKind::Sell => Some(-self.quantity),
+            TradeKind::Sell | TradeKind::Redemption => Some(-self.quantity),
+            // A zero inventory change still participates in basis ordering and reversal guards.
+            TradeKind::Amortization => Some(Decimal::ZERO),
             _ => None,
         }
     }
@@ -62,9 +69,21 @@ impl Trade {
         {
             return Err(CalculationError::InvalidTerms("количество бумаг"));
         }
+        if matches!(self.kind, TradeKind::Redemption | TradeKind::Amortization)
+            && !self.instrument.starts_with("bond:")
+        {
+            return Err(CalculationError::InvalidTerms("погашение облигации"));
+        }
         let change = match self.kind {
             TradeKind::Buy if quantity > Decimal::ZERO => -consideration(quantity, price) - fee,
-            TradeKind::Sell if quantity > Decimal::ZERO => consideration(quantity, price) - fee,
+            TradeKind::Sell | TradeKind::Redemption if quantity > Decimal::ZERO => {
+                consideration(quantity, price) - fee
+            }
+            TradeKind::Amortization
+                if quantity > Decimal::ZERO && quantity < Decimal::ONE && price > fee =>
+            {
+                price - fee
+            }
             TradeKind::Income if quantity.is_zero() => price - fee,
             TradeKind::Expense if quantity.is_zero() => -price - fee,
             TradeKind::Opening if quantity > Decimal::ZERO && fee.is_zero() => Decimal::ZERO,
@@ -178,14 +197,23 @@ fn account_trades(
             ));
         }
         let basis_unknown = position.basis_unknown || trade.kind == TradeKind::OpeningUnknown;
-        let realized_unknown = basis_unknown && trade.kind == TradeKind::Sell;
+        let realized_unknown = basis_unknown
+            && matches!(
+                trade.kind,
+                TradeKind::Sell | TradeKind::Redemption | TradeKind::Amortization
+            );
         let cost_change = match trade.kind {
             TradeKind::Opening => trade.price.amount,
             TradeKind::OpeningUnknown => Decimal::ZERO,
             TradeKind::Buy => -cash.amount,
-            TradeKind::Sell if trade.quantity == position.quantity => -position.basis,
-            TradeKind::Sell if trade.quantity < position.quantity => {
+            TradeKind::Sell | TradeKind::Redemption if trade.quantity == position.quantity => {
+                -position.basis
+            }
+            TradeKind::Sell | TradeKind::Redemption if trade.quantity < position.quantity => {
                 -proportional_basis(position.basis, trade.quantity, position.quantity)
+            }
+            TradeKind::Amortization if position.quantity > Decimal::ZERO => {
+                -proportional_basis(position.basis, trade.quantity, Decimal::ONE)
             }
             TradeKind::Income | TradeKind::Expense => Decimal::ZERO,
             _ => {

@@ -252,6 +252,8 @@ pub(super) async fn post(
     let kind = match trade.kind {
         TradeKind::Buy => "Покупка",
         TradeKind::Sell => "Продажа",
+        TradeKind::Redemption => "Погашение облигации",
+        TradeKind::Amortization => "Амортизация облигации",
         TradeKind::Income => "Выплата",
         TradeKind::Expense => "Расход",
         TradeKind::Opening | TradeKind::OpeningUnknown => return Err(ApiError::Internal),

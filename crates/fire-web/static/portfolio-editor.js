@@ -1,7 +1,7 @@
 // A structured way to append to the existing portfolio draft.
 // The text fields remain the single input source for calculation and saving.
 const currencies=["RUB","BYN","KZT","USD","EUR"];
-const kinds={buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход",opening:"Уже владею · себестоимость известна",opening_unknown:"Уже владею · себестоимость неизвестна"};
+const kinds={buy:"Покупка",sell:"Продажа",redemption:"Погашение облигации",amortization:"Амортизация облигации",income:"Доход",expense:"Расход",opening:"Уже владею · себестоимость известна",opening_unknown:"Уже владею · себестоимость неизвестна"};
 const el=(tag,text,className)=>{
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -88,12 +88,13 @@ export function mountPortfolioEditor(form,fields) {
   fields.append(section,quote,overview,advanced);
   function mode(){
     const kind=type.input.value,opening=kind.startsWith("opening");
-    const units=opening||kind==="buy"||kind==="sell";
+    const units=opening||["buy","sell","redemption","amortization"].includes(kind);
     quantity.label.hidden=!units;
+    quantity.label.firstChild.textContent=kind==="amortization"?"Доля оставшегося номинала (0–1)":"Количество бумаг";
     price.label.hidden=kind==="opening_unknown";
     fee.label.hidden=opening;
-    price.label.firstChild.textContent=opening?"Общая себестоимость позиции":units?"Цена за одну бумагу":"Общая сумма";
-    help.textContent=opening?"Укажите уже имеющееся количество на дату начала учёта. Денежная операция не создаётся.":units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
+    price.label.firstChild.textContent=opening?"Общая себестоимость позиции":kind==="amortization"?"Общая выплата номинала":units?"Цена за одну бумагу":"Общая сумма";
+    help.textContent=kind==="amortization"?"Укажите долю оставшегося номинала, например 0.25, и фактически возвращённую общую сумму без купона. Количество бумаг не меняется.":kind==="redemption"?"Укажите количество списанных облигаций и сумму погашения на одну бумагу без купона.":opening?"Укажите уже имеющееся количество на дату начала учёта. Денежная операция не создаётся.":units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
   }
   type.input.addEventListener("change",mode);mode();
   function resetContext(){
@@ -123,7 +124,7 @@ export function mountPortfolioEditor(form,fields) {
       const [on,broker,paper,kind,qty,amount,commission,ccy]=row;
       const item=el("div",undefined,"stack");
       item.append(el("strong",[kinds[kind]??kind,paper,broker].filter(Boolean).join(" · ")),
-        el("p",[on,qty?("Количество: "+qty):"",kind==="opening_unknown"?"Себестоимость неизвестна":amount?((kind==="opening"?"Себестоимость: ":"Цена / сумма: ")+amount+" "+(ccy||form.elements.currency.value)):"",
+        el("p",[on,qty?((kind==="amortization"?"Доля номинала: ":"Количество: ")+qty):"",kind==="opening_unknown"?"Себестоимость неизвестна":amount?((kind==="opening"?"Себестоимость: ":"Цена / сумма: ")+amount+" "+(ccy||form.elements.currency.value)):"",
           commission?("Комиссия: "+commission):""].filter(Boolean).join(" · "),"muted-copy"));
       return item;
     }));
@@ -137,12 +138,13 @@ export function mountPortfolioEditor(form,fields) {
   }
   add.onclick=()=>report(message,()=>{
     if(!date.input.value)throw Error("Укажите дату операции.");
-    const kind=type.input.value,opening=kind.startsWith("opening"),units=opening||kind==="buy"||kind==="sell";
+    const kind=type.input.value,opening=kind.startsWith("opening"),units=opening||["buy","sell","redemption","amortization"].includes(kind);
     const values=[date.input.value,textValue(account.input,"Укажите название брокерского счёта (до 80 символов, без точки с запятой)."),
       textValue(instrument.input,"Укажите бумагу или тикер (до 80 символов, без точки с запятой)."),kind,
       units?decimal(quantity.input,6,true,"Укажите положительное количество, не более 6 знаков после запятой."):"0",
       kind==="opening_unknown"?"0":decimal(price.input,2,false,"Укажите неотрицательную цену или сумму с точностью до копейки."),
       opening?"0":decimal(fee.input,2,false,"Укажите комиссию с точностью до копейки или 0."),currency.input.value];
+    if(kind==="amortization"&&Number(values[4])>=1)throw Error("Доля должна быть меньше 1; для полного погашения выберите отдельную операцию.");
     appendLine(trades,values);
     if(date.input.value>form.elements.as_of.value)message.textContent="Добавлено. Операция позже даты оценки и пока не войдёт в расчёт.";
     else message.textContent="Операция добавлена в черновик. Деньги не записаны.";

@@ -55,7 +55,7 @@ function showReconciliation(object,portfolio) {
   const status=el("p","");status.setAttribute("role","status");
   controls.append(tradeLabel,preview,matchLabel,action,funding,post,refresh,status);content.replaceChildren(controls);
   const root="/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolio.id)+"/ledger";
-  const kinds={buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"};
+  const kinds={buy:"Покупка",sell:"Продажа",redemption:"Погашение",amortization:"Амортизация",income:"Доход",expense:"Расход"};
   let seq=0, rows=[], matches=[], bindings=[], accounts=[], busy=false, pending=null;
   async function journal(path="",method="GET",body) {
     const response=await fetch(root+path,{method,headers:body?{"Content-Type":"application/json"}:{},
@@ -92,7 +92,7 @@ function showReconciliation(object,portfolio) {
         (b.broker_account!==movement.trade.account||b.currency!==movement.cash_change.currency)));
     fundingSelect.replaceChildren(new Option("Выберите отдельный денежный счёт",""),...eligible.map(a=>new Option(a.label+" · "+a.balance+" "+a.currency,a.id)));
     if(fixed)fundingSelect.value=fixed.cash_account_id;
-    const hasOpening=["buy","sell"].includes(movement.trade.kind)&&portfolio.input.trades.some(t=>t.kind.startsWith("opening")&&t.account===movement.trade.account&&t.instrument===movement.trade.instrument&&t.price.currency===movement.trade.price.currency&&t.date<=movement.trade.date);
+    const hasOpening=["buy","sell","redemption","amortization"].includes(movement.trade.kind)&&portfolio.input.trades.some(t=>t.kind.startsWith("opening")&&t.account===movement.trade.account&&t.instrument===movement.trade.instrument&&t.price.currency===movement.trade.price.currency&&t.date<=movement.trade.date);
     const canPost=!hasOpening&&!a.realized_unknown;
     funding.hidden=!eligible.length||!canPost;post.hidden=!eligible.length||!canPost;post.disabled=!fundingSelect.value;
     if(!matches.length){status.textContent=canPost?"Совпадений нет. Можно провести сделку с подтверждённого денежного счёта. Заём автоматически не создаётся.":"Начальная позиция не проведена в денежном журнале. Запишите фактическое движение отдельно, затем выполните сверку.";return;}

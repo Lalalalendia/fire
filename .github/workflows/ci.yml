@@ -167,6 +167,7 @@ jobs:
           FIRE_EXPECTED_COMMIT="$GITHUB_SHA" node tests/preview.mjs
           node tests/ofz_course_acceptance.mjs
           node tests/ofz_course_integrated.mjs
+          node tests/bond_constructor.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

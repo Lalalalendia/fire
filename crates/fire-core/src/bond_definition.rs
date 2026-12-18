@@ -396,7 +396,14 @@ pub fn build_bond_schedule(request: &BondScheduleRequest) -> Result<BondSchedule
     }
     check_amount(coupon_total, "сумма купонов на бумагу")?;
     let next = next_coupon_index.and_then(|index| payments.get(index));
-    let accrued = accrue(request.as_of, previous_coupon, next, c);
+    let accrued = if next.is_none()
+        && matches!(&def.terms, BondScheduleTerms::Manual { .. })
+        && remaining != Some(Decimal::ZERO)
+    {
+        None
+    } else {
+        accrue(request.as_of, previous_coupon, next, c)
+    };
     Ok(BondSchedule {
         as_of: request.as_of,
         current_nominal: current.map(money),

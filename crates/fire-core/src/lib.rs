@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod bond;
+mod bond_definition;
 mod cashflow;
 mod combined_financing;
 mod comparison;
@@ -38,6 +39,12 @@ mod statement_debt;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
+pub use bond_definition::{
+    BondCoupon, BondCouponInterval, BondDefinition, BondPayment, BondPaymentAmounts,
+    BondPaymentOverride, BondPaymentSource, BondPurchaseInput, BondPurchasePreview, BondSchedule,
+    BondScheduleRequest, BondScheduleTerms, BondScheduledPayment, build_bond_schedule,
+    preview_bond_purchase,
+};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,

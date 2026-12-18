@@ -5,7 +5,9 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::money::{check_amount, check_horizon, check_rate, round_money};
-use crate::{BondFlow, BondInput, BondValuation, CalculationError, Currency, Money, calculate_bond};
+use crate::{
+    BondFlow, BondInput, BondValuation, CalculationError, Currency, Money, calculate_bond,
+};
 
 const MAX_PAYMENTS: usize = 1200;
 
@@ -143,7 +145,10 @@ pub struct BondPurchasePreview {
 
 #[derive(Clone, Copy)]
 enum Event {
-    Generated { coupon: Option<BondCoupon>, final_redemption: bool },
+    Generated {
+        coupon: Option<BondCoupon>,
+        final_redemption: bool,
+    },
     Entered(BondPaymentAmounts, BondPaymentSource),
 }
 
@@ -175,7 +180,10 @@ impl BondCoupon {
             Self::FixedAmount { amount } => {
                 amount.checked(currency, "купон на бумагу")?;
             }
-            Self::AnnualRate { percent, payments_per_year } => {
+            Self::AnnualRate {
+                percent,
+                payments_per_year,
+            } => {
                 check_rate(percent, 10_000, "купонная ставка")?;
                 if !(1..=366).contains(&payments_per_year) {
                     return Err(CalculationError::InvalidTerms("число купонов в год"));
@@ -188,8 +196,13 @@ impl BondCoupon {
     fn amount(self, remaining: Option<Decimal>) -> Option<Decimal> {
         match self {
             Self::FixedAmount { amount } => Some(amount.amount),
-            Self::AnnualRate { percent, payments_per_year } => remaining.map(|value| {
-                round_money(value * percent / Decimal::ONE_HUNDRED / Decimal::from(payments_per_year))
+            Self::AnnualRate {
+                percent,
+                payments_per_year,
+            } => remaining.map(|value| {
+                round_money(
+                    value * percent / Decimal::ONE_HUNDRED / Decimal::from(payments_per_year),
+                )
             }),
         }
     }
@@ -197,24 +210,38 @@ impl BondCoupon {
 
 fn check_date(def: &BondDefinition, date: NaiveDate) -> Result<(), CalculationError> {
     if date <= def.nominal_on || date > def.maturity {
-        return Err(CalculationError::InvalidDate("выплата между датой номинала и погашением"));
+        return Err(CalculationError::InvalidDate(
+            "выплата между датой номинала и погашением",
+        ));
     }
     Ok(())
 }
 
-fn checked_amounts(amounts: BondPaymentAmounts, currency: Currency) -> Result<(), CalculationError> {
-    for amount in [amounts.coupon_per_unit, amounts.redemption_per_unit].into_iter().flatten() {
+fn checked_amounts(
+    amounts: BondPaymentAmounts,
+    currency: Currency,
+) -> Result<(), CalculationError> {
+    for amount in [amounts.coupon_per_unit, amounts.redemption_per_unit]
+        .into_iter()
+        .flatten()
+    {
         amount.checked(currency, "выплата на бумагу")?;
     }
     Ok(())
 }
 
-fn events(def: &BondDefinition) -> Result<(BTreeMap<NaiveDate, Event>, Option<NaiveDate>), CalculationError> {
+fn events(
+    def: &BondDefinition,
+) -> Result<(BTreeMap<NaiveDate, Event>, Option<NaiveDate>), CalculationError> {
     let c = def.nominal.currency;
     let mut rows = BTreeMap::new();
     let mut previous = def.accrual_start;
     match &def.terms {
-        BondScheduleTerms::Regular { coupon, interval, last_coupon } => {
+        BondScheduleTerms::Regular {
+            coupon,
+            interval,
+            last_coupon,
+        } => {
             coupon.validate(c)?;
             interval.validate()?;
             let anchor = last_coupon.unwrap_or(def.maturity);
@@ -233,10 +260,13 @@ fn events(def: &BondDefinition) -> Result<(BTreeMap<NaiveDate, Event>, Option<Na
                 if index == MAX_PAYMENTS as u32 {
                     return Err(CalculationError::TooManyEvents);
                 }
-                rows.insert(date, Event::Generated {
-                    coupon: Some(*coupon),
-                    final_redemption: date == def.maturity,
-                });
+                rows.insert(
+                    date,
+                    Event::Generated {
+                        coupon: Some(*coupon),
+                        final_redemption: date == def.maturity,
+                    },
+                );
             }
             rows.entry(def.maturity).or_insert(Event::Generated {
                 coupon: None,
@@ -250,7 +280,13 @@ fn events(def: &BondDefinition) -> Result<(BTreeMap<NaiveDate, Event>, Option<Na
             for payment in payments {
                 check_date(def, payment.date)?;
                 checked_amounts(payment.amounts, c)?;
-                if rows.insert(payment.date, Event::Entered(payment.amounts, BondPaymentSource::Manual)).is_some() {
+                if rows
+                    .insert(
+                        payment.date,
+                        Event::Entered(payment.amounts, BondPaymentSource::Manual),
+                    )
+                    .is_some()
+                {
                     return Err(CalculationError::InvalidTerms("повтор даты выплаты"));
                 }
             }
@@ -267,7 +303,10 @@ fn events(def: &BondDefinition) -> Result<(BTreeMap<NaiveDate, Event>, Option<Na
         }
         if let Some(amounts) = change.payment {
             checked_amounts(amounts, c)?;
-            rows.insert(change.date, Event::Entered(amounts, BondPaymentSource::Override));
+            rows.insert(
+                change.date,
+                Event::Entered(amounts, BondPaymentSource::Override),
+            );
         } else {
             rows.remove(&change.date);
         }
@@ -303,13 +342,18 @@ fn accrue(
     ))
 }
 
-pub fn build_bond_schedule(request: &BondScheduleRequest) -> Result<BondSchedule, CalculationError> {
+pub fn build_bond_schedule(
+    request: &BondScheduleRequest,
+) -> Result<BondSchedule, CalculationError> {
     let def = &request.definition;
     let c = def.nominal.currency;
     let nominal = def.nominal.checked(c, "номинал")?;
     if def.name.trim().is_empty()
         || def.name.chars().count() > 160
-        || def.external_code.as_ref().is_some_and(|code| code.chars().count() > 128)
+        || def
+            .external_code
+            .as_ref()
+            .is_some_and(|code| code.chars().count() > 128)
         || nominal.is_zero()
         || !(1..=100_000).contains(&def.lot_size)
     {
@@ -336,7 +380,10 @@ pub fn build_bond_schedule(request: &BondScheduleRequest) -> Result<BondSchedule
 
     for (date, event) in events {
         let (amounts, source, coupon_event) = match event {
-            Event::Generated { coupon, final_redemption } => (
+            Event::Generated {
+                coupon,
+                final_redemption,
+            } => (
                 BondPaymentAmounts {
                     coupon_per_unit: match coupon {
                         Some(coupon) => coupon.amount(remaining).map(money),
@@ -418,21 +465,39 @@ pub fn build_bond_schedule(request: &BondScheduleRequest) -> Result<BondSchedule
     })
 }
 
-pub fn preview_bond_purchase(input: BondPurchaseInput) -> Result<BondPurchasePreview, CalculationError> {
+pub fn preview_bond_purchase(
+    input: BondPurchaseInput,
+) -> Result<BondPurchasePreview, CalculationError> {
     let schedule = build_bond_schedule(&BondScheduleRequest {
         definition: input.definition,
         as_of: input.settlement,
     })?;
-    let nominal = schedule.current_nominal.ok_or(CalculationError::InvalidTerms("неизвестный текущий номинал"))?;
-    let accrued = input.accrued_coupon_per_unit.or(schedule.accrued_coupon_per_unit)
+    let nominal = schedule
+        .current_nominal
+        .ok_or(CalculationError::InvalidTerms(
+            "неизвестный текущий номинал",
+        ))?;
+    let accrued = input
+        .accrued_coupon_per_unit
+        .or(schedule.accrued_coupon_per_unit)
         .ok_or(CalculationError::InvalidTerms("неизвестный НКД"))?;
-    let flows = schedule.payments.iter().map(|row| {
-        Ok(BondFlow {
-            date: row.date,
-            coupon_per_unit: row.amounts.coupon_per_unit.ok_or(CalculationError::InvalidTerms("неизвестный купон"))?,
-            redemption_per_unit: row.amounts.redemption_per_unit.ok_or(CalculationError::InvalidTerms("неизвестное погашение"))?,
+    let flows = schedule
+        .payments
+        .iter()
+        .map(|row| {
+            Ok(BondFlow {
+                date: row.date,
+                coupon_per_unit: row
+                    .amounts
+                    .coupon_per_unit
+                    .ok_or(CalculationError::InvalidTerms("неизвестный купон"))?,
+                redemption_per_unit: row
+                    .amounts
+                    .redemption_per_unit
+                    .ok_or(CalculationError::InvalidTerms("неизвестное погашение"))?,
+            })
         })
-    }).collect::<Result<Vec<_>, CalculationError>>()?;
+        .collect::<Result<Vec<_>, CalculationError>>()?;
     let valuation = calculate_bond(&BondInput {
         settlement: input.settlement,
         nominal,
@@ -443,5 +508,8 @@ pub fn preview_bond_purchase(input: BondPurchaseInput) -> Result<BondPurchasePre
         flows,
         projected_coupon: true,
     })?;
-    Ok(BondPurchasePreview { schedule, valuation })
+    Ok(BondPurchasePreview {
+        schedule,
+        valuation,
+    })
 }

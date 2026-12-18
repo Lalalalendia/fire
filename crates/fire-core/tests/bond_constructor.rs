@@ -31,7 +31,9 @@ fn definition() -> BondDefinition {
         lot_size: 10,
         accrual_start: None,
         terms: BondScheduleTerms::Regular {
-            coupon: BondCoupon::FixedAmount { amount: money(5000) },
+            coupon: BondCoupon::FixedAmount {
+                amount: money(5000),
+            },
             interval: BondCouponInterval::Months { count: 1 },
             last_coupon: None,
         },
@@ -43,7 +45,8 @@ fn schedule(definition: BondDefinition, as_of: &str) -> fire_core::BondSchedule 
     build_bond_schedule(&BondScheduleRequest {
         definition,
         as_of: date(as_of),
-    }).unwrap()
+    })
+    .unwrap()
 }
 
 #[test]
@@ -51,8 +54,17 @@ fn monthly_anchor_does_not_drift_after_february() {
     let result = schedule(definition(), "2024-01-01");
     assert_eq!(
         result.payments.iter().map(|p| p.date).collect::<Vec<_>>(),
-        ["2024-01-31", "2024-02-29", "2024-03-31", "2024-04-30",
-         "2024-05-31", "2024-06-30", "2024-07-31", "2024-08-31"].map(date)
+        [
+            "2024-01-31",
+            "2024-02-29",
+            "2024-03-31",
+            "2024-04-30",
+            "2024-05-31",
+            "2024-06-30",
+            "2024-07-31",
+            "2024-08-31"
+        ]
+        .map(date)
     );
     assert_eq!(result.previous_coupon, Some(date("2023-12-31")));
     assert_eq!(result.next_coupon, Some(date("2024-01-31")));
@@ -78,7 +90,11 @@ fn exact_day_interval_and_independent_maturity_redemption() {
     assert_eq!(r.payments[0].date, date("2023-12-15"));
     assert_eq!(r.payments.last().unwrap().date, date("2027-09-10"));
     assert_eq!(r.known_coupon_total_per_unit, money(14_752));
-    assert!(r.payments.windows(2).all(|w| (w[1].date - w[0].date).num_days() == 91));
+    assert!(
+        r.payments
+            .windows(2)
+            .all(|w| (w[1].date - w[0].date).num_days() == 91)
+    );
     assert_eq!(r.known_redemption_total_per_unit, money(100_000));
     let BondScheduleTerms::Regular { last_coupon, .. } = &mut def.terms else {
         unreachable!()
@@ -96,7 +112,10 @@ fn exact_day_interval_and_independent_maturity_redemption() {
 fn amortization_changes_future_rate_coupon_and_remaining_nominal() {
     let mut def = definition();
     def.terms = BondScheduleTerms::Regular {
-        coupon: BondCoupon::AnnualRate { percent: Decimal::from(12), payments_per_year: 12 },
+        coupon: BondCoupon::AnnualRate {
+            percent: Decimal::from(12),
+            payments_per_year: 12,
+        },
         interval: BondCouponInterval::Months { count: 1 },
         last_coupon: None,
     };
@@ -110,7 +129,11 @@ fn amortization_changes_future_rate_coupon_and_remaining_nominal() {
     assert_eq!(r.next_coupon, Some(date("2024-03-31")));
     assert_eq!(r.accrued_coupon_per_unit, Some(money(0)));
     assert_eq!(r.payments.len(), 6);
-    assert!(r.payments.iter().all(|p| p.amounts.coupon_per_unit == Some(money(600))));
+    assert!(
+        r.payments
+            .iter()
+            .all(|p| p.amounts.coupon_per_unit == Some(money(600)))
+    );
     assert_eq!(r.known_redemption_total_per_unit, money(60_000));
     let all = schedule(def, "2024-01-01");
     assert_eq!(all.payments[1].source, BondPaymentSource::Override);
@@ -121,8 +144,14 @@ fn amortization_changes_future_rate_coupon_and_remaining_nominal() {
 fn user_can_move_or_replace_generated_events() {
     let mut def = definition();
     def.overrides = vec![
-        BondPaymentOverride { date: date("2024-02-29"), payment: None },
-        BondPaymentOverride { date: date("2024-03-01"), payment: Some(amounts(5150, 0)) },
+        BondPaymentOverride {
+            date: date("2024-02-29"),
+            payment: None,
+        },
+        BondPaymentOverride {
+            date: date("2024-03-01"),
+            payment: Some(amounts(5150, 0)),
+        },
     ];
     let r = schedule(def, "2024-02-29");
     assert_eq!(r.next_coupon, Some(date("2024-03-01")));
@@ -206,7 +235,8 @@ fn purchase_uses_existing_bond_calculation_and_manual_nkd() {
         clean_price_percent: Decimal::new(948, 1),
         commission: money(1327),
         accrued_coupon_per_unit: Some(money(669)),
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(result.valuation.clean_price, money(3_318_000));
     assert_eq!(result.valuation.accrued_coupon, money(23_415));
     assert_eq!(result.valuation.purchase_cost, money(3_342_742));
@@ -221,9 +251,13 @@ fn rejects_contradictions_not_unknown_identity() {
     let mut def = definition();
     assert!(schedule(def.clone(), "2024-01-01").complete);
     let check = |d: BondDefinition| {
-        assert!(build_bond_schedule(&BondScheduleRequest {
-            definition: d, as_of: date("2024-01-01"),
-        }).is_err());
+        assert!(
+            build_bond_schedule(&BondScheduleRequest {
+                definition: d,
+                as_of: date("2024-01-01"),
+            })
+            .is_err()
+        );
     };
     def.overrides.push(BondPaymentOverride {
         date: date("2024-01-31"),
@@ -232,8 +266,14 @@ fn rejects_contradictions_not_unknown_identity() {
     check(def.clone());
     def.overrides.clear();
     def.overrides = vec![
-        BondPaymentOverride { date: date("2024-02-29"), payment: None },
-        BondPaymentOverride { date: date("2024-02-29"), payment: None },
+        BondPaymentOverride {
+            date: date("2024-02-29"),
+            payment: None,
+        },
+        BondPaymentOverride {
+            date: date("2024-02-29"),
+            payment: None,
+        },
     ];
     check(def.clone());
     def.overrides.clear();

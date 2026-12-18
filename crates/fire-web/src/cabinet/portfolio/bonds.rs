@@ -45,7 +45,8 @@ async fn save(
     build_bond_schedule(&BondScheduleRequest {
         as_of: request.definition.nominal_on,
         definition: request.definition.clone(),
-    }).map_err(|error| ApiError::Bad(error.to_string()))?;
+    })
+    .map_err(|error| ApiError::Bad(error.to_string()))?;
     let previous = request.revision.unwrap_or(0);
     if previous < 0 || previous == i64::MAX {
         return Err(ApiError::Bad("Недопустимая версия облигации.".into()));
@@ -85,7 +86,9 @@ async fn save(
             return Err(ApiError::Conflict);
         }
     }
-    Ok(Json(json!({"id":request.id,"instrument":key(request.id),"revision":revision})))
+    Ok(Json(
+        json!({"id":request.id,"instrument":key(request.id),"revision":revision}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -111,7 +114,11 @@ async fn list(
     .await?;
     let more = rows.len() > 200;
     rows.truncate(200);
-    let next = if more { rows.last().and_then(|r| r.get("id")).cloned() } else { None };
+    let next = if more {
+        rows.last().and_then(|r| r.get("id")).cloned()
+    } else {
+        None
+    };
     Ok(Json(json!({"bonds":rows,"next_after":next})))
 }
 
@@ -156,7 +163,8 @@ async fn income(
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        .execute(&mut *tx).await?;
+        .execute(&mut *tx)
+        .await?;
     let (mut portfolio, revision): (DbJson<PortfolioInput>, i64) = sqlx::query_as(
         "SELECT input,revision FROM private_portfolios WHERE profile_id=$1 AND id=$2",
     )
@@ -168,18 +176,22 @@ async fn income(
     if let Some(date) = query.as_of {
         portfolio.0.as_of = date;
     }
-    let value = calculate_portfolio(&portfolio.0)
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
-    let holdings: Vec<_> = value.positions.into_iter().filter(|position| {
-        position.instrument.starts_with("bond:") && !position.quantity.is_zero()
-    }).map(|position| BondIncomeHolding {
-        instrument: position.instrument,
-        currency: position.cost.currency,
-        quantity: position.quantity,
-    }).collect();
-    let ids: Vec<_> = holdings.iter().filter_map(|row| {
-        Uuid::parse_str(row.instrument.strip_prefix("bond:")?).ok()
-    }).collect();
+    let value =
+        calculate_portfolio(&portfolio.0).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let holdings: Vec<_> = value
+        .positions
+        .into_iter()
+        .filter(|position| position.instrument.starts_with("bond:") && !position.quantity.is_zero())
+        .map(|position| BondIncomeHolding {
+            instrument: position.instrument,
+            currency: position.cost.currency,
+            quantity: position.quantity,
+        })
+        .collect();
+    let ids: Vec<_> = holdings
+        .iter()
+        .filter_map(|row| Uuid::parse_str(row.instrument.strip_prefix("bond:")?).ok())
+        .collect();
     let versions: Vec<(Uuid, i64, DbJson<BondDefinition>)> = sqlx::query_as(
         "SELECT DISTINCT ON (id) id,revision,definition FROM private_bond_definitions
          WHERE profile_id=$1 AND id=ANY($2) ORDER BY id,revision DESC",
@@ -189,18 +201,24 @@ async fn income(
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    let revisions: Vec<_> = versions.iter().map(|(id, rev, _)| json!({"id":id,"revision":rev})).collect();
+    let revisions: Vec<_> = versions
+        .iter()
+        .map(|(id, rev, _)| json!({"id":id,"revision":rev}))
+        .collect();
     let input = BondIncomeInput {
         as_of: portfolio.0.as_of,
         through: query.through,
         holdings,
-        definitions: versions.into_iter().map(|(id, _, def)| BondIncomeDefinition {
-            instrument: key(id),
-            definition: def.0,
-        }).collect(),
+        definitions: versions
+            .into_iter()
+            .map(|(id, _, def)| BondIncomeDefinition {
+                instrument: key(id),
+                definition: def.0,
+            })
+            .collect(),
     };
-    let projection = project_bond_income(&input)
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
+    let projection =
+        project_bond_income(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
     Ok(Json(json!({
         "portfolio_id":id,"portfolio_revision":revision,
         "definition_revisions":revisions,"projection":projection,

@@ -90,8 +90,14 @@ fn horizon_excludes_later_redemption() {
     let result = project_bond_income(&request).unwrap();
     assert!(result.complete);
     assert_eq!(result.days.len(), 2);
-    assert_eq!(result.known_coupon_by_currency[&Currency::Rub], money(1_030_000));
-    assert_eq!(result.known_redemption_by_currency[&Currency::Rub], money(0));
+    assert_eq!(
+        result.known_coupon_by_currency[&Currency::Rub],
+        money(1_030_000)
+    );
+    assert_eq!(
+        result.known_redemption_by_currency[&Currency::Rub],
+        money(0)
+    );
 }
 
 #[test]
@@ -155,7 +161,9 @@ fn repeated_projection_does_not_mutate_holdings_and_scales_to_large_positions() 
     assert_eq!(request.holdings[0].quantity, Decimal::from(1_000_000));
     assert_eq!(first["days"].as_array().unwrap().len(), 4);
     assert_eq!(
-        project_bond_income(&request).unwrap().known_coupon_by_currency[&Currency::Rub],
+        project_bond_income(&request)
+            .unwrap()
+            .known_coupon_by_currency[&Currency::Rub],
         money(20_000_000_000)
     );
 }

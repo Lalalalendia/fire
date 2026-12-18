@@ -5,7 +5,9 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::money::check_horizon;
-use crate::{BondDefinition, BondScheduleRequest, CalculationError, Currency, Money, build_bond_schedule};
+use crate::{
+    BondDefinition, BondScheduleRequest, CalculationError, Currency, Money, build_bond_schedule,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BondIncomeHolding {
@@ -97,7 +99,10 @@ pub fn project_bond_income(
     let mut definitions = BTreeMap::new();
     for row in &input.definitions {
         name(&row.instrument)?;
-        if definitions.insert(row.instrument.as_str(), &row.definition).is_some() {
+        if definitions
+            .insert(row.instrument.as_str(), &row.definition)
+            .is_some()
+        {
             return Err(CalculationError::InvalidTerms("повтор инструмента"));
         }
     }
@@ -150,7 +155,11 @@ pub fn project_bond_income(
             }) {
                 Err(_) => BondIncomeStatus::InvalidTerms,
                 Ok(schedule) => {
-                    for row in schedule.payments.into_iter().take_while(|r| r.date <= input.through) {
+                    for row in schedule
+                        .payments
+                        .into_iter()
+                        .take_while(|r| r.date <= input.through)
+                    {
                         let day = days.entry((row.date, currency)).or_default();
                         if let Some(coupon) = row.amounts.coupon_per_unit {
                             let amount = coupon.amount * quantity;
@@ -175,19 +184,30 @@ pub fn project_bond_income(
                 }
             },
         };
-        coupons.entry(currency).or_insert(money(Decimal::ZERO)).amount += position.known_coupon.amount;
-        redemptions.entry(currency).or_insert(money(Decimal::ZERO)).amount += position.known_redemption.amount;
+        coupons
+            .entry(currency)
+            .or_insert(money(Decimal::ZERO))
+            .amount += position.known_coupon.amount;
+        redemptions
+            .entry(currency)
+            .or_insert(money(Decimal::ZERO))
+            .amount += position.known_redemption.amount;
         positions.push(position);
     }
-    let complete = positions.iter().all(|p| p.status == BondIncomeStatus::Complete);
-    let days = days.into_iter().map(|((date, currency), day)| BondIncomeDay {
-        date,
-        currency,
-        known_coupon: Money::new(day.coupon, currency),
-        known_redemption: Money::new(day.redemption, currency),
-        unknown_coupon_positions: day.unknown_coupon,
-        unknown_redemption_positions: day.unknown_redemption,
-    }).collect();
+    let complete = positions
+        .iter()
+        .all(|p| p.status == BondIncomeStatus::Complete);
+    let days = days
+        .into_iter()
+        .map(|((date, currency), day)| BondIncomeDay {
+            date,
+            currency,
+            known_coupon: Money::new(day.coupon, currency),
+            known_redemption: Money::new(day.redemption, currency),
+            unknown_coupon_positions: day.unknown_coupon,
+            unknown_redemption_positions: day.unknown_redemption,
+        })
+        .collect();
     Ok(BondIncomeProjection {
         as_of: input.as_of,
         through: input.through,

@@ -9,10 +9,10 @@ use fire_core::{
     calculate_loan_payoff, calculate_margin, calculate_portfolio, cash_ladder, dated_loan_schedule,
     search_allocations,
 };
+use fire_core::{BondIncomeInput, project_bond_income};
 use fire_core::{
     BondPurchaseInput, BondScheduleRequest, build_bond_schedule, preview_bond_purchase,
 };
-use fire_core::{BondIncomeInput, project_bond_income};
 use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
 use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;
@@ -122,9 +122,11 @@ pub(crate) fn routes() -> Router {
         )
         .route(
             "/api/v1/tools/bond-income",
-            post(|input: Result<Json<BondIncomeInput>, JsonRejection>| async move {
-                calculation(input, |input| project_bond_income(&input))
-            }),
+            post(
+                |input: Result<Json<BondIncomeInput>, JsonRejection>| async move {
+                    calculation(input, |input| project_bond_income(&input))
+                },
+            ),
         )
         .route(
             "/api/v1/tools/margin",

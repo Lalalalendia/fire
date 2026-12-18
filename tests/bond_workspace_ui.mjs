@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {browser} from "./browser_driver.mjs";
+
+const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
+assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
+const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
+await mkdir(folder,{recursive:true});
+for(const width of [375,1440]){
+  const b=await browser(width,900);
+  const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(x=>JSON.stringify(x)).join(",")+")");
+  const api=(path,body)=>run(async(path,body)=>{
+    const res=await fetch("/api/v1/cabinet"+path,body==null?undefined:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    if(!res.ok)throw Error(path+" HTTP "+res.status+" "+await res.text());return res.json();
+  },path,body??null);
+  const input=(prefix,values)=>run((prefix,values)=>{
+    for(const [id,value] of Object.entries(values)){
+      const n=document.getElementById(prefix+id);n.value=value;n.dispatchEvent(new Event("input",{bubbles:true}));
+      n.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+  },prefix,values);
+  const click=id=>run(id=>document.getElementById(id).click(),id);
+  try{
+    await b.navigate(origin+"/cabinet");
+    await api("/register",{login:"bond-ui-"+randomUUID().slice(0,12),password:"bond browser fixture password"});
+    const id=randomUUID(),as_of="2027-01-01";
+    await api("/portfolios",{id,label:"Облигации",input:{as_of,trades:[],marks:[]}});
+    await b.navigate(origin+"/tools?portfolio="+id);
+    await b.wait("!document.querySelector('#portfolio-save-form').hidden","Portfolio loaded");
+    await run(()=>document.getElementById("bond-workspace").open=true);
+    await b.wait("!document.querySelector('#bond-workspace fieldset').disabled","Library loaded");
+    await input("bond-",{name:"Тестовый выпуск",nominal:"1000",nominal_on:as_of,maturity:"2028-01-01",coupon:"50",interval:"6",as_of,settlement:as_of});
+    await click("bond-preview");
+    await b.wait("document.getElementById('bond-schedule-output').textContent.includes('2028-01-01')","Generated schedule");
+    await click("bond-save");
+    await b.wait("document.getElementById('bond-workspace-status').textContent.includes('версия 1')","Saved issue");
+    const saved=(await api("/bonds")).bonds[0];
+    assert.equal(saved.definition.name,"Тестовый выпуск");
+    await input("bond-",{quantity:"10",clean:"90",nkd:"0",commission:"0"});
+    await click("bond-purchase-preview");
+    await b.wait("document.getElementById('bond-purchase-output').textContent.includes('Стоимость покупки: 9000')","Purchase preview");
+    await click("bond-use");
+    assert.equal(await b.evaluate("document.getElementById('portfolio-instrument').value"),saved.instrument);
+    await input("portfolio-",{account:"Брокер",kind:"opening",quantity:"10",price:"9000"});
+    await click("portfolio-add-trade");
+    await run(()=>document.getElementById("tool-form").requestSubmit());
+    await b.wait("!document.querySelector('#portfolio-save-form').hidden && document.querySelector('#tool-output').textContent.includes('Позиции по счетам')","Position calculated");
+    await run(()=>document.querySelector("#portfolio-save-form").requestSubmit());
+    await b.wait("document.querySelector('#tool-status').textContent.includes('Портфель сохранён')","Position saved");
+    await input("bond-",{through:"2028-01-01"});
+    await click("bond-forecast");
+    await b.wait("document.getElementById('bond-forecast-output').textContent.includes('Купонная лестница')","Forecast and ladder");
+    const text=await b.evaluate("document.getElementById('bond-forecast-output').textContent");
+    assert.match(text,/Возврат номинала: 10000/);
+    assert.match(text,/Купоны: 1000/);
+    await b.capture(join(folder,width+"-bond-workspace.png"),"#bond-workspace");
+    assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
+    await input("bond-",{coupon:"60"});
+    await click("bond-save");
+    await b.wait("document.getElementById('bond-workspace-status').textContent.includes('версия 2')","Version 2");
+    await click("bond-archive");
+    await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Архив')","Archived");
+    const archived=(await api("/bonds")).bonds[0];assert.equal(archived.revision,3);assert.equal(archived.archived,true);
+    assert.equal((await api("/portfolios/"+id)).input.trades.length,1);
+    const exported=await api("/export");assert.equal(exported.operations.length,0);
+    assert.deepEqual(b.errors,[]);
+  }finally{await b.close();}
+}
+console.log("BOND-03 browser: create, preview, save, purchase calculation, position, forecast, revision and archive at 375/1440.");

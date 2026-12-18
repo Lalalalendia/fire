@@ -1,5 +1,6 @@
 import {loanTools} from "./loan-tools.js";
 import {mountPortfolioEditor} from "./portfolio-editor.js";
+import {mountBondWorkspace} from "./bond-workspace.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
 import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview} from "./calculator-ui.js";
 
@@ -13,6 +14,7 @@ let signedIn=false;
 let portfolioDraft;
 let portfolioReady;
 let refreshPortfolioEditor;
+let refreshBondWorkspace=()=>{};
 let inputRevision=0;
 const calculatorDrafts=new Map();let activeTool;
 let refreshCatalog=()=>{},refreshFields=()=>{},refreshCalendar=()=>{};
@@ -259,6 +261,7 @@ function renderFields() {
   };
   refreshFields=arrangeCalculatorFields(kind.value,fields,inputs.map(renderField));
   if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
+  refreshBondWorkspace();
   if(kind.value==="ofz-strategies")mountOfzImport(form,fields,{node,getRevision:()=>inputRevision,isCurrent:()=>kind.value==="ofz-strategies"});
   if(tool.calendarFields) {
     const calendar=node("details","");
@@ -428,6 +431,7 @@ const requestedTool=new URLSearchParams(location.search).get("tool");
 if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
 if (new URLSearchParams(location.search).has("portfolio")) kind.value="portfolio";
 refreshCatalog=mountCalculatorCatalog(form);
+refreshBondWorkspace=mountBondWorkspace(form,()=>portfolioDraft);
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
@@ -472,6 +476,7 @@ portfolioSave.addEventListener("submit",async event=>{
     if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
     if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
     portfolioDraft={...request,revision:result.revision};
+    refreshBondWorkspace();
     status.textContent="Портфель сохранён в кабинете.";
   } catch(error) {status.dataset.error="";status.textContent=error.message;}
   finally {button.disabled=false;}

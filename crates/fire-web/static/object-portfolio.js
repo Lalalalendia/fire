@@ -74,7 +74,7 @@ function showReconciliation(object,portfolio) {
     action.hidden=true;matchLabel.hidden=true;funding.hidden=true;post.hidden=true;preview.textContent="";
     if(!movement){status.textContent="Нет денежных движений.";return;}
     const a=movement.accounting;
-    preview.textContent="Деньги: "+a.cash.amount+" "+a.cash.currency+" · Изменение себестоимости: "+a.cost_change+" · Результат: "+a.realized;
+    preview.textContent="Деньги: "+a.cash.amount+" "+a.cash.currency+" · Изменение себестоимости: "+(a.basis_unknown?"неизвестно":a.cost_change)+" · Результат: "+(a.realized_unknown?"неизвестно":a.realized);
     if(movement.linked){
       status.textContent=(movement.linked.generated?"Проведено: ":"Сверено: ")+movement.linked.operation_label+" · "+movement.linked.cash_account_label;
       action.textContent=movement.linked.generated?"Сторнировать и удалить сделку":"Снять связь";
@@ -92,8 +92,10 @@ function showReconciliation(object,portfolio) {
         (b.broker_account!==movement.trade.account||b.currency!==movement.cash_change.currency)));
     fundingSelect.replaceChildren(new Option("Выберите отдельный денежный счёт",""),...eligible.map(a=>new Option(a.label+" · "+a.balance+" "+a.currency,a.id)));
     if(fixed)fundingSelect.value=fixed.cash_account_id;
-    funding.hidden=!eligible.length;post.hidden=!eligible.length;post.disabled=!fundingSelect.value;
-    if(!matches.length){status.textContent="Совпадений нет. Можно провести сделку с подтверждённого денежного счёта. Заём автоматически не создаётся.";return;}
+    const hasOpening=["buy","sell"].includes(movement.trade.kind)&&portfolio.input.trades.some(t=>t.kind.startsWith("opening")&&t.account===movement.trade.account&&t.instrument===movement.trade.instrument&&t.price.currency===movement.trade.price.currency&&t.date<=movement.trade.date);
+    const canPost=!hasOpening&&!a.realized_unknown;
+    funding.hidden=!eligible.length||!canPost;post.hidden=!eligible.length||!canPost;post.disabled=!fundingSelect.value;
+    if(!matches.length){status.textContent=canPost?"Совпадений нет. Можно провести сделку с подтверждённого денежного счёта. Заём автоматически не создаётся.":"Начальная позиция не проведена в денежном журнале. Запишите фактическое движение отдельно, затем выполните сверку.";return;}
     matchLabel.hidden=false;action.textContent="Связать с журналом";action.hidden=false;
     status.textContent="Если операция уже записана, используйте сверку. Новая проводка создаётся только явно.";
   }
@@ -183,6 +185,7 @@ export async function showPortfolio(object,api,report,reload) {
     for(const money of Object.values(portfolio.result.realized_by_currency??{}))
       metrics.push(["Реализованный результат",formatMoney(money),money.currency]);
     if(metrics.length)metricGrid(overview,metrics);
+    if(portfolio.result.unknown_realized_currencies?.length)overview.append(el("p","Реализованный результат не определён: "+portfolio.result.unknown_realized_currencies.join(", ")+"."));
     if(portfolio.result.missing_marks)overview.append(el("p","Не оценено позиций: "+portfolio.result.missing_marks+". Стоимость неполная."));
     if(!portfolio.input.trades.length)overview.append(el("p","Пока нет сделок."));
     const positions=portfolio.result.positions.filter(p=>String(p.quantity)!=="0"&&Number(p.quantity)!==0);

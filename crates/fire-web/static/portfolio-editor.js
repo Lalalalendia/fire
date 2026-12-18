@@ -1,7 +1,7 @@
 // A structured way to append to the existing portfolio draft.
 // The text fields remain the single input source for calculation and saving.
 const currencies=["RUB","BYN","KZT","USD","EUR"];
-const kinds={buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"};
+const kinds={buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход",opening:"Уже владею · себестоимость известна",opening_unknown:"Уже владею · себестоимость неизвестна"};
 const el=(tag,text,className)=>{
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -87,10 +87,13 @@ export function mountPortfolioEditor(form,fields) {
     el("p","После добавления записей нажмите «Рассчитать», затем «Сохранить портфель». Для учёта денежных движений используйте проведение и сверку в карточке портфеля.","muted-copy"));
   fields.append(section,quote,overview,advanced);
   function mode(){
-    const units=type.input.value==="buy"||type.input.value==="sell";
+    const kind=type.input.value,opening=kind.startsWith("opening");
+    const units=opening||kind==="buy"||kind==="sell";
     quantity.label.hidden=!units;
-    price.label.firstChild.textContent=units?"Цена за одну бумагу":"Общая сумма";
-    help.textContent=units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
+    price.label.hidden=kind==="opening_unknown";
+    fee.label.hidden=opening;
+    price.label.firstChild.textContent=opening?"Общая себестоимость позиции":units?"Цена за одну бумагу":"Общая сумма";
+    help.textContent=opening?"Укажите уже имеющееся количество на дату начала учёта. Денежная операция не создаётся.":units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
   }
   type.input.addEventListener("change",mode);mode();
   function resetContext(){
@@ -120,7 +123,7 @@ export function mountPortfolioEditor(form,fields) {
       const [on,broker,paper,kind,qty,amount,commission,ccy]=row;
       const item=el("div",undefined,"stack");
       item.append(el("strong",[kinds[kind]??kind,paper,broker].filter(Boolean).join(" · ")),
-        el("p",[on,qty?("Количество: "+qty):"",amount?("Цена / сумма: "+amount+" "+(ccy||form.elements.currency.value)):"",
+        el("p",[on,qty?("Количество: "+qty):"",kind==="opening_unknown"?"Себестоимость неизвестна":amount?((kind==="opening"?"Себестоимость: ":"Цена / сумма: ")+amount+" "+(ccy||form.elements.currency.value)):"",
           commission?("Комиссия: "+commission):""].filter(Boolean).join(" · "),"muted-copy"));
       return item;
     }));
@@ -134,12 +137,12 @@ export function mountPortfolioEditor(form,fields) {
   }
   add.onclick=()=>report(message,()=>{
     if(!date.input.value)throw Error("Укажите дату операции.");
-    const kind=type.input.value,units=kind==="buy"||kind==="sell";
+    const kind=type.input.value,opening=kind.startsWith("opening"),units=opening||kind==="buy"||kind==="sell";
     const values=[date.input.value,textValue(account.input,"Укажите название брокерского счёта (до 80 символов, без точки с запятой)."),
       textValue(instrument.input,"Укажите бумагу или тикер (до 80 символов, без точки с запятой)."),kind,
       units?decimal(quantity.input,6,true,"Укажите положительное количество, не более 6 знаков после запятой."):"0",
-      decimal(price.input,2,false,"Укажите неотрицательную цену или сумму с точностью до копейки."),
-      decimal(fee.input,2,false,"Укажите комиссию с точностью до копейки или 0."),currency.input.value];
+      kind==="opening_unknown"?"0":decimal(price.input,2,false,"Укажите неотрицательную цену или сумму с точностью до копейки."),
+      opening?"0":decimal(fee.input,2,false,"Укажите комиссию с точностью до копейки или 0."),currency.input.value];
     appendLine(trades,values);
     if(date.input.value>form.elements.as_of.value)message.textContent="Добавлено. Операция позже даты оценки и пока не войдёт в расчёт.";
     else message.textContent="Операция добавлена в черновик. Деньги не записаны.";

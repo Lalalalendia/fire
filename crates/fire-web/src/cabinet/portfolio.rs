@@ -1,3 +1,4 @@
+mod bonds;
 mod cash_binding;
 mod posting;
 mod reconciliation;
@@ -16,6 +17,7 @@ use super::{ApiError, Cabinet, auth, label};
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(bonds::routes())
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(

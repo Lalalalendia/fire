@@ -2,6 +2,7 @@
 
 mod bond;
 mod bond_definition;
+mod bond_income;
 mod cashflow;
 mod combined_financing;
 mod comparison;
@@ -44,6 +45,10 @@ pub use bond_definition::{
     BondPaymentOverride, BondPaymentSource, BondPurchaseInput, BondPurchasePreview, BondSchedule,
     BondScheduleRequest, BondScheduleTerms, BondScheduledPayment, build_bond_schedule,
     preview_bond_purchase,
+};
+pub use bond_income::{
+    BondIncomeDay, BondIncomeDefinition, BondIncomeHolding, BondIncomeInput, BondIncomePosition,
+    BondIncomeProjection, BondIncomeStatus, project_bond_income,
 };
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{

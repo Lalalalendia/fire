@@ -345,6 +345,7 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'exchange_rate_overrides', (SELECT coalesce(jsonb_agg((to_jsonb(r) - 'profile_id') || jsonb_build_object('rate', rate::text) ORDER BY r.id), '[]') FROM exchange_rate_overrides r WHERE profile_id = $1),
             'exchange_operations', (SELECT coalesce(jsonb_agg((to_jsonb(e) - 'profile_id') || jsonb_build_object('paid_amount',paid_amount::text,'received_amount',received_amount::text,'fee',fee::text) ORDER BY e.operation_id), '[]') FROM exchange_operations e WHERE profile_id = $1),
             'income_goals', (SELECT coalesce(jsonb_agg((to_jsonb(g) - 'profile_id') || jsonb_build_object('target',target::text) ORDER BY g.id), '[]') FROM income_goals g WHERE profile_id = $1),
+            'bond_definitions', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.id,b.revision), '[]') FROM private_bond_definitions b WHERE profile_id=$1),
             'portfolios', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.id), '[]') FROM private_portfolios p WHERE profile_id = $1),
             'portfolio_cash_accounts', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.portfolio_id,b.broker_account,b.currency), '[]') FROM portfolio_cash_accounts b WHERE profile_id = $1),
             'portfolio_trade_postings', (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'profile_id' ORDER BY p.operation_id), '[]') FROM portfolio_trade_postings p WHERE profile_id = $1),

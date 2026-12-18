@@ -1,9 +1,13 @@
-use fire_core::Trade;
-use serde::Serialize;
+use axum::extract::{Json, Path, State};
+use axum::http::HeaderMap;
+use fire_core::{Currency, Trade};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::super::ApiError;
+use super::super::{ApiError, Cabinet, auth};
+use super::reconciliation::saved_portfolio;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Binding {
@@ -99,4 +103,60 @@ pub(super) async fn bind(
     .await?;
     check_match(tx, owner, portfolio, trade, account).await?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+pub(super) struct Attach {
+    revision: i64,
+    broker_account: String,
+    currency: Currency,
+    cash_account_id: Uuid,
+}
+
+/// Attach real brokerage cash without inventing a purchase or a deposit.
+pub(super) async fn attach(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<Attach>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let (input, revision) = saved_portfolio(&mut tx, owner, id).await?;
+    if request.revision != revision {
+        return Err(ApiError::Conflict);
+    }
+    let trade = input
+        .trades
+        .iter()
+        .find(|trade| {
+            trade.date <= input.as_of
+                && trade.account == request.broker_account
+                && trade.price.currency == request.currency
+        })
+        .ok_or_else(|| ApiError::Bad("Нет такого брокерского счёта в портфеле.".into()))?;
+    let currency: String = sqlx::query_scalar(
+        "SELECT currency FROM ledger_accounts WHERE profile_id=$1 AND id=$2
+         AND kind='cash' AND system_key IS NULL FOR NO KEY UPDATE",
+    )
+    .bind(owner)
+    .bind(request.cash_account_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if json!(request.currency).as_str() != Some(currency.as_str()) {
+        return Err(ApiError::Bad("Валюта денежного счёта не совпадает.".into()));
+    }
+    bind(
+        &mut tx,
+        owner,
+        id,
+        trade,
+        request.cash_account_id,
+        &currency,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"cash_account_id":request.cash_account_id})))
 }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
@@ -178,6 +180,12 @@ async fn income(
     }
     let value =
         calculate_portfolio(&portfolio.0).map_err(|error| ApiError::Bad(error.to_string()))?;
+    let account_keys: BTreeSet<_> = value
+        .positions
+        .iter()
+        .filter(|position| !position.quantity.is_zero())
+        .map(|position| (position.account.clone(), position.currency))
+        .collect();
     let holdings: Vec<_> = value
         .positions
         .into_iter()
@@ -200,7 +208,36 @@ async fn income(
     .bind(&ids)
     .fetch_all(&mut *tx)
     .await?;
+    let cash_accounts: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+            'broker_account',b.broker_account,'currency',b.currency,
+            'cash_account_id',b.cash_account_id,
+            'balance',jsonb_build_object('amount',
+                coalesce(sum(e.amount) FILTER (WHERE o.happened_on<=$3),0)::text,
+                'currency',b.currency))
+         FROM portfolio_cash_accounts b
+         LEFT JOIN ledger_entries e ON e.profile_id=b.profile_id AND e.account_id=b.cash_account_id
+         LEFT JOIN ledger_operations o ON o.profile_id=e.profile_id AND o.id=e.operation_id
+         WHERE b.profile_id=$1 AND b.portfolio_id=$2
+         GROUP BY b.broker_account,b.currency,b.cash_account_id
+         ORDER BY b.broker_account,b.currency",
+    )
+    .bind(owner)
+    .bind(id)
+    .bind(portfolio.0.as_of)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
+    let unbound_accounts: Vec<_> = account_keys
+        .into_iter()
+        .filter(|(account, currency)| {
+            !cash_accounts.iter().any(|row| {
+                row["broker_account"].as_str() == Some(account.as_str())
+                    && row["currency"] == json!(currency)
+            })
+        })
+        .map(|(account, currency)| json!({"broker_account":account,"currency":currency}))
+        .collect();
     let revisions: Vec<_> = versions
         .iter()
         .map(|(id, rev, _)| json!({"id":id,"revision":rev}))
@@ -222,5 +259,6 @@ async fn income(
     Ok(Json(json!({
         "portfolio_id":id,"portfolio_revision":revision,
         "definition_revisions":revisions,"projection":projection,
+        "cash_accounts":cash_accounts,"unbound_accounts":unbound_accounts,
     })))
 }

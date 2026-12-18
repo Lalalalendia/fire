@@ -21,6 +21,10 @@ pub(super) fn routes() -> Router<Cabinet> {
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(
+            "/api/v1/cabinet/portfolios/{id}/cash-account",
+            axum::routing::post(cash_binding::attach),
+        )
+        .route(
             "/api/v1/cabinet/portfolios/{id}/ledger",
             get(reconciliation::list),
         )

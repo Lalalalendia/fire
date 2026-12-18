@@ -69,14 +69,14 @@ function paymentText(row){
 }
 function cents(m){
   const [whole,fraction=""]=String(m.amount).split(".");
-  return BigInt(whole)*100n+BigInt(fraction.padEnd(2,"0"));
+  return BigInt(whole)*100n+BigInt(fraction.padEnd(2,"0").slice(0,2));
 }
 function minorText(n,currency){return String(n/100n)+"."+String(n%100n).padStart(2,"0")+" "+currency;}
 function forecastView(result){
   const p=result.projection, out=el("div","","stack");
   out.append(el("p","Прогноз сохранённого портфеля · версия "+result.portfolio_revision+" · "+p.as_of+" — "+p.through));
   out.append(el("p",p.complete?"График полон в рамках заданных условий.":"График неполный: показаны известные суммы; неизвестные не заменены нулём."));
-  const totals=Object.entries(p.known_coupon_by_currency).map(([ccy,m])=>"Купоны: "+fmt(m));
+  const totals=Object.values(p.known_coupon_by_currency).map(m=>"Купоны: "+fmt(m));
   totals.push(...Object.values(p.known_redemption_by_currency).map(m=>"Возврат номинала: "+fmt(m)));
   out.append(el("p",totals.join(" · ")||"Нет известных будущих выплат."));
   if(p.positions.length)out.append(table(["Инструмент","Количество","Статус"],p.positions.map(r=>[
@@ -136,7 +136,7 @@ export function mountBondWorkspace(form,getPortfolio){
     const result=await cabinet("/bonds"+(append&&next?"?after="+encodeURIComponent(next):""));
     rows=append?[...rows,...result.bonds]:result.bonds;next=result.next_after;
     if(selected&&!rows.some(r=>r.id===selected.id))rows.unshift(selected);
-    options();loaded=true;
+    options();loaded=true;msg.textContent="Список выпусков обновлён.";
   }
   function setDefinition(d){
     const values={name:d.name,code:d.external_code??"",currency:d.nominal.currency,nominal:d.nominal.amount,
@@ -193,7 +193,8 @@ export function mountBondWorkspace(form,getPortfolio){
   fields.issue.addEventListener("change",()=>run(async()=>{
     const id=fields.issue.value;
     if(!id){fresh();return;}
-    selected=await cabinet("/bonds/"+encodeURIComponent(id));newId=null;setDefinition(selected.definition);options();
+    try{selected=await cabinet("/bonds/"+encodeURIComponent(id));}catch(e){options();throw e;}
+    newId=null;setDefinition(selected.definition);options();
     msg.textContent="Загружена версия "+selected.revision;
   }));
   definition.append(el("h3","Условия выпуска"),field("name","Название"),field("code","ISIN / код (необязательно)"),
@@ -209,7 +210,7 @@ export function mountBondWorkspace(form,getPortfolio){
     field("overrides","Исправления: дата;купон;номинал или дата;удалить","textarea"));
   const archive=button("bond-archive","В архив",()=>run(()=>save(true,true)));
   const restore=button("bond-restore","Восстановить",()=>run(()=>save(false,true)));
-  const use=button("bond-use","Выбрать выпуск в редакторе портфеля",()=>{
+  const use=button("bond-use","Выбрать сохранённый выпуск в редакторе портфеля",()=>{
     if(!selected||selected.archived||form.elements.selected_tool.value!=="portfolio")return;
     const input=document.getElementById("portfolio-instrument"),ccy=document.getElementById("portfolio-trade-currency");
     if(!input||!ccy)return;input.value=selected.instrument;ccy.value=selected.definition.nominal.currency;

@@ -30,7 +30,7 @@ for(const width of [375,1440]){
     await b.navigate(origin+"/tools?portfolio="+id);
     await b.wait("!document.querySelector('#portfolio-save-form').hidden","Portfolio loaded");
     await run(()=>document.getElementById("bond-workspace").open=true);
-    await b.wait("!document.querySelector('#bond-workspace fieldset').disabled","Library loaded");
+    await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Список выпусков обновлён')","Library loaded");
     await input("bond-",{name:"Тестовый выпуск",nominal:"1000",nominal_on:as_of,maturity:"2028-01-01",coupon:"50",interval:"6",as_of,settlement:as_of});
     await click("bond-preview");
     await b.wait("document.getElementById('bond-schedule-output').textContent.includes('2028-01-01')","Generated schedule");

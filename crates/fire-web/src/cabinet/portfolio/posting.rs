@@ -147,7 +147,8 @@ pub(super) async fn post(
         .ok_or(ApiError::NotFound)?;
     if trade.inventory_change().is_some() && accounting.basis_unknown {
         return Err(ApiError::Bad(
-            "Себестоимость позиции неизвестна. Используйте сверку фактического денежного движения.".into(),
+            "Себестоимость позиции неизвестна. Используйте сверку фактического денежного движения."
+                .into(),
         ));
     }
     if accounting.cash.amount.is_zero() {

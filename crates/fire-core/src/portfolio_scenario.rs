@@ -67,7 +67,11 @@ fn project(
         return Err(CalculationError::TooManyEvents);
     }
     let future = |date| input.opening.as_of < date && date <= input.through;
-    if path.trades.iter().any(|trade| !future(trade.date) || trade.is_opening()) {
+    if path
+        .trades
+        .iter()
+        .any(|trade| !future(trade.date) || trade.is_opening())
+    {
         return Err(CalculationError::InvalidDate("сделки сценария портфеля"));
     }
     let mut marks = BTreeSet::new();

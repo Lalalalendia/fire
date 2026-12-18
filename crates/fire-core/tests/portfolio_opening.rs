@@ -60,8 +60,12 @@ fn unknown_cost_is_not_zero_cost_or_fictitious_profit() {
     assert_eq!(output.positions[0].cost, None);
     assert_eq!(output.positions[0].unrealized, None);
     assert_eq!(output.positions[0].market_value, Some(money(10000)));
-    request.trades.push(trade(TradeKind::Buy, 2, 900, "2027-01-02"));
-    request.trades.push(trade(TradeKind::Sell, 5, 1100, "2027-01-03"));
+    request
+        .trades
+        .push(trade(TradeKind::Buy, 2, 900, "2027-01-02"));
+    request
+        .trades
+        .push(trade(TradeKind::Sell, 5, 1100, "2027-01-03"));
     let output = calculate_portfolio(&request).unwrap();
     assert_eq!(output.positions[0].quantity, Decimal::from(7));
     assert_eq!(output.positions[0].cost, None);
@@ -73,8 +77,12 @@ fn unknown_cost_is_not_zero_cost_or_fictitious_profit() {
     assert_eq!(accounting[&2].cash, money(5500));
     assert!(accounting[&2].realized_unknown);
     assert_eq!(accounting[&2].realized, Decimal::ZERO);
-    request.trades.push(trade(TradeKind::Sell, 7, 1000, "2027-01-03"));
-    request.trades.push(trade(TradeKind::Buy, 3, 900, "2027-01-03"));
+    request
+        .trades
+        .push(trade(TradeKind::Sell, 7, 1000, "2027-01-03"));
+    request
+        .trades
+        .push(trade(TradeKind::Buy, 3, 900, "2027-01-03"));
     let reopened = calculate_portfolio(&request).unwrap();
     assert_eq!(reopened.positions[0].cost, Some(money(2700)));
     assert_eq!(reopened.positions[0].unrealized, Some(money(300)));
@@ -84,7 +92,9 @@ fn unknown_cost_is_not_zero_cost_or_fictitious_profit() {
 #[test]
 fn known_opening_basis_is_reduced_proportionally_on_sale() {
     let mut request = input(TradeKind::Opening, 9200);
-    request.trades.push(trade(TradeKind::Sell, 4, 1000, "2027-01-02"));
+    request
+        .trades
+        .push(trade(TradeKind::Sell, 4, 1000, "2027-01-02"));
     let output = calculate_portfolio(&request).unwrap();
     assert_eq!(output.positions[0].cost, Some(money(5520)));
     assert_eq!(output.positions[0].net_realized, Some(money(320)));
@@ -94,7 +104,9 @@ fn known_opening_basis_is_reduced_proportionally_on_sale() {
 #[test]
 fn opening_cannot_be_repeated_or_mint_inventory_after_purchase() {
     let mut request = input(TradeKind::Opening, 9200);
-    request.trades.push(trade(TradeKind::Opening, 1, 900, "2027-01-02"));
+    request
+        .trades
+        .push(trade(TradeKind::Opening, 1, 900, "2027-01-02"));
     assert!(calculate_portfolio(&request).is_err());
     request.trades[0].kind = TradeKind::Buy;
     assert!(calculate_portfolio(&request).is_err());

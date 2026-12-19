@@ -33,6 +33,8 @@ const depositId=await create("deposit","Вклад",{type:"deposit",terms:{princ
 const bind=(id,revision,account_id,status=200,starts_on="2020-02-01")=>call("/objects/"+id+"/schedule",status,{cookie,body:{revision,account_id,starts_on}});
 await bind(loanId,2,usd,422);
 await bind(loanId,2,family);
+const expired=await bind(depositId,2,cash,422,"2020-03-02");
+assert.match(JSON.stringify(expired.data),/Последняя выплата: 2020-03-01/);
 await bind(depositId,2,cash);
 await bind(loanId,3,family);
 const plans=()=>call("/plans",200,{cookie}).then(x=>x.data);
@@ -71,6 +73,15 @@ assert.ok(exported.object_plans.every(p=>p.generated));
 // A partially reconciled plan blocks removal; unmatched generated plans disappear atomically.
 await call("/objects/"+loanId+"/remove",422,{cookie,body:{revision:5}});
 assert.deepEqual((await plans()).map(p=>p.id).sort(),list.map(p=>p.id).sort());
+const unbind=(id,revision,status=200,session=cookie)=>
+    call("/objects/"+id+"/schedule/disable",status,{cookie:session,body:{revision}});
+await unbind(loanId,5,422);
+await unbind(depositId,3,404,other);
+assert.deepEqual((await plans()).map(p=>p.id).sort(),list.map(p=>p.id).sort());
+await unbind(depositId,3);
+assert.equal((await call("/objects/"+depositId,200,{cookie})).data.schedule_binding,null);
+assert.equal((await plans()).length,2);
+await bind(depositId,4,cash);
 const depositRevision=(await call("/objects/"+depositId,200,{cookie})).data.revision;
 const beforeDelete=await call("/export",200,{cookie});
 const deleted=(await call("/objects/"+depositId+"/remove",200,{cookie,body:{revision:depositRevision}})).data;
@@ -81,5 +92,17 @@ const afterDelete=(await call("/export",200,{cookie})).data;
 assert.deepEqual(afterDelete.operations,beforeDelete.data.operations);
 assert.deepEqual(afterDelete.entries,beforeDelete.data.entries);
 assert.ok(!afterDelete.schedule_bindings.some(row=>row.object_id===depositId));
+const full=randomUUID();
+await call("/operations",200,{cookie,body:{id:full,happened_on:"2020-02-02",label:"Остаток платежа",
+    entries:[{account_id:family,amount:"-1000"},{account_id:expense,amount:"1000"}]}});
+await call("/plans/"+firstNew.id+"/match",200,{cookie,body:{operation_id:full,amount:"1000"}});
+const beforeDisable=(await call("/export",200,{cookie})).data;
+await unbind(loanId,5);
+const afterDisable=(await call("/export",200,{cookie})).data;
+assert.deepEqual(afterDisable.operations,beforeDisable.operations);
+assert.deepEqual(afterDisable.entries,beforeDisable.entries);
+assert.deepEqual(afterDisable.plan_matches,beforeDisable.plan_matches);
+assert.deepEqual(afterDisable.object_plans.map(p=>p.plan_id),[firstNew.id]);
+assert.ok(!afterDisable.schedule_bindings.some(row=>row.object_id===loanId));
 
 console.log("Object schedules: single plan source, date/currency/account binding, idempotent regeneration, protected partial reconciliation, person calendars, export passed.");

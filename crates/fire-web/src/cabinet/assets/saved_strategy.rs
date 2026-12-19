@@ -265,6 +265,14 @@ async fn compare(
     } else {
         None
     };
+    let other_loan_plans = cash
+        .iter()
+        .flat_map(|account| {
+            account.other_loan_plans.iter().map(|plan| {
+                json!({"account":account.label,"date":plan.date,"label":plan.label,"amount":plan.amount})
+            })
+        })
+        .collect::<Vec<_>>();
     let primary = cash.remove(0);
     let scope = SavedAccountScope {
         extra_accounts: cash
@@ -288,6 +296,7 @@ async fn compare(
     let calculated = compare_saved_accounts(&source, &loan_terms, &deposit_terms, &scope)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut result = json!(calculated);
+    result["other_loan_plans"] = json!(other_loan_plans);
     if request.include_savings_interest {
         result["savings_sources"] = json!(savings_sources);
     }

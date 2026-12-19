@@ -68,6 +68,9 @@ pub struct MarginResult {
     pub daily: Vec<MarginDay>,
     pub coverage: Option<Money>,
     pub stressed_coverage: Option<Money>,
+    pub minimum_coverage: Option<Money>,
+    pub minimum_stressed_coverage: Option<Money>,
+    pub minimum_coverage_on: Option<NaiveDate>,
 }
 
 pub fn calculate_margin(input: &MarginInput) -> Result<MarginResult, CalculationError> {
@@ -188,13 +191,21 @@ pub fn calculate_margin(input: &MarginInput) -> Result<MarginResult, Calculation
             mark * factor * (Decimal::ONE - collateral.stress_drop_percent / Decimal::ONE_HUNDRED);
     }
     let outstanding = daily.last().map(|day| day.debt.amount).unwrap_or_default();
-    let amount = |value| {
-        (!input.collateral.is_empty()).then_some(Money::new(round_money(value - outstanding), c))
+    let worst = daily
+        .iter()
+        .rev()
+        .max_by_key(|day| day.debt.amount)
+        .filter(|_| !input.collateral.is_empty());
+    let amount = |value, debt| {
+        (!input.collateral.is_empty()).then_some(Money::new(round_money(value - debt), c))
     };
     Ok(MarginResult {
         total: Money::new(total, c),
+        coverage: amount(value, outstanding),
+        stressed_coverage: amount(stressed, outstanding),
+        minimum_coverage: worst.and_then(|day| amount(value, day.debt.amount)),
+        minimum_stressed_coverage: worst.and_then(|day| amount(stressed, day.debt.amount)),
+        minimum_coverage_on: worst.map(|day| day.date),
         daily,
-        coverage: amount(value),
-        stressed_coverage: amount(stressed),
     })
 }

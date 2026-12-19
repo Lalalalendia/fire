@@ -18,7 +18,7 @@ export async function showMovements(object,people,api,report) {
   $("object-movement-totals").replaceChildren();
   if(panel.hidden)return;
   const credit=["loan","mortgage"].includes(object.kind);
-  panel.querySelector("h2").textContent=credit?"Дополнительные расходы и поступления":object.kind==="property"?"Аренда и другие движения":object.kind==="income"?"Поступления":object.kind==="expense"?"Расходы":plannedOnly?"Плановые движения":"Доходы и расходы";
+  panel.querySelector("h2").textContent=credit?(feeOnly?"Дополнительные расходы по кредиту":"Ручные движения по кредиту"):object.kind==="property"?"Аренда и другие движения":object.kind==="income"?"Поступления":object.kind==="expense"?"Расходы":plannedOnly?"Плановые движения":"Доходы и расходы";
   const path="/objects/"+object.id+"/movements";
   let accounts=[], pending=null, editing=null;
   const movementSubmit=movementForm.querySelector('button[type="submit"]');
@@ -86,7 +86,9 @@ export async function showMovements(object,people,api,report) {
       ["Чистый результат",formatMoney({amount:t.net,currency:t.currency}),t.currency]
     ]);
     const accountNames=new Map(accounts.map(a=>[a.id,a.label]));
-    $("object-movement-rows").replaceChildren(...data.rows.map(item=>{
+    const visibleRows=credit?data.rows.filter(item=>!item.generated):data.rows;
+    if(credit&&!visibleRows.length)totals.append(el("p",feeOnly?"Дополнительных расходов за период нет.":"Ручных движений за период нет."));
+    $("object-movement-rows").replaceChildren(...visibleRows.map(item=>{
       const row=el("tr");
       const status=item.kind==="actual"?"Факт":"План · остаток "+formatMoney({amount:item.remaining,currency:item.currency});
       for(const value of [item.date+" · "+item.label,formatMoney({amount:item.amount,currency:item.currency}),status,

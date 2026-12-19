@@ -190,6 +190,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             axum::routing::post(schedules::bind_schedule),
         )
         .route(
+            "/api/v1/cabinet/objects/{id}/schedule/disable",
+            axum::routing::post(schedules::unbind_schedule),
+        )
+        .route(
             "/object-bills.js",
             get(|| async {
                 (

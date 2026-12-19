@@ -1,5 +1,5 @@
 import {loanTools} from "./loan-tools.js";
-import {rememberInstruments,rememberInstrumentDetails,instrumentLabel,instrumentOption} from "./bond-ui-common.js";
+import {rememberInstruments,rememberInstrumentDetails,instrumentLabel,instrumentOption,bondYieldNote} from "./bond-ui-common.js";
 import {mountPortfolioEditor,issueRequired,checkPortfolioIssueCurrency,portfolioRows,showPortfolioLoad,savePortfolio} from "./portfolio-editor.js";
 import {mountBondWorkspace} from "./bond-workspace.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
@@ -60,7 +60,10 @@ const tools = {
       return {purchase_on:v.purchase_on, principal:money(v.principal,c), opening:money(v.opening,c),
         reserve:money(v.reserve,c), limit:money(v.limit,c), card_grace_confirmed:v.grace==="on",
         financing_fee_percent:decimal(v.fee),
-        installments:rows(v.installments).map(([date,amount,card_due])=>({date,amount:money(amount,c),card_due:card_due||null})),
+        installments:rows(v.installments).map(([date,amount,card_due],i)=>{
+          if(card_due&&date&&card_due<date)throw new Error("Платежи рассрочки, строка "+(i+1)+": срок оплаты картой не может быть раньше даты платежа.");
+          return {date,amount:money(amount,c),card_due:card_due||null};
+        }),
         minimums:rows(v.minimums).map(([statement_due,date,amount])=>({statement_due,date,amount:money(amount,c)})),
         cash_events:rows(v.events).map(([date,direction,amount,label])=>({date,direction,amount:money(amount,c),label})),
       };
@@ -73,7 +76,7 @@ const tools = {
         r.card_terms_confirmed ? null : notice("Льготные условия не подтверждены. Выписки показаны по введённым датам без штрафных начислений."),
         table("Выписки",["К оплате","Сумма выписки","Минимум","Остаток к сроку"],r.bills.map(b=>[
           b.due,format(b.original_amount),b.minimum?b.minimum.date+" · "+format(b.minimum.amount):"—",format(b.final_payment)])),
-        table("Основной долг по датам",["Дата","Рассрочка","Карта","Общий долг"],r.debt.map(d=>[
+        table("Основной долг на конец дня",["Дата","Рассрочка","Карта","Общий долг"],r.debt.map(d=>[
           d.date,format(d.installment_debt),format(d.card_debt),format(d.combined_debt)])),
         table("Свободные деньги",["Дата","Минимум дня","Остаток"],r.forecast.days.map(d=>[d.date,format(d.lowest),format(d.closing)])),
         transfer(input,r.forecast.days.flatMap(d=>d.events)),
@@ -139,7 +142,7 @@ const tools = {
       const explanation = !complete
         ?"График неполный: непогашенный номинал не оценён, итоговая прибыль и доходность неизвестны."
         :r.annual_yield_percent===null
-          ?"Доходность вне поддерживаемого диапазона расчёта."
+          ?"Годовая доходность не рассчитана. "+bondYieldNote(r)
           :"Годовая доходность рассчитана по датированным потокам на базе фактических дней / 365.";
       return [
         figures([["Сумма покупки",format(r.purchase_cost)],["НКД",format(r.accrued_coupon)],
@@ -207,13 +210,19 @@ const tools = {
         bonds:[...bonds.values()],
         cash_events:rows(v.events).map(([date,direction,amount,label])=>({date,direction,amount:money(amount,c),label}))};
     },
-    render(r,c) {
+    render(r,c,input) {
       const {calendar,locked_deposits}=r;
       return [
         figures([["Свободно на горизонте",format(calendar.closing[c])],["Вклады с более поздним сроком",format(locked_deposits[c])],
           ["Первый дефицит",calendar.first_shortfall[c]??"—"],["Первый день ниже резерва",calendar.first_below_reserve[c]??"—"]]),
-        table("Календарь выплат",["Дата","События","Минимум","Остаток"],calendar.days.map(day=>
-          [day.date,day.events.map(e=>e.label+" "+format(e.amount)).join(" · "),format(day.lowest),format(day.closing)])),
+        table("Календарь выплат",["Дата","На начало дня","События","Минимум","Остаток"],calendar.days.map(day=>{
+          // The forecast appends a zero marker to seed the first row, not a money movement.
+          const marker=day.date===input.start?day.events.findLastIndex(e=>
+            e.label==="Начальный остаток"&&e.direction==="in"&&Number(e.amount.amount)===0):-1;
+          const events=day.events.filter((_,index)=>index!==marker);
+          return [day.date,format(day.opening),events.map(e=>e.label+" "+format(e.amount)).join(" · ")||"Нет движений",
+            format(day.lowest),format(day.closing)];
+        })),
       ];
     },
   },
@@ -227,11 +236,13 @@ const tools = {
     ],
     input(v,c) {
       const tariffs=new Map();
-      for (const [effective_from,limit,basis,weekends,excess,threshold,type,value] of rows(v.tariffs)) {
+      const termLabels={free_limit:"Бесплатный лимит",day_basis:"База дней",charge_weekends:"Начислять в выходные",charge_on_excess:"Только на превышение"};
+      for (const [i,[effective_from,limit,basis,weekends,excess,threshold,type,value]] of rows(v.tariffs).entries()) {
         if (![weekends,excess].every(v=>v==="true"||v==="false") || !["annual","fixed"].includes(type)) throw new Error("Проверьте параметры тарифа.");
         const terms={free_limit:money(limit,c),day_basis:Number(basis),charge_weekends:weekends==="true",charge_on_excess:excess==="true"};
         const tariff=tariffs.get(effective_from) ?? {effective_from,...terms,tiers:[]};
-        for(const [key,val] of Object.entries(terms)) if(JSON.stringify(tariff[key])!==JSON.stringify(val)) throw new Error("У строк одного тарифа должны совпадать общие условия.");
+        const mismatch=Object.entries(terms).find(([key,val])=>JSON.stringify(tariff[key])!==JSON.stringify(val));
+        if(mismatch)throw new Error("Ступени тарифа, строка "+(i+1)+": поле «"+termLabels[mismatch[0]]+"» должно совпадать у всех ступеней на "+effective_from+".");
         tariff.tiers.push({from_debt:money(threshold,c),charge:type==="annual"
           ?{by:"annual_percent",value:decimal(value)}:{by:"fixed_per_day",value:money(value,c)}});
         tariffs.set(effective_from,tariff);
@@ -241,11 +252,12 @@ const tools = {
         collateral:rows(v.collateral).map(([mark,haircut,drop])=>({mark:money(mark,c),
           haircut_percent:decimal(haircut),stress_drop_percent:decimal(drop)}))};
     },
-    render(r) {
+    render(r,c,input) {
+      const end=input.end;
       return [
-        figures([["Стоимость финансирования",format(r.total)],["Запас обеспечения",format(r.coverage)],
-          ["Запас в стресс-сценарии",format(r.stressed_coverage)]]),
-        notice("Запас рассчитан по указанным дисконтам и остатку долга. Порог принудительного закрытия зависит от условий брокера."),
+        figures([["Стоимость финансирования",format(r.total)],["Запас обеспечения на "+end,format(r.coverage)],
+          ["Стрессовый запас на "+end,format(r.stressed_coverage)]]),
+        notice("Запас на конец периода и минимум за период рассчитаны для заданного постоянного обеспечения. Порог принудительного закрытия зависит от условий брокера."),
         table("Начисления",["Дата","Версия тарифа","Долг","Комиссия"],r.daily.map(d=>[d.date,d.tariff_from,format(d.debt),format(d.charged)])),
       ];
     },
@@ -502,6 +514,10 @@ form.addEventListener("submit",async event=>{
     if(error.name!=="AbortError"&&kind.value===name&&inputRevision===revision&&sequence===requestSequence){
       status.dataset.error="";
       status.textContent=error.message;
+      if(name==="loan-schedule" && values.as_of && values.as_of<values.issued_on){
+        const advanced=form.elements.as_of?.closest("details");
+        if(advanced)advanced.open=true;
+      }
     }
   } finally {
     if(sequence===requestSequence)submit.disabled=false;
@@ -552,7 +568,7 @@ function fillPortfolio(input) {
   form.elements.as_of.value=input.as_of;
   form.elements.trades.value=input.trades.map(t=>[t.date,t.account,t.instrument,t.kind,t.quantity,t.price.amount,t.fee.amount,t.price.currency].join(";")).join("\n");
   form.elements.marks.value=input.marks.map(m=>[m.instrument,m.date,m.price.amount,m.price.currency].join(";")).join("\n");
-  portfolioEditor?.reset();
+  refreshFields();portfolioEditor?.reset();
 }
 
 portfolioSave.addEventListener("submit",async event=>{

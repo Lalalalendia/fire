@@ -168,7 +168,10 @@ export function setupSavedStrategies(people,api) {
         button.type="button";
         button.className="secondary action-button";
         const horizon=Date.parse(item.horizon);
+        const amount=item.allocation==null||!item.currency?"":" · новая сумма "+formatMoney({amount:item.allocation,currency:item.currency});
+        const created=item.created_at?new Intl.DateTimeFormat("ru",{dateStyle:"short",timeStyle:"medium"}).format(new Date(item.created_at)):"";
         button.textContent=item.label+" · "+formatStrategyDate(item.as_of)+" — "+formatStrategyDate(item.horizon)
+          +amount+(created?" · сохранено "+created:"")
           +(Number.isFinite(horizon)&&horizon<=Date.parse(new Date().toISOString().slice(0,10))?" · период завершён":"");
         button.onclick=()=>openSaved(item.id);
         return button;

@@ -106,6 +106,22 @@ assert.equal(saved.saved_id,save_id);
 const savedPath=route+"/saved/"+save_id,history=await get(savedPath);
 assert.deepEqual(history.result.variants,result.variants);
 assert.equal(history.object_source_state,"same");
+const matchingName=await post(route,{...input,save_id:randomUUID(),save_label,allocation:"200.01"});
+const snapshots=(await get(route+"/saved")).filter(row=>row.label===save_label);
+assert.deepEqual(snapshots.map(row=>Number(row.allocation)).sort((a,b)=>a-b),[200.01,1100.01]);
+assert.ok(snapshots.every(row=>row.currency==="RUB"&&row.created_at));
+assert.ok(snapshots.some(row=>row.id===matchingName.saved_id));
+// An unselected auto-loan is only a cash obligation, not a modeled debt.
+const external=await create("loan","Кредит вне расчёта",{...loanSettings,terms:{...loanSettings.terms,prepayments:[]}});
+await post("/objects/"+external+"/schedule",{revision:2,account_id:payment,starts_on:due});
+const disclosed=await post(route,input);
+const disclosedBaseline=disclosed.variants.find(v=>v.strategy==="baseline");
+assert.equal(cents(disclosedBaseline.debt),cents(base.debt));
+assert.equal(cents(disclosedBaseline.cash),cents(base.cash)-10000n);
+assert.deepEqual(disclosed.other_loan_plans.map(row=>[row.label,row.date,cents(row.amount),row.account]),[
+    ["Кредит вне расчёта",due,10000n,"Счёт графика"]
+]);
+await post("/objects/"+external+"/schedule/disable",{revision:3});
 await post(route,{...input,save_id,save_label,allocation:"200.01"},409);
 await post(loanPath,{revision:loanRevision-1,label:"Устаревшая редакция",archived:false,settings:loanSettings},409);
 assert.deepEqual(await get(savedPath),history);

@@ -1,3 +1,4 @@
+import {bondYieldNote} from "./bond-ui-common.js";
 // Shared interaction and presentation for calculator screens. No financial models here.
 const el=(tag,text="",className="")=>{
   const n=document.createElement(tag);n.textContent=text;if(className)n.className=className;return n;
@@ -310,6 +311,7 @@ export function arrangeCalculatorFields(name,fields,controls){
   for(const [title,keys,advanced] of sections[name]){
     const section=el(advanced?"details":"section","","calc-field-section");
     section.append(el(advanced?"summary":"h3",title));
+    if(name==="margin"&&keys.includes("tariffs"))section.append(el("p","У ступеней с одной датой начала общие условия: бесплатный лимит, база дней, начисление в выходные и расчёт только на превышение.","calc-subtitle"));
     const grid=el("div","","calc-field-grid");
     for(const key of keys){
       const label=byName.get(key);if(label){place(label,grid);byName.delete(key);}
@@ -339,17 +341,18 @@ const svg=(tag,attrs={})=>{
   const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
   for(const [key,value] of Object.entries(attrs))n.setAttribute(key,String(value));return n;
 };
-function graph(title,series,format,currency,labels=[]){
+function graph(title,series,format,currency,labels=[],labelBasis){
   const panel=el("section","","panel calc-graph"),head=el("h3",title);
   const values=series.flatMap(s=>s.values.filter(x=>x!==null&&Number.isFinite(x)));
   if(!values.length)return null;
-  const low=Math.min(0,...values),high=Math.max(0,...values),span=high-low||1;
+  const low=Math.min(0,...values),top=Math.max(0,...values),zeroOnly=low===0&&top===0;
+  const high=zeroOnly?.5:top,span=zeroOnly?1:high-low;
   const count=Math.max(1,...series.map(s=>s.values.length)),len=Math.max(2,count);
   const width=matchMedia("(max-width: 480px)").matches?340:640;
   const left=64,right=width-16,plotWidth=right-left;
   const chart=svg("svg",{viewBox:"0 0 "+width+" 240",role:"img","aria-label":title});
   const short=n=>new Intl.NumberFormat("ru",{notation:"compact",maximumFractionDigits:1}).format(n);
-  for(let i=0;i<=4;i++){
+  for(const i of zeroOnly?[2]:[0,1,2,3,4]){
     const y=20+180*i/4,n=high-span*i/4;
     chart.append(svg("line",{x1:left,y1:y,x2:right,y2:y,stroke:"var(--line)"}));
     const label=svg("text",{x:left-7,y:y+4,"text-anchor":"end","font-size":13,fill:"var(--muted)"});
@@ -402,7 +405,7 @@ function graph(title,series,format,currency,labels=[]){
     render();
   });
   render();
-  panel.append(head,el("p","Валюта: "+currency+(labels.length?" · по порядку событий":" · месяцы"),"calc-subtitle"),chart,legend,inspect);
+  panel.append(head,el("p","Валюта: "+currency+(labelBasis?" · "+labelBasis:labels.length?" · по порядку событий":" · месяцы"),"calc-subtitle"),chart,legend,inspect);
   return panel;
 }
 const number=v=>v==null?null:Number(v.amount);
@@ -411,9 +414,9 @@ function metric(title,value,sub){
   n.append(el("span",title),el("strong",value));if(sub)n.append(el("small",sub));return n;
 }
 const moneySeries=(label,raw)=>({label,raw,values:raw.map(number)});
-function chartRows(title,rows,keys,format,currency){
+function chartRows(title,rows,keys,format,currency,labelBasis){
   if(!rows.length)return null;
-  return graph(title,keys.map(([label,key])=>moneySeries(label,rows.map(row=>row[key]))),format,currency,rows.map(row=>row.date));
+  return graph(title,keys.map(([label,key])=>moneySeries(label,rows.map(row=>row[key]))),format,currency,rows.map(row=>row.date),labelBasis);
 }
 function cashOverview(forecast,c,format){
   const rows=forecast.days.filter(d=>d.currency===c);
@@ -466,14 +469,14 @@ export function calculatorOverview(name,result,format,input){
   if(name==="bond"){
     const r=result,complete=Number(r.remaining_nominal.amount)===0,c=r.purchase_cost.currency;
     const amounts=r.cash_events.map(e=>({currency:c,amount:(e.direction==="out"?"-":"")+e.amount.amount}));
-    return [heroMetrics([["Годовая доходность по графику",r.annual_yield_percent===null?"Не рассчитана":r.annual_yield_percent+" %",r.projected_coupon?"Часть выплат прогнозная":"До налогов"],
+    return [heroMetrics([["Годовая доходность по графику",r.annual_yield_percent===null?"Не рассчитана":r.annual_yield_percent+" %",bondYieldNote(r)],
       ["Стоимость покупки",format(r.purchase_cost)], [complete?"Прибыль до налогов":"Денежный результат по графику",format(r.gross_profit)]]),
       graph("Покупка и выплаты", [moneySeries("Денежный поток",amounts)],format,c,r.cash_events.map(e=>e.date))].filter(Boolean);
   }
   if(name==="credit-chain"){
     const r=result,c=r.fees.currency;
-    return [heroMetrics([["Первый дефицит",r.forecast.first_shortfall[c]??"Нет в графике"],["Максимальный долг по карте",format(r.largest_card_balance)],["Комиссии",format(r.fees)]]),
-      chartRows("Долг рассрочки и карты",r.debt,[["Рассрочка","installment_debt"],["Карта","card_debt"],["Общий долг","combined_debt"]],format,c),cashOverview(r.forecast,c,format)].filter(Boolean);
+    return [heroMetrics([["Первый дефицит",r.forecast.first_shortfall[c]??"Нет в графике"],["Максимальный долг по карте",format(r.largest_card_balance),r.first_limit_breach?"Первое превышение лимита: "+displayDate(r.first_limit_breach):"Включая события внутри дня"],["Комиссии",format(r.fees)]]),
+      chartRows("Долг рассрочки и карты",r.debt,[["Рассрочка","installment_debt"],["Карта","card_debt"],["Общий долг","combined_debt"]],format,c,"остаток на конец дня"),cashOverview(r.forecast,c,format)].filter(Boolean);
   }
   if(name==="ladder"){
     const r=result,c=input?.opening?.[0]?.currency??Object.keys(r.calendar.closing)[0];
@@ -482,7 +485,12 @@ export function calculatorOverview(name,result,format,input){
   }
   if(name==="margin"){
     const r=result,c=r.total.currency;
-    return [heroMetrics([["Стоимость финансирования",format(r.total)],["Запас обеспечения",format(r.coverage)],["Запас в стресс-сценарии",format(r.stressed_coverage)]]),
+    const end=displayDate(r.daily.at(-1)?.date);
+    const worst=r.minimum_coverage_on?displayDate(r.minimum_coverage_on):null;
+    const coverage=[["Стоимость финансирования",format(r.total)],["Запас обеспечения",format(r.coverage),"На конец периода: "+end],["Запас в стресс-сценарии",format(r.stressed_coverage),"На конец периода: "+end]];
+    if(worst)coverage.push(["Минимальный запас за период",format(r.minimum_coverage),worst],
+      ["Минимальный запас в стресс-сценарии",format(r.minimum_stressed_coverage),worst]);
+    return [heroMetrics(coverage),
       chartRows("Долг по дням",r.daily,[["Долг","debt"]],format,c),chartRows("Плата брокеру по дням",r.daily,[["Начислено","charged"]],format,c)].filter(Boolean);
   }
   if(name==="portfolio")return portfolioOverview(result,format);

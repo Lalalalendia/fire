@@ -176,6 +176,16 @@ assert.equal(opened.account.person_id,mom);
 assert.equal(opened.account.balance,"10000.01");
 assert.equal(opened.history.length,1);
 assert.equal(opened.history[0].happened_on,openingDate);
+// The initial transaction predates the object linkage: the historical cash
+// aggregate still shows the underlying account as a separate detail.
+const openingHistorical=await report(openingDate,mom);
+const underlying=openingHistorical.details.find(x=>x.id===opened.account.id);
+assert.equal(underlying.unlinked_account,true);
+assert.deepEqual(underlying.allocated,{amount:"10000.01",currency:"KZT"});
+assert.equal(Number(openingHistorical.totals.find(x=>x.currency==="KZT").cash),10000.01);
+const linkedOpeningReport=await report(today,mom);
+assert.equal(linkedOpeningReport.details.find(x=>x.id===opened.account.id),undefined);
+assert.deepEqual(linkedOpeningReport.details.find(x=>x.id===openingObject).allocated,underlying.allocated);
 assert.equal(opened.history[0].label,"Начальный остаток");
 const afterOpening=await snapshot();
 assert.equal(afterOpening.accounts.length,beforeOpening.accounts.length+2);

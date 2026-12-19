@@ -1,4 +1,4 @@
-import {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay} from "./bond-ui-common.js";
+import {bondYieldNote,el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay} from "./bond-ui-common.js";
 import {selectPortfolioIssue} from "./portfolio-editor.js";
 import {mountSavedMortgage} from "./bond-mortgage-ui.js";
 function paymentRows(raw,currency,overrides=false){
@@ -243,7 +243,8 @@ export function mountBondWorkspace(form,getPortfolio){
       try{
         const {valuation:p}=await tool("bond-purchase-preview",{...snapshot,quantity:order.quantity});
         purchaseOut.append(el("p","Купоны: "+fmt(p.coupon_total)+" · Возврат номинала: "+fmt(p.redemption_total)),
-          el("p","Доходность по графику: "+(p.annual_yield_percent??"—")+" %"));
+          el("p","Доходность по графику: "+(p.annual_yield_percent===null
+            ?"не рассчитана. "+bondYieldNote(p):p.annual_yield_percent+" %")));
       }catch(e){purchaseOut.append(el("p","Доходность недоступна: "+e.message));}
       if(selected&&!dirty&&!selected.archived&&form.elements.selected_tool.value==="portfolio"){
         const issue={...selected};

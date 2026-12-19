@@ -45,11 +45,13 @@ pub(in crate::cabinet) async fn reverse(
         tx.commit().await?;
         return Ok(Json(json!({"id":id,"reversal_operation_id":reversal})));
     }
-    let eligible: bool = sqlx::query_scalar("SELECT journal_operation_can_reverse($1,$2)")
-        .bind(owner)
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT journal_operation_can_reverse($1,$2) OR exchange_operation_can_reverse($1,$2)",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
     if !eligible {
         return Err(ApiError::Bad(
             "Эту операцию нельзя отменить из журнала. Проверьте её связи или источник.".into(),

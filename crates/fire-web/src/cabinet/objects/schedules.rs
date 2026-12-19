@@ -26,6 +26,11 @@ pub(super) struct BindSchedule {
     starts_on: NaiveDate,
 }
 
+#[derive(Deserialize)]
+pub(super) struct UnbindSchedule {
+    revision: i64,
+}
+
 #[derive(sqlx::FromRow)]
 struct Existing {
     id: Uuid,
@@ -140,6 +145,17 @@ pub(super) async fn bind_schedule(
         return Err(ApiError::Conflict);
     }
     let settings = settings.ok_or_else(|| ApiError::Bad("Сначала настройте объект.".into()))?;
+    if matches!(kind.as_str(), "deposit" | "savings") {
+        let last = payments(&kind, &settings)?
+            .last_key_value()
+            .map(|(day, _)| *day);
+        if last.is_none_or(|day| day < request.starts_on) {
+            let detail = last.map_or(String::new(), |day| format!(" Последняя выплата: {day}."));
+            return Err(ApiError::Bad(format!(
+                "Начиная с выбранной даты, выплат по договору нет.{detail}"
+            )));
+        }
+    }
     let manual: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM financial_object_plans WHERE profile_id=$1 AND object_id=$2 AND NOT generated)",
     )
@@ -176,6 +192,99 @@ pub(super) async fn bind_schedule(
     Ok(Json(json!({"id":object,"revision":next})))
 }
 
+pub(super) async fn unbind_schedule(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(object): Path<Uuid>,
+    Json(request): Json<UnbindSchedule>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let (revision, archived): (i64, bool) = sqlx::query_as(
+        "SELECT revision,archived FROM financial_objects
+         WHERE profile_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if revision != request.revision || archived {
+        return Err(ApiError::Conflict);
+    }
+    if get_binding(&mut tx, owner, object).await?.is_none() {
+        return Ok(Json(json!({"id":object,"revision":revision})));
+    }
+    let (plans, matches) = locked_plans(&mut tx, owner, object).await?;
+    if plans.iter().any(|row| {
+        matches
+            .get(&row.id)
+            .is_some_and(|matched| *matched < row.amount.abs())
+    }) {
+        return Err(ApiError::Bad(
+            "Есть частично сопоставленный платёж. Завершите его сверку или снимите сопоставление перед отключением графика."
+                .into(),
+        ));
+    }
+    // Matched plans retain their original amount, matches and journal history.
+    let unmatched: Vec<_> = plans
+        .iter()
+        .filter(|row| !matches.contains_key(&row.id))
+        .map(|row| row.id)
+        .collect();
+    sqlx::query("DELETE FROM planned_movements WHERE profile_id=$1 AND id=ANY($2)")
+        .bind(owner)
+        .bind(unmatched)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM financial_schedule_bindings WHERE profile_id=$1 AND object_id=$2")
+        .bind(owner)
+        .bind(object)
+        .execute(&mut *tx)
+        .await?;
+    let next = sqlx::query_scalar::<_, i64>(
+        "UPDATE financial_objects SET revision=revision+1,updated_at=now()
+         WHERE profile_id=$1 AND id=$2 RETURNING revision",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":object,"revision":next})))
+}
+
+async fn locked_plans(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    object: Uuid,
+) -> Result<(Vec<Existing>, BTreeMap<Uuid, Decimal>), ApiError> {
+    let existing = sqlx::query_as::<_, Existing>(
+        "SELECT p.id,p.account_id,p.due_on,p.amount,p.label
+         FROM financial_object_plans m JOIN planned_movements p
+           ON p.profile_id=m.profile_id AND p.id=m.plan_id
+         WHERE m.profile_id=$1 AND m.object_id=$2 AND m.generated
+         ORDER BY p.id FOR UPDATE OF p",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_all(&mut **tx)
+    .await?;
+    let matches: BTreeMap<Uuid, Decimal> = sqlx::query_as::<_, (Uuid, Decimal)>(
+        "SELECT x.plan_id,sum(x.amount) FROM plan_matches x
+         JOIN financial_object_plans m ON m.profile_id=x.profile_id AND m.plan_id=x.plan_id
+         WHERE m.profile_id=$1 AND m.object_id=$2 AND m.generated GROUP BY x.plan_id",
+    )
+    .bind(owner)
+    .bind(object)
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    Ok((existing, matches))
+}
+
 /// The caller holds the object's row lock. Plan rows are locked before
 /// examining matches, so a concurrent reconciliation cannot be discarded.
 pub(super) async fn synchronize(
@@ -210,28 +319,7 @@ pub(super) async fn synchronize(
         ));
     }
     desired.retain(|date, _| *date >= binding.starts_on);
-    let existing = sqlx::query_as::<_, Existing>(
-        "SELECT p.id,p.account_id,p.due_on,p.amount,p.label
-         FROM financial_object_plans m JOIN planned_movements p
-           ON p.profile_id=m.profile_id AND p.id=m.plan_id
-         WHERE m.profile_id=$1 AND m.object_id=$2 AND m.generated
-         ORDER BY p.id FOR UPDATE OF p",
-    )
-    .bind(owner)
-    .bind(object)
-    .fetch_all(&mut **tx)
-    .await?;
-    let matches: BTreeMap<Uuid, Decimal> = sqlx::query_as::<_, (Uuid, Decimal)>(
-        "SELECT x.plan_id,sum(x.amount) FROM plan_matches x
-         JOIN financial_object_plans m ON m.profile_id=x.profile_id AND m.plan_id=x.plan_id
-         WHERE m.profile_id=$1 AND m.object_id=$2 AND m.generated GROUP BY x.plan_id",
-    )
-    .bind(owner)
-    .bind(object)
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .collect();
+    let (existing, matches) = locked_plans(tx, owner, object).await?;
     for row in existing {
         let matched = matches.get(&row.id).copied().unwrap_or_default();
         let same = desired.get(&row.due_on).is_some_and(|money| {

@@ -35,7 +35,7 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
           ["annuity","Аннуитетный"], ["equal_principal","Дифференцированный"],
         ]],
         dayCountField,
-        ["as_of","Дата оценки остатка","date","2024-02-15",true],
+        ["as_of","Дата оценки остатка (если не указана — дата выдачи)","date","",true],
         ["prepayments","Досрочные взносы · ГГГГ-ММ-ДД;сумма;срок или платёж","textarea","",true],
       ],
       calendarFields:[
@@ -56,6 +56,8 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         ["extra_working_days","Дополнительные рабочие даты · по одной дате ГГГГ-ММ-ДД на строку","textarea","",true],
       ],
       input(v,c) {
+        if(v.as_of&&v.issued_on&&v.as_of<v.issued_on)
+          throw new Error("Дата оценки остатка не может быть раньше даты выдачи кредита.");
         const dates = text => text.trim().split(/\s+/).filter(Boolean);
         return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),rate_changes:rateChanges(v.rate_changes),issued_on:v.issued_on,
           first_payment:v.first_payment,payment_day:v.payment_day.trim()?exactWhole(v.payment_day,"Число месяца для следующих платежей"):undefined,
@@ -99,6 +101,8 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         ["payments","Платежи после расчёта остатка · дата;сумма взноса, по порядку списания","textarea","",true],
       ],
       input(v,c) {
+        if(v.payoff_on&&v.balance_on&&v.payoff_on<v.balance_on)
+          throw new Error("Дата полного погашения не может быть раньше даты остатка.");
         return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),rate_changes:rateChanges(v.rate_changes),
           outstanding_interest:v.outstanding_interest.trim()?money(v.outstanding_interest,c):undefined,
           balance_on:v.balance_on,payoff_on:v.payoff_on,day_count:v.day_count,

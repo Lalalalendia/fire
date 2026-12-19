@@ -7,6 +7,11 @@ const button=(id,label,fn)=>{
 };
 const money=(amount,currency)=>({amount,currency});
 const fmt=m=>m==null?"Неизвестно":m.amount+" "+m.currency;
+const bondYieldNote=r=>Number(r.remaining_nominal.amount)!==0
+  ?"Номинал погашен не полностью."
+  :r.annual_yield_percent===null
+    ?"За пределами диапазона от −99,99% до 10 000% годовых."
+    :r.projected_coupon?"Часть выплат прогнозная":"До налогов";
 const decimal=(raw,label,optional=false)=>{
   const s=raw.trim().replace(",",".");
   if(optional&&!s)return null;
@@ -76,4 +81,4 @@ const ledgerLabel=label=>(label??"").replace(/ · (bond:[0-9a-f]{8}(?:-[0-9a-f]{
   (_,key)=>" · "+instrumentLabel(key));
 const displayDay=date=>date?.split("-").reverse().join(".")??"—";
 
-export {instrumentNames,instrumentDetails,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay,ledgerLabel,el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};
+export {bondYieldNote,instrumentNames,instrumentDetails,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay,ledgerLabel,el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};

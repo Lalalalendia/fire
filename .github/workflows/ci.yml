@@ -128,6 +128,7 @@ jobs:
           node tests/portfolio_objects_ui.mjs
           node --check crates/fire-web/static/bond-workspace.js
           node tests/bond_workspace_ui.mjs
+          node tests/bond_audit2_ui.mjs
           node --check crates/fire-web/static/ofz-tools.js
           node tests/ofz_course_ui.mjs
           node --check crates/fire-web/static/calculator-ui.js

@@ -79,7 +79,7 @@ export async function showBills(object,people,api,report,refreshMovements) {
     $("bill-quantity-label").hidden=meter;
     $("bill-calculation-fields").hidden=!f.calculate.checked;
     $("bill-calculation-fields").disabled=!f.calculate.checked;
-    f.amount.required=!f.calculate.checked;
+    f.amount.required=!f.calculate.checked;f.amount.placeholder=f.calculate.checked?"Пусто — по тарифу":"";
     $("bill-entry-note").textContent=tenant?"Оплата арендатором не создаёт списания с вашего счёта."
       :f.account_id.value?"После сохранения квитанция появится в календаре как план, не как фактическая оплата."
       :"Без выбранного счёта сохраняется только начисление.";
@@ -97,7 +97,7 @@ export async function showBills(object,people,api,report,refreshMovements) {
     $("bill-editor-title").textContent="Изменить квитанцию";
     submit.textContent="Сохранить изменения";
     f.service.value=row.service;f.period.value=row.period_on.slice(0,7);
-    f.due_on.value=row.due_on;f.currency.value=row.currency;f.amount.value=row.amount;
+    f.due_on.value=row.due_on;f.currency.value=row.currency;f.amount.value=row.amount_overridden===false?"":row.amount;
     f.payer.value=row.payer;f.paid_on.value=row.paid_on??"";
     accountChoices(row.account_id??"");
     $("bill-payment-details").open=row.payer!=="unknown"||Boolean(row.account_id);

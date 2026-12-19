@@ -6,6 +6,17 @@ export function formatMoney(money) {
   const symbol=({RUB:"₽",USD:"$",EUR:"€"})[money.currency]??money.currency;
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"\u00a0")+","+fraction.padEnd(2,"0")+" "+symbol;
 }
+export function nextLoanMovement(result,today) {
+  const ordinary=result?.payments?.find(p=>p.date>=today);
+  // Server amounts are exact cents, possibly serialized with trailing zeroes.
+  const cents=value=>{const [whole,fraction=""]=String(value).split(".");return BigInt(whole+fraction.padEnd(2,"0").slice(0,2));};
+  const paid=event=>cents(event.amount.amount)-cents(event.excess.amount);
+  const extra=result?.prepayments?.find((p,i)=>p.date>=today
+    &&result.history?.event_statuses?.[i]!=="recorded"&&paid(p)>0n);
+  if(!extra||ordinary&&ordinary.date<=extra.date)return ordinary?{...ordinary,kind:"regular"}:null;
+  const applied=paid(extra).toString().padStart(3,"0");
+  return {date:extra.date,kind:"extra",payment:{amount:applied.slice(0,-2)+"."+applied.slice(-2),currency:extra.amount.currency}};
+}
 export function metricGrid(container,entries) {
   const grid=el("div");grid.className="loan-metrics";
   for(const [label,value,detail,valueId] of entries){

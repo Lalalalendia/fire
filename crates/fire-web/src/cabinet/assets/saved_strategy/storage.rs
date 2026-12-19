@@ -84,7 +84,8 @@ pub(super) async fn list(
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
-        "SELECT jsonb_build_object('id',id,'label',label,'as_of',result->'as_of','horizon',result->'horizon')
+        "SELECT jsonb_build_object('id',id,'label',label,'as_of',result->'as_of','horizon',result->'horizon',
+            'allocation',selection->>'allocation','currency',result#>>'{opening,currency}','created_at',created_at)
          FROM saved_object_strategies WHERE profile_id=$1 ORDER BY created_at DESC,id LIMIT 100",
     )
     .bind(owner)

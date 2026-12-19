@@ -5,9 +5,9 @@ use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use chrono::NaiveDate;
 use fire_core::{
-    BondDefinition, BondIncomeHolding, BondMortgageInput, BondMortgageIssue, BondMortgageWithholding,
-    Currency, DatedLoanTerms, Money, OfzBudgetChange, OfzQuote, PortfolioInput,
-    calculate_portfolio, compare_bond_mortgage,
+    BondDefinition, BondIncomeHolding, BondMortgageInput, BondMortgageIssue,
+    BondMortgageWithholding, Currency, DatedLoanTerms, Money, OfzBudgetChange, OfzQuote,
+    PortfolioInput, calculate_portfolio, compare_bond_mortgage,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -155,7 +155,9 @@ async fn sources(
         .filter_map(|row| Uuid::parse_str(row.instrument.strip_prefix("bond:")?).ok())
         .collect();
     if ids.len() > 16 {
-        return Err(bad("Для сравнения выберите портфель не более чем из 16 выпусков."));
+        return Err(bad(
+            "Для сравнения выберите портфель не более чем из 16 выпусков.",
+        ));
     }
     let ids: Vec<_> = ids.into_iter().collect();
     let definitions: Vec<DefinitionRow> = sqlx::query_as(
@@ -188,9 +190,9 @@ async fn sources(
     let unbound_accounts = accounts
         .into_iter()
         .filter(|(account, currency)| {
-            !cash_accounts.iter().any(|row| {
-                &row.broker_account == account && row.balance.currency == *currency
-            })
+            !cash_accounts
+                .iter()
+                .any(|row| &row.broker_account == account && row.balance.currency == *currency)
         })
         .collect();
     let margin_linked: bool = sqlx::query_scalar(
@@ -274,15 +276,21 @@ pub(super) async fn compare(
         return Err(ApiError::Conflict);
     }
     if source.margin_linked {
-        return Err(bad("Сначала отделите портфель с маржинальным долгом от сценария."));
+        return Err(bad(
+            "Сначала отделите портфель с маржинальным долгом от сценария.",
+        ));
     }
     if source.other_positions != 0 && !request.allow_bond_only {
-        return Err(bad("Подтвердите исключение из сценария других ценных бумаг."));
+        return Err(bad(
+            "Подтвердите исключение из сценария других ценных бумаг.",
+        ));
     }
     let c = source.loan.principal.currency;
     let total_cash = if request.include_cash {
         if !source.unbound_accounts.is_empty() {
-            return Err(bad("Остатки брокерских счетов неизвестны: привяжите деньги или явно исключите их."));
+            return Err(bad(
+                "Остатки брокерских счетов неизвестны: привяжите деньги или явно исключите их.",
+            ));
         }
         if source
             .cash_accounts
@@ -303,7 +311,9 @@ pub(super) async fn compare(
         || request.reserve.amount.is_sign_negative()
         || request.reserve.amount > total_cash
     {
-        return Err(bad("Резерв должен быть частью выбранного денежного остатка."));
+        return Err(bad(
+            "Резерв должен быть частью выбранного денежного остатка.",
+        ));
     }
     if request.issues.len() > 16 {
         return Err(bad("Не более 16 выпусков."));

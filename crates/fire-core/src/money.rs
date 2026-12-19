@@ -36,6 +36,10 @@ pub enum CalculationError {
     InvalidTerms(&'static str),
     #[error("Валюта суммы должна совпадать с валютой инструмента.")]
     CurrencyMismatch,
+    #[error(
+        "Для погашения или частичного возврата номинала выберите выпуск из справочника облигаций."
+    )]
+    BondIssueRequired,
     #[error("Слишком много событий для одного расчёта.")]
     TooManyEvents,
 }

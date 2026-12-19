@@ -249,18 +249,25 @@ export function situationWorkspace(parent,state,snapshot){
   ];
   const grid=node("div",undefined,"product-tile-grid");grid.id="situation-tiles";grid.setAttribute("aria-label","Разделы ситуации");
   const title=node("div",undefined,"product-section-heading"),heading=node("h3");
+  heading.tabIndex=-1;
   const back=button("← Все разделы",()=>select(null,true));title.append(heading,back);
   const sections={},buttons={},quick=node("div",undefined,"stack");
   quick.id="situation-quick-actions";
   const count=snapshot.members.filter(row=>row.active_on_date).length;
+  let opener=null;
   function select(key,scroll=false){
+    if(key&&scroll&&document.activeElement?.tagName==="BUTTON")opener=document.activeElement;
     state.section=Object.hasOwn(sections,key)?key:null;
     for(const k of Object.keys(sections)){
       sections[k].hidden=k!==state.section;buttons[k].setAttribute("aria-expanded",String(k===state.section));
     }
     quick.hidden=readonly||Boolean(state.section);
     title.hidden=!state.section;heading.textContent=specs.find(row=>row[0]===state.section)?.[1]??"";
-    if(scroll){(state.section?title:grid).scrollIntoView({block:"start"});(state.section?back:grid.querySelector("button"))?.focus({preventScroll:true});}
+    if(state.section)sections[state.section].dispatchEvent(new Event("section-shown"));
+    if(scroll){
+      (state.section?title:grid).scrollIntoView({block:"start"});
+      (state.section?heading:opener?.isConnected?opener:grid.querySelector("button"))?.focus({preventScroll:true});
+    }
   }
   if(!readonly){
     const actions=node("div",undefined,"panel-heading");

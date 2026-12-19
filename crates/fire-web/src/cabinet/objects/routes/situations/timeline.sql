@@ -285,7 +285,21 @@ WITH members AS (
     UNION ALL SELECT * FROM portfolio_events UNION ALL SELECT * FROM object_model_events
     UNION ALL SELECT * FROM distributed_events
 )
-SELECT to_jsonb(e) FROM events e
-WHERE e.date BETWEEN $4 AND $5 AND ($6::text IS NULL OR e.category=$6)
-  AND ($7::date IS NULL OR (e.date,e.key COLLATE "C")>($7,$8::text COLLATE "C"))
-ORDER BY e.date,e.key COLLATE "C" LIMIT 101
+SELECT to_jsonb(e) || CASE WHEN names.name IS NULL THEN '{}'::jsonb
+    ELSE jsonb_build_object('data',e.data||jsonb_build_object('instrument_name',names.name)) END
+FROM (
+    SELECT * FROM events
+    WHERE date BETWEEN $4 AND $5 AND ($6::text IS NULL OR category=$6)
+      AND ($7::date IS NULL OR (date,key COLLATE "C")>($7,$8::text COLLATE "C"))
+    ORDER BY date,key COLLATE "C" LIMIT 101
+) e
+CROSS JOIN LATERAL (
+    SELECT coalesce(e.data#>>'{trade,instrument}',e.data#>>'{mark,instrument}') AS instrument
+) paper
+LEFT JOIN LATERAL (
+    SELECT definition->>'name' AS name FROM private_bond_definitions
+    WHERE profile_id=$1 AND id=CASE WHEN paper.instrument ~ '^bond:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        THEN substring(paper.instrument from 6)::uuid END
+    ORDER BY revision DESC LIMIT 1
+) names ON true
+ORDER BY e.date,e.key COLLATE "C"

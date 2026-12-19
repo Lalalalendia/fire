@@ -1,7 +1,10 @@
+import {instrumentLabel,instrumentNames} from "./bond-ui-common.js";
+
 // A structured way to append to the existing portfolio draft.
 // The text fields remain the single input source for calculation and saving.
 const currencies=["RUB","BYN","KZT","USD","EUR"];
-const kinds={buy:"Покупка",buy_total:"Покупка · общая сумма",sell:"Продажа",redemption:"Погашение облигации",amortization:"Амортизация облигации",income:"Доход",expense:"Расход",opening:"Уже владею · себестоимость известна",opening_unknown:"Уже владею · себестоимость неизвестна"};
+export const issueRequired="Для погашения или частичного возврата номинала выберите выпуск из справочника облигаций.";
+const kinds={buy:"Покупка",buy_total:"Покупка · общая сумма",sell:"Продажа",redemption:"Погашение облигации",amortization:"Частичный возврат номинала облигации",income:"Доход",expense:"Расход",opening:"Уже владею · себестоимость известна",opening_unknown:"Уже владею · себестоимость неизвестна"};
 const el=(tag,text,className)=>{
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -12,7 +15,7 @@ const lines=value=>value.split("\n").map(line=>line.trim()).filter(Boolean);
 const field=(parent,title,id,type="text",options=null)=>{
   const label=el("label",title),input=el(type==="select"?"select":"input");
   input.id="portfolio-"+id;
-  if(type==="select")input.append(...options.map(([value,name])=>new Option(name,value)));
+  if(type==="select")input.append(...(options??[]).map(([value,name])=>new Option(name,value)));
   else input.type=type;
   label.append(input);parent.append(label);
   return {label,input};
@@ -28,6 +31,16 @@ function decimal(input,digits,positive,message){
      (value.split(".")[1]??"").replace(/0+$/,"").length>digits||
      (positive&&!/[1-9]/.test(value)))throw Error(message);
   return value;
+}
+export function selectPortfolioIssue(input,key){
+  const name=instrumentLabel(key);
+  input.value=name;
+  input.dataset.bondKey=key;
+  input.dataset.bondName=name;
+}
+function paperKey(input,message){
+  if(input.dataset.bondKey&&input.dataset.bondName===input.value)return input.dataset.bondKey;
+  return textValue(input,message);
 }
 function appendLine(textarea,values){
   const current=textarea.value;
@@ -54,6 +67,17 @@ export function mountPortfolioEditor(form,fields) {
   instrument.input.maxLength=80;
   const instrumentList=el("datalist");instrumentList.id="portfolio-instrument-list";
   instrument.input.setAttribute("list",instrumentList.id);section.append(instrumentList);
+  const issueChoice=field(section,"Или выберите облигацию из справочника","bond-choice","select");
+  function connectChoice(choice,input){
+    choice.input.addEventListener("change",()=>{
+      if(choice.input.value)selectPortfolioIssue(input,choice.input.value);
+      else if(input.dataset.bondKey){input.value="";delete input.dataset.bondKey;}
+    });
+    input.addEventListener("input",()=>{
+      if(input.dataset.bondName!==input.value){delete input.dataset.bondKey;choice.input.value="";}
+    });
+  }
+  connectChoice(issueChoice,instrument.input);
   const date=field(section,"Дата операции","trade-date","date");
   const currency=field(section,"Валюта","trade-currency","select",currencies.map(code=>[code,code]));
   const quantity=field(section,"Количество бумаг","quantity");
@@ -72,6 +96,8 @@ export function mountPortfolioEditor(form,fields) {
   quoteFields.append(el("p","Цена одной бумаги на выбранную дату. Она используется для оценки, но не создаёт денежную операцию.","muted-copy"));
   const markInstrument=field(quoteFields,"Бумага / тикер","mark-instrument");
   markInstrument.input.maxLength=80;markInstrument.input.setAttribute("list",instrumentList.id);
+  const markChoice=field(quoteFields,"Или выберите облигацию из справочника","mark-bond-choice","select");
+  connectChoice(markChoice,markInstrument.input);
   const markDate=field(quoteFields,"Дата котировки","mark-date","date");
   const markCurrency=field(quoteFields,"Валюта","mark-currency","select",currencies.map(code=>[code,code]));
   const markPrice=field(quoteFields,"Цена за одну бумагу","mark-price");
@@ -84,7 +110,10 @@ export function mountPortfolioEditor(form,fields) {
   const count=el("p","");count.id="portfolio-draft-count";
   const recent=el("div",undefined,"stack");recent.id="portfolio-draft-recent";
   overview.append(el("h3","Черновик портфеля"),count,recent,
-    el("p","После добавления записей нажмите «Рассчитать», затем «Сохранить портфель». Для учёта денежных движений используйте проведение и сверку в карточке портфеля.","muted-copy"));
+    el("p","После добавления записей нажмите «Рассчитать», затем «Сохранить портфель». Движения денег можно отдельно записать в журнал или связать с уже внесёнными записями из карточки портфеля.","muted-copy"));
+  advanced.prepend(advancedSummary);
+  const codes=el("p","Формат для массового ввода. Здесь остаются коды операций и внутренние ссылки на выпуски; для обычного ввода используйте форму выше.","muted-copy");
+  advancedSummary.after(codes);
   fields.append(section,quote,overview,advanced);
   function mode(){
     const kind=type.input.value,opening=kind.startsWith("opening");
@@ -94,7 +123,7 @@ export function mountPortfolioEditor(form,fields) {
     price.label.hidden=kind==="opening_unknown";
     fee.label.hidden=opening;
     price.label.firstChild.textContent=opening?"Общая себестоимость позиции":kind==="amortization"?"Общая выплата номинала":kind==="buy_total"?"Общая стоимость бумаг с НКД":units?"Цена за одну бумагу":"Общая сумма";
-    help.textContent=kind==="buy_total"?"Общая сумма покупки всех бумаг с НКД; комиссия указывается отдельно.":kind==="amortization"?"Укажите долю оставшегося номинала, например 0.25, и фактически возвращённую общую сумму без купона. Количество бумаг не меняется.":kind==="redemption"?"Укажите количество списанных облигаций и сумму погашения на одну бумагу без купона.":opening?"Укажите уже имеющееся количество на дату начала учёта. Денежная операция не создаётся.":units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
+    help.textContent=kind==="buy_total"?"Общая сумма покупки всех бумаг с НКД; комиссия указывается отдельно.":kind==="amortization"?"Укажите долю оставшегося номинала, например 0.25, и фактически возвращённую общую сумму без купона. Количество бумаг не меняется. Выберите сохранённый выпуск.":kind==="redemption"?"Укажите количество списанных облигаций и сумму погашения на одну бумагу без купона. Выберите сохранённый выпуск.":opening?"Укажите уже имеющееся количество на дату начала учёта. Денежная операция не создаётся.":units?"Количество и цена из отчёта брокера. Комиссия указывается отдельно.":"Например, дивиденды, купон или расход. Количество бумаг не меняется.";
   }
   type.input.addEventListener("change",mode);mode();
   function resetContext(){
@@ -118,12 +147,18 @@ export function mountPortfolioEditor(form,fields) {
     const accounts=[...new Set(tradesRows.map(row=>row[1]).filter(Boolean))];
     const instruments=[...new Set(tradesRows.map(row=>row[2]).filter(Boolean))];
     accountList.replaceChildren(...accounts.map(value=>new Option(value,value)));
-    instrumentList.replaceChildren(...instruments.map(value=>new Option(value,value)));
+    instrumentList.replaceChildren(...instruments.filter(value=>!value.startsWith("bond:")).map(value=>new Option(value,value)));
+    for(const [choice,input] of [[issueChoice,instrument.input],[markChoice,markInstrument.input]]){
+      const picks=[...instrumentNames].sort((a,b)=>a[1].localeCompare(b[1],"ru"));
+      choice.input.replaceChildren(new Option("Не выбрано",""),...picks.map(([key,name])=>new Option(name,key)));
+      choice.label.hidden=!picks.length;
+      choice.input.value=input.dataset.bondKey??"";
+    }
     if(!account.input.value&&accounts.length===1)account.input.value=accounts[0];
     recent.replaceChildren(...tradesRows.slice(-3).reverse().map(row=>{
       const [on,broker,paper,kind,qty,amount,commission,ccy]=row;
       const item=el("div",undefined,"stack");
-      item.append(el("strong",[kinds[kind]??kind,paper,broker].filter(Boolean).join(" · ")),
+      item.append(el("strong",[kinds[kind]??"Неизвестная операция",instrumentLabel(paper),broker].filter(Boolean).join(" · ")),
         el("p",[on,qty?((kind==="amortization"?"Доля номинала: ":"Количество: ")+qty):"",kind==="opening_unknown"?"Себестоимость неизвестна":amount?((kind==="opening"?"Себестоимость: ":"Цена / сумма: ")+amount+" "+(ccy||form.elements.currency.value)):"",
           commission?("Комиссия: "+commission):""].filter(Boolean).join(" · "),"muted-copy"));
       return item;
@@ -140,10 +175,11 @@ export function mountPortfolioEditor(form,fields) {
     if(!date.input.value)throw Error("Укажите дату операции.");
     const kind=type.input.value,opening=kind.startsWith("opening"),units=opening||["buy","buy_total","sell","redemption","amortization"].includes(kind);
     const values=[date.input.value,textValue(account.input,"Укажите название брокерского счёта (до 80 символов, без точки с запятой)."),
-      textValue(instrument.input,"Укажите бумагу или тикер (до 80 символов, без точки с запятой)."),kind,
+      paperKey(instrument.input,"Укажите бумагу или тикер (до 80 символов, без точки с запятой)."),kind,
       units?decimal(quantity.input,6,true,"Укажите положительное количество, не более 6 знаков после запятой."):"0",
       kind==="opening_unknown"?"0":decimal(price.input,2,false,"Укажите неотрицательную цену или сумму с точностью до копейки."),
       opening?"0":decimal(fee.input,2,false,"Укажите комиссию с точностью до копейки или 0."),currency.input.value];
+    if(["redemption","amortization"].includes(kind)&&!values[2].startsWith("bond:"))throw Error(issueRequired);
     if(kind==="amortization"&&Number(values[4])>=1)throw Error("Доля должна быть меньше 1; для полного погашения выберите отдельную операцию.");
     appendLine(trades,values);
     if(date.input.value>form.elements.as_of.value)message.textContent="Добавлено. Операция позже даты оценки и пока не войдёт в расчёт.";
@@ -153,7 +189,7 @@ export function mountPortfolioEditor(form,fields) {
   });
   addMark.onclick=()=>report(markMessage,()=>{
     if(!markDate.input.value)throw Error("Укажите дату котировки.");
-    appendLine(marks,[textValue(markInstrument.input,"Укажите бумагу или тикер (без точки с запятой)."),
+    appendLine(marks,[paperKey(markInstrument.input,"Укажите бумагу или тикер (без точки с запятой)."),
       markDate.input.value,decimal(markPrice.input,2,false,"Укажите неотрицательную цену с точностью до копейки."),markCurrency.input.value]);
     markMessage.textContent=markDate.input.value>form.elements.as_of.value
       ?"Добавлено. Котировка позже даты оценки и пока не войдёт в расчёт.":"Котировка добавлена в черновик.";
@@ -164,6 +200,7 @@ export function mountPortfolioEditor(form,fields) {
       if(event.key==="Enter"&&event.target.tagName==="INPUT"){event.preventDefault();button.click();}
     });
   }
+  section.addEventListener("bond-names",refresh);
   trades.addEventListener("input",refresh);marks.addEventListener("input",refresh);
   form.elements.currency.addEventListener("change",refresh);
   resetContext();refresh();

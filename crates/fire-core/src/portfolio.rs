@@ -77,7 +77,7 @@ impl Trade {
         if matches!(self.kind, TradeKind::Redemption | TradeKind::Amortization)
             && !self.instrument.starts_with("bond:")
         {
-            return Err(CalculationError::InvalidTerms("погашение облигации"));
+            return Err(CalculationError::BondIssueRequired);
         }
         let change = match self.kind {
             TradeKind::Buy if quantity > Decimal::ZERO => -consideration(quantity, price) - fee,

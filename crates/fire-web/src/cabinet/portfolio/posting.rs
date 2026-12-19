@@ -15,6 +15,30 @@ use super::super::{ApiError, Cabinet, auth};
 use super::cash_binding;
 use super::reconciliation::{UnlinkRequest, effective_trade, saved_portfolio};
 
+async fn instrument_name(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    instrument: &str,
+) -> Result<String, ApiError> {
+    let Some(key) = instrument.strip_prefix("bond:") else {
+        return Ok(instrument.into());
+    };
+    let name = match Uuid::parse_str(key) {
+        Ok(id) => {
+            sqlx::query_scalar::<_, String>(
+                "SELECT definition->>'name' FROM private_bond_definitions
+             WHERE profile_id=$1 AND id=$2 ORDER BY revision DESC LIMIT 1",
+            )
+            .bind(owner)
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+        Err(_) => None,
+    };
+    Ok(name.unwrap_or_else(|| "Выпуск без названия из справочника".into()))
+}
+
 #[derive(Deserialize)]
 pub(super) struct PostTrade {
     id: Uuid,
@@ -213,6 +237,7 @@ pub(super) async fn post(
     }
 
     let postings = active_postings(&mut tx, owner, id).await?;
+    let instrument_name = instrument_name(&mut tx, owner, &trade.instrument).await?;
     check_inventory(trade, index, &accounting, &postings)?;
     let mut entries = vec![Entry {
         account_id: request.cash_account_id,
@@ -223,7 +248,7 @@ pub(super) async fn post(
             "portfolio:holding:{}",
             json!([id, &trade.account, &trade.instrument])
         );
-        let label: String = format!("Себестоимость · {} · {}", trade.account, trade.instrument)
+        let label: String = format!("Себестоимость · {} · {}", trade.account, instrument_name)
             .chars()
             .take(120)
             .collect();
@@ -253,12 +278,15 @@ pub(super) async fn post(
         TradeKind::Buy | TradeKind::BuyTotal => "Покупка",
         TradeKind::Sell => "Продажа",
         TradeKind::Redemption => "Погашение облигации",
-        TradeKind::Amortization => "Амортизация облигации",
+        TradeKind::Amortization => "Частичный возврат номинала",
         TradeKind::Income => "Выплата",
         TradeKind::Expense => "Расход",
         TradeKind::Opening | TradeKind::OpeningUnknown => return Err(ApiError::Internal),
     };
-    let label = format!("{kind} · {}", trade.instrument);
+    let label = format!("{kind} · {instrument_name}")
+        .chars()
+        .take(120)
+        .collect();
     write_operation(
         &mut tx,
         owner,
@@ -348,7 +376,11 @@ pub(super) async fn reverse(
         })
         .collect();
     let reversal_id = Uuid::new_v4();
-    let label = format!("Сторно операции портфеля · {}", trade.instrument);
+    let instrument_name = instrument_name(&mut tx, owner, &trade.instrument).await?;
+    let label = format!("Отмена операции портфеля · {instrument_name}")
+        .chars()
+        .take(120)
+        .collect();
     write_operation(
         &mut tx,
         owner,

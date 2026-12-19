@@ -1,3 +1,4 @@
+import {ledgerLabel} from "./bond-ui-common.js";
 import {createMovementContext} from "./ledger-movement.js";
 import {createSessionActivity} from "./session-controls.js";
 import {createStatementImport} from "./statement-import.js";
@@ -73,7 +74,7 @@ function showCode(code) {
 function choices(select, accounts) {
   const previous = select.value;
   select.replaceChildren(new Option("Выбрать счёт", ""), ...accounts.map(a =>
-    new Option(a.label + " · " + a.currency, a.id)));
+    new Option(ledgerLabel(a.label) + " · " + a.currency, a.id)));
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
@@ -158,7 +159,7 @@ async function refresh() {
     workspace.hidden = false;
     activity.activate();
     document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
-      a.label, names[a.kind], a.currency, a.balance,
+      ledgerLabel(a.label), names[a.kind], a.currency, a.balance,
     ])));
     operationAccounts = accounts;
     if (workspace.classList.contains("movement-context")) {
@@ -177,7 +178,7 @@ async function refresh() {
     ])));
     await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
-      o.happened_on.split("-").reverse().join("."), o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
+      o.happened_on.split("-").reverse().join("."), ledgerLabel(o.label)+(o.reversed?" (есть отмена)":""), o.entries.map(e => ledgerLabel(e.label) + " " + e.amount + " " + e.currency).join(" · "),
     ])));
     document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
       const link=document.createElement("a");

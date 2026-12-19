@@ -1,3 +1,4 @@
+import {instrumentLabel,displayDay} from "./bond-ui-common.js";
 import {formatMoney, metricGrid} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ async function showMargins(object,portfolio,api,report) {
     if(!positions.length)section.append(el("p","Нет открытых позиций на дату оценки."));
     for(const position of positions){
       const value=position.market_value;
-      section.append(el("p",position.instrument+" · "+(value?formatMoney(value):"Нет котировки")));
+      section.append(el("p",instrumentLabel(position.instrument,portfolio.instrument_names)+" · "+(value?formatMoney(value):"Нет котировки")));
     }
     for(const margin of margins.filter(m=>m.broker_account===name)){
       const link=el("a",margin.label+(margin.archived?" · Архив":""));
@@ -109,7 +110,7 @@ function showReconciliation(object,portfolio) {
     if(request!==seq||!controls.isConnected)return;
     if(snapshot.revision!==portfolio.revision)throw new Error("Портфель изменился. Откройте карточку заново.");
     rows=snapshot.trades;bindings=snapshot.cash_bindings??[];accounts=accountRows;
-    tradeSelect.replaceChildren(...rows.map(r=>new Option([r.trade.date,r.trade.account,r.trade.instrument,
+    tradeSelect.replaceChildren(...rows.map(r=>new Option([displayDay(r.trade.date),r.trade.account,instrumentLabel(r.trade.instrument,portfolio.instrument_names),
       kinds[r.trade.kind],formatMoney(r.cash_change),r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
     if(rows.some(r=>String(r.trade_index)===previous))tradeSelect.value=previous;
     tradeSelect.disabled=!rows.length;
@@ -178,7 +179,7 @@ export async function showPortfolio(object,api,report,reload) {
   if(portfolio) {
     link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
     const overview=$("object-portfolio-value");
-    overview.replaceChildren(el("p","Расчёт портфеля на "+portfolio.input.as_of));
+    overview.replaceChildren(el("p","Расчёт портфеля на "+displayDay(portfolio.input.as_of)));
     const metrics=[];
     for(const money of Object.values(portfolio.result.valued_market_by_currency??{}))
       metrics.push([portfolio.result.missing_marks?"Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
@@ -198,7 +199,7 @@ export async function showPortfolio(object,api,report,reload) {
       const body=el("tbody","");
       for(const p of positions){
         const row=el("tr","");
-        for(const value of [p.instrument+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date??"Нет котировки"])row.append(el("td",value));
+        for(const value of [instrumentLabel(p.instrument,portfolio.instrument_names)+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date?displayDay(p.mark_date):"Нет котировки"])row.append(el("td",value));
         body.append(row);
       }
       table.append(body);scroll.append(table);section.append(scroll);overview.append(section);

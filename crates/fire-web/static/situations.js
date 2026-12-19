@@ -1,4 +1,5 @@
 import {node,field,button,form,fields,table,pages,today} from "./distributed-loan-controls.js";
+import {instrumentLabel} from "./bond-ui-common.js";
 import {formatMoney} from "./object-cards.js";
 import {scenarioPanel} from "./situation-scenarios.js";
 import {graphPanel} from "./situation-graph.js";
@@ -289,7 +290,7 @@ function timelineSummary(row,names){
     const cash=d.entries.filter(entry=>entry.account_kind==="cash");
     return cash.length?cash.map(entry=>entry.label+": "+formatMoney(entry)).join("; "):"Без денежного счёта";
   }
-  if(row.kind==="member_added"||row.kind==="member_removed")return names.get(key(d.kind,d.id))??d.id;
+  if(row.kind==="member_added"||row.kind==="member_removed")return names.get(key(d.kind,d.id))??"Запись больше недоступна";
   if(row.kind==="link_started"||row.kind==="link_ended")return [
     names.get(key(d.from_kind,d.from_id)),relations[d.kind],names.get(key(d.to_kind,d.to_id))].join(" · ");
   if(row.kind==="bank_payment")return "Тело: "+formatMoney(d.bank_principal)+"; проценты: "+formatMoney(d.bank_interest);
@@ -298,10 +299,14 @@ function timelineSummary(row,names){
   if(row.kind==="owner_reimbursement")return "Тело: "+formatMoney(d.principal)+"; проценты: "+formatMoney(d.interest);
   if(row.kind==="refinance")return "Новый долг: "+formatMoney(d.quoted_payoff)+"; комиссия: "+formatMoney(d.owner_cash_fee);
   if(row.kind==="portfolio_trade"){
-    const t=d.trade;return ({buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"})[t.kind]+
-      " "+t.instrument+" · "+t.quantity+" · "+formatMoney(t.price)+" · комиссия "+formatMoney(t.fee);
+    const t=d.trade, name=d.instrument_name??instrumentLabel(t.instrument);
+    const action=({buy:"Покупка",buy_total:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход",
+      opening:"Начальная позиция",opening_unknown:"Начальная позиция без себестоимости",
+      redemption:"Погашение облигации",amortization:"Частичный возврат номинала"})[t.kind]??"Операция портфеля";
+    const count=t.kind==="amortization"?"Доля номинала: "+t.quantity:["income","expense"].includes(t.kind)?null:"Бумаг: "+t.quantity;
+    return [action+" · "+name,count,t.kind==="opening_unknown"?null:formatMoney(t.price),Number(t.fee.amount)?"Комиссия: "+formatMoney(t.fee):null].filter(Boolean).join(" · ");
   }
-  if(row.kind==="portfolio_mark")return d.mark.instrument+" · "+formatMoney(d.mark.price);
+  if(row.kind==="portfolio_mark")return (d.instrument_name??instrumentLabel(d.mark.instrument))+" · "+formatMoney(d.mark.price);
   if(row.kind==="rate_change")return String(d.annual_percent)+"%";
   if(d.value?.currency)return formatMoney(d.value);
   if(d.debt?.currency)return formatMoney(d.debt);
@@ -366,7 +371,7 @@ const balanceBases={ledger_balance:"Остаток журнала",portfolio_mar
 const balanceWarnings={before_opening:"Нет исходного остатка на дату",stale_distributed_balance:"Распределённый кредит не обновлён на выбранную дату",
   held_cash_unreconciled:"Средства участников удерживаются, но их денежный счёт не сверён с распределённым кредитом",
   distributed_cash_unreconciled:"Есть несверенные денежные операции распределённого кредита",
-  distributed_cash_outside_scope:"Сверенные операции кредита относятся к счетам вне доступного денежного контура",
+  distributed_cash_outside_scope:"Сверенные операции кредита относятся к счетам вне доступного выбранных счетов",
   participant_cash_not_reconciled:"Сверка подтверждает счёт заёмщика, а не движение денег на счетах участника",
   missing_ownership:"Нет распределения собственности на дату",missing_portfolio_marks:"Нет части котировок портфеля",
   portfolio_cash_not_linked:"Нет связанного брокерского денежного счёта",stale_portfolio_valuation:"Оценка портфеля ранее выбранной даты",
@@ -450,7 +455,7 @@ function balancePanel(parent,state,snapshot){
 const liquidityWarnings={
   no_eligible_cash_accounts:"Нет денежных счетов, доступных выбранному участнику",
   shared_or_other_accounts_excluded:"Общие и чужие счета не считаются свободными деньгами",
-  plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего денежного контура",
+  plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего выбранных счетов",
   contract_payments_require_explicit_plans:"Банковские обязательства требуют явных планов платежей",
   distributed_plans_require_explicit_account_plans:"Будущие взносы и банковские платежи требуют явных планов на денежных счетах",
   future_membership_not_applied:"Изменения состава после даты факта не меняют выбранный набор счетов",
@@ -478,8 +483,8 @@ function liquidityPanel(parent,state,snapshot){
         table(box,["Показатель","С поступлениями","Без поступлений"],[
           ["Остаток к концу",money(e.closing),money(d.closing)],
           ["Минимальный остаток",money(e.minimum),money(d.minimum)],
-          ["Первый кассовый разрыв",date(e.first_shortfall),date(d.first_shortfall)],
-          ["Первый уход ниже резерва",date(e.first_below_reserve),date(d.first_below_reserve)]
+          ["Когда впервые не хватит денег",date(e.first_shortfall),date(d.first_shortfall)],
+          ["Когда денег впервые станет меньше резерва",date(e.first_below_reserve),date(d.first_below_reserve)]
         ]);box.append(node("p","Резерв под деньги участников: "+money(e.reserve)));output.append(box);
       }
       if(!data.projection.currencies.length)output.append(node("p","Нет данных о доступных денежных остатках."));
@@ -525,10 +530,10 @@ function liquidityPanel(parent,state,snapshot){
       }
     }catch(error){if(state.active()&&panel.isConnected)output.replaceChildren(node("p","Не удалось рассчитать ликвидность."));throw error;}
   }));
-  panel.prepend(node("h3","Денежные потоки и ликвидность"),node("p","Фиксированный набор денежных счетов на дату факта. История — движения этих счетов, прогноз — оставшиеся явные планы. Долги и ценные бумаги не становятся деньгами автоматически; расходы проверяются раньше поступлений в тот же день. Счета и валюты не покрывают друг друга без реального перевода.","muted-copy"));
+  panel.prepend(node("h3","Денежные потоки и ликвидность"),node("p","Фиксированный набор денежных счетов с остатками на выбранную дату. История — движения этих счетов, прогноз — оставшиеся запланированные платежи. Долги и ценные бумаги не становятся деньгами автоматически; расходы проверяются раньше поступлений в тот же день. Счета и валюты не покрывают друг друга без реального перевода.","muted-copy"));
   const asOf=snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on>today()?today():snapshot.on;
   const shift=(day,delta)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);};
-  const date=field(el,"as_of","Дата факта",{type:"date",value:asOf});date.min=snapshot.starts_on;date.max=today();
+  const date=field(el,"as_of","Дата исходных остатков",{type:"date",value:asOf});date.min=snapshot.starts_on;date.max=today();
   const from=field(el,"from","История с",{type:"date",value:[snapshot.starts_on,shift(asOf,-30)].sort().at(-1)});
   from.min=snapshot.starts_on;
   const through=field(el,"through","Прогноз по",{type:"date",value:shift(asOf,90)});
@@ -556,7 +561,7 @@ function details(parent,state){
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));
   const dates=node("details");dates.id="situation-date-tools";
-  dates.append(node("summary","Состав на другую дату"));parent.append(dates);
+  dates.append(node("summary","Состав на "+snapshot.on.split("-").reverse().join(".")+" · сменить дату"));parent.append(dates);
   const selectDate=form(dates,"situation-date","Выбрать дату",el=>state.run(async()=>{
     await state.load(snapshot.id,fields(el).on,snapshot.revision);
   }));

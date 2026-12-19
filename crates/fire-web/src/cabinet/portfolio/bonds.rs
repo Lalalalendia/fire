@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
@@ -186,6 +186,12 @@ async fn income(
         .filter(|position| !position.quantity.is_zero())
         .map(|position| (position.account.clone(), position.currency))
         .collect();
+    let without_issue: Vec<_> = value
+        .positions
+        .iter()
+        .filter(|position| !position.instrument.starts_with("bond:") && !position.quantity.is_zero())
+        .map(|p| json!({"instrument":p.instrument,"account":p.account,"quantity":p.quantity,"currency":p.currency}))
+        .collect();
     let holdings: Vec<_> = value
         .positions
         .into_iter()
@@ -242,6 +248,10 @@ async fn income(
         .iter()
         .map(|(id, rev, _)| json!({"id":id,"revision":rev}))
         .collect();
+    let instrument_names: BTreeMap<_, _> = versions
+        .iter()
+        .map(|(id, _, def)| (key(*id), def.name.clone()))
+        .collect();
     let input = BondIncomeInput {
         as_of: portfolio.0.as_of,
         through: query.through,
@@ -254,11 +264,13 @@ async fn income(
             })
             .collect(),
     };
-    let projection =
+    let mut projection =
         project_bond_income(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
+    projection.complete &= without_issue.is_empty();
     Ok(Json(json!({
         "portfolio_id":id,"portfolio_revision":revision,
         "definition_revisions":revisions,"projection":projection,
+        "instrument_names":instrument_names,"positions_without_issue":without_issue,
         "cash_accounts":cash_accounts,"unbound_accounts":unbound_accounts,
     })))
 }

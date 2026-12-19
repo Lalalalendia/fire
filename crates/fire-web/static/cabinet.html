@@ -94,15 +94,15 @@
           </section>
           <section class="panel table-panel">
             <div class="panel-heading" id="plan-heading"><h2>План и исполнение</h2></div>
-            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Привязать к факту</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Связать с операцией</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
           </section>
           <section class="panel table-panel">
             <h2>Календарь денег</h2>
             <p id="agenda-status" class="parameters" role="status"></p>
             <ul id="reminders" class="stack" aria-label="Напоминания о платежах"></ul>
             <form method="post" id="calendar-form" class="parameters grid">
-              <label>Дата остатка<input name="as_of" type="date" required></label>
-              <label>Горизонт<input name="through" type="date" required></label>
+              <label>Остаток на дату<input name="as_of" type="date" required></label>
+              <label>Прогноз до<input name="through" type="date" required></label>
               <button type="submit" class="secondary span">Обновить прогноз</button>
             </form>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>

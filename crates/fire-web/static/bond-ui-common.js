@@ -57,4 +57,16 @@ function cents(m){
 }
 function minorText(n,currency){return String(n/100n)+"."+String(n%100n).padStart(2,"0")+" "+currency;}
 
-export {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};
+const instrumentNames=new Map();
+const instrumentLabel=(key,names=instrumentNames)=>{
+  if(!key?.startsWith("bond:"))return key;
+  return (names instanceof Map?names.get(key):names?.[key])??"Выпуск без названия из справочника";
+};
+const rememberInstruments=names=>{
+  for(const [key,name] of Object.entries(names??{}))instrumentNames.set(key,name);
+};
+const ledgerLabel=label=>(label??"").replace(/ · (bond:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i,
+  (_,key)=>" · "+instrumentLabel(key));
+const displayDay=date=>date?.split("-").reverse().join(".")??"—";
+
+export {instrumentNames,instrumentLabel,rememberInstruments,displayDay,ledgerLabel,el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};

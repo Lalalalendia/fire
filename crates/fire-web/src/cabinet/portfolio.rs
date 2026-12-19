@@ -4,6 +4,8 @@ mod mortgage;
 mod posting;
 mod reconciliation;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
@@ -128,7 +130,7 @@ pub(super) async fn load(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
-    let row: Value = sqlx::query_scalar(
+    let mut row: Value = sqlx::query_scalar(
         "SELECT to_jsonb(p)-'profile_id' FROM private_portfolios p WHERE profile_id=$1 AND id=$2",
     )
     .bind(owner)
@@ -136,7 +138,41 @@ pub(super) async fn load(
     .fetch_optional(&cabinet.pool)
     .await?
     .ok_or(ApiError::NotFound)?;
+    add_instrument_names(&cabinet, owner, &mut row).await?;
     Ok(Json(row))
+}
+
+pub(super) async fn add_instrument_names(
+    cabinet: &Cabinet,
+    owner: Uuid,
+    row: &mut Value,
+) -> Result<(), ApiError> {
+    let ids: BTreeSet<_> = ["trades", "marks"]
+        .into_iter()
+        .filter_map(|field| row["input"][field].as_array())
+        .flatten()
+        .filter_map(|entry| {
+            Uuid::parse_str(entry["instrument"].as_str()?.strip_prefix("bond:")?).ok()
+        })
+        .collect();
+    let mut names = BTreeMap::new();
+    if !ids.is_empty() {
+        let instruments: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT DISTINCT ON (id) id,definition->>'name' FROM private_bond_definitions
+             WHERE profile_id=$1 AND id=ANY($2) ORDER BY id,revision DESC",
+        )
+        .bind(owner)
+        .bind(ids.into_iter().collect::<Vec<_>>())
+        .fetch_all(&cabinet.pool)
+        .await?;
+        names.extend(
+            instruments
+                .into_iter()
+                .map(|(id, name)| (format!("bond:{id}"), name)),
+        );
+    }
+    row["instrument_names"] = json!(names);
+    Ok(())
 }
 
 pub(super) async fn active_object(

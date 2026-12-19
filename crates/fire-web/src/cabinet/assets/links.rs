@@ -31,7 +31,12 @@ pub(super) async fn portfolio(
     .bind(object)
     .fetch_optional(&cabinet.pool)
     .await?;
-    Ok(Json(row.ok_or(ApiError::NotFound)?))
+    let mut row = row.ok_or(ApiError::NotFound)?;
+    if row["portfolio"].is_object() {
+        super::super::portfolio::add_instrument_names(&cabinet, owner, &mut row["portfolio"])
+            .await?;
+    }
+    Ok(Json(row))
 }
 
 pub(super) async fn connect_portfolio(

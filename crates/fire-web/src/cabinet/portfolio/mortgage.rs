@@ -130,8 +130,8 @@ async fn sources(
         return Err(bad("Сравнение пока поддерживает только рублёвые кредиты."));
     }
     portfolio.0.as_of = as_of;
-    let value = calculate_portfolio(&portfolio.0)
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
+    let value =
+        calculate_portfolio(&portfolio.0).map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut holdings = Vec::new();
     let mut accounts = BTreeSet::new();
     let mut other_positions = 0;
@@ -284,12 +284,18 @@ pub(super) async fn compare(
         if !source.unbound_accounts.is_empty() {
             return Err(bad("Остатки брокерских счетов неизвестны: привяжите деньги или явно исключите их."));
         }
-        if source.cash_accounts.iter().any(|row| {
-            row.balance.currency != c || row.balance.amount.is_sign_negative()
-        }) {
+        if source
+            .cash_accounts
+            .iter()
+            .any(|row| row.balance.currency != c || row.balance.amount.is_sign_negative())
+        {
             return Err(bad("Нужны неотрицательные рублёвые денежные остатки."));
         }
-        source.cash_accounts.iter().map(|row| row.balance.amount).sum()
+        source
+            .cash_accounts
+            .iter()
+            .map(|row| row.balance.amount)
+            .sum()
     } else {
         Decimal::ZERO
     };

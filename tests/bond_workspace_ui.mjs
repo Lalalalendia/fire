@@ -74,6 +74,21 @@ for(const width of [375,1440]){
     await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Архив')","Archived");
     const archived=(await api("/bonds")).bonds[0];assert.equal(archived.revision,3);assert.equal(archived.archived,true);
     assert.equal((await api("/portfolios/"+id)).input.trades.length,1);
+    const mortgageId=randomUUID();
+    await api("/objects",{id:mortgageId,kind:"mortgage",label:"Тестовая ипотека"});
+    await api("/objects/"+mortgageId,{revision:1,label:"Тестовая ипотека",archived:false,settings:{type:"dated_loan",balance_on:as_of,
+      terms:{principal:{amount:"10000",currency:"RUB"},annual_percent:"0",issued_on:as_of,first_payment:"2027-02-01",
+        payment_day:1,months:4,day_count:"actual_365_fixed",kind:"annuity"}}});
+    await run(()=>document.getElementById("bond-mortgage").open=true);
+    await b.wait("document.getElementById('bond-mortgage-loan').options.length>1","Saved mortgage choices");
+    await input("bond-mortgage-",{loan:mortgageId,horizon:"4"});
+    await click("bond-mortgage-load");
+    await b.wait("document.getElementById('bond-mortgage-source').textContent.includes('Дата исходного остатка')","Saved snapshot");
+    await click("bond-mortgage-calculate");
+    await b.wait("document.getElementById('bond-mortgage-result').textContent.includes('Сравнение четырёх стратегий')","Mortgage scenarios");
+    assert.match(await b.evaluate("document.getElementById('bond-mortgage-result').textContent"),/Накопление до закрытия/);
+    await b.capture(join(folder,width+"-bond-mortgage.png"),"#bond-mortgage");
+    assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
     const exported=await api("/export");assert.equal(exported.operations.length,0);
     assert.deepEqual(b.errors,[]);
   }finally{await b.close();}

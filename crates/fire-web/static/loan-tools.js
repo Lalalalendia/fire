@@ -6,6 +6,13 @@ const dayCountField = ["day_count","База дней по договору","se
 const rateChangeField = ["rate_changes","Изменения ставки · дата начала;новая годовая ставка в %","textarea","",true];
 const prepaymentModes = {"срок":"reduce_term","платёж":"reduce_payment","платеж":"reduce_payment"};
 
+export function parseLoanPrepayment(cells,currency,money) {
+  const [date,amount,mode]=cells;
+  if(cells.length!==3||!date||!amount||!Object.hasOwn(prepaymentModes,mode))
+    throw new Error("Укажите дату, сумму и режим досрочного взноса. Пример 2024-02-15;10000;срок. Для снижения платежа укажите «платёж».");
+  return {date,amount:money(amount,currency),mode:prepaymentModes[mode]};
+}
+
 export function loanTools({money, decimal, rows, format, figures, notice, table}) {
   const rateChanges = value => rows(value).map(cells => {
     if(cells.length !== 2 || !cells[0] || !cells[1]) {
@@ -13,13 +20,7 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
     }
     return {effective_on:cells[0], annual_percent:decimal(cells[1])};
   });
-  const prepayments = (value, currency) => rows(value).map(cells => {
-    const [date, amount, mode] = cells;
-    if(cells.length !== 3 || !date || !amount || !Object.hasOwn(prepaymentModes, mode)) {
-      throw new Error("Укажите дату, сумму и режим досрочного взноса. Пример 2024-02-15;10000;срок. Для снижения платежа укажите «платёж».");
-    }
-    return {date, amount:money(amount,currency), mode:prepaymentModes[mode]};
-  });
+  const prepayments = (value,currency) => rows(value).map(cells=>parseLoanPrepayment(cells,currency,money));
   return {
     "loan-schedule": {
       fields:[

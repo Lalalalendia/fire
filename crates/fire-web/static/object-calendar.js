@@ -241,6 +241,7 @@ export async function showSchedule(object,people,api,report,reload) {
   const names=new Map(people.map(p=>[p.id,p.label]));
   const currency=object.settings.terms.principal.currency;
   const current=object.schedule_binding;
+  form.querySelector('button[type="submit"]').textContent=current?"Обновить настройки графика":"Включить график в календарь";
   const ledger=$("schedule-ledger-link");
   ledger.hidden=!current;
   ledger.href="/cabinet/ledger?object="+encodeURIComponent(object.id)+"#plan-heading";

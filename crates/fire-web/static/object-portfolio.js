@@ -58,6 +58,7 @@ function showReconciliation(object,portfolio) {
   const root="/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolio.id)+"/ledger";
   const kinds={buy:"Покупка",buy_total:"Покупка",sell:"Продажа",redemption:"Погашение",amortization:"Амортизация",income:"Доход",expense:"Расход"};
   let seq=0, rows=[], matches=[], bindings=[], accounts=[], busy=false, pending=null;
+  const future=movement=>movement.trade.date>new Date().toISOString().slice(0,10);
   async function journal(path="",method="GET",body) {
     const response=await fetch(root+path,{method,headers:body?{"Content-Type":"application/json"}:{},
       body:body?JSON.stringify(body):undefined});
@@ -82,6 +83,7 @@ function showReconciliation(object,portfolio) {
       action.hidden=object.archived;return;
     }
     if(object.archived){status.textContent="Не сверено. Объект в архиве.";return;}
+    if(future(movement)){status.textContent="Операция запланирована на "+displayDay(movement.trade.date)+". Провести её можно не раньше этой даты.";return;}
     status.textContent="Поиск по дате, валюте и сумме с комиссией…";
     const result=await journal("/"+movement.trade_index+"?revision="+portfolio.revision);
     if(request!==seq||!controls.isConnected)return;
@@ -123,7 +125,7 @@ function showReconciliation(object,portfolio) {
   post.onclick=async()=>{
     if(busy||!fundingSelect.value)return;
     const movement=rows.find(r=>String(r.trade_index)===tradeSelect.value);
-    if(!movement||movement.linked)return;
+    if(!movement||movement.linked||future(movement))return;
     const key=[movement.trade_index,portfolio.revision,fundingSelect.value].join(":");
     if(!pending||pending.key!==key)pending={key,id:crypto.randomUUID()};
     busy=true;post.disabled=true;tradeSelect.disabled=true;refresh.disabled=true;fundingSelect.disabled=true;action.disabled=true;
@@ -210,7 +212,7 @@ export async function showPortfolio(object,api,report,reload) {
     return true;
   }
   if(!object.archived) {
-    const portfolios=await api("/portfolios");
+    const portfolios=await api("/portfolios?unlinked=true");
     form.elements.portfolio_id.replaceChildren(new Option("Создать новый пустой портфель",""),
       ...portfolios.map(p=>new Option(p.label,p.id)));
     form.onsubmit=async event=>{

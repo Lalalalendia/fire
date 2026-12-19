@@ -156,3 +156,62 @@ assert.equal(exported.distributed_statement_matches.length,3);
 assert.deepEqual(exported.operations,[]);
 assert.deepEqual((await call("/export",200,{cookie:aUser.cookie})).data.distributed_loan_contracts,[]);
 console.log("Refinance lifecycle: atomic successor contract, immutable prior payments, personal obligations, access and bank statement namespaces PASS");
+
+// QA-29/30/33: matching a configured contract, upcoming facts and bank choices.
+const optionsPath=base+"/bank-options";
+const options=async()=>(await call(optionsPath,200,{cookie})).data.banks;
+assert.ok((await options()).every(row=>row.id!==bank&&row.id!==nextBank),
+    "Neither a retired contract nor its active successor is available for a new allocation");
+const day=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+const today=day(0),later=day(7);
+const configured=randomUUID(),configuredPath="/objects/"+configured;
+const usd=amount=>({amount:String(amount),currency:"USD"});
+const configuredTerms={principal:usd(1000),annual_percent:"12",issued_on:today,
+    first_payment:day(30),months:12,kind:"annuity",day_count:"actual_365_fixed",
+    rate_changes:[{effective_on:day(3),annual_percent:"13"}]};
+await call("/objects",200,{cookie,body:{id:configured,kind:"loan",label:"Договор USD"}});
+await call(configuredPath,200,{cookie,body:{revision:1,label:"Договор USD",archived:false,
+    settings:{type:"dated_loan",loan_origin:"original",balance_on:today,terms:configuredTerms}}});
+const picked=(await options()).find(row=>row.id===configured);
+assert.equal(Number(picked.opening.principal.amount),1000);
+assert.equal(picked.opening.principal.currency,"USD");
+assert.equal(Number(picked.opening.annual_percent),12);
+assert.equal(Number(picked.opening.rate_changes[0].annual_percent),13);
+const configuredId=randomUUID(),configuredLoan=base+"/"+configuredId;
+const matching={id:configuredId,bank_object_id:configured,label:"Точное распределение USD",terms:{owner:{
+    owner_id:me,loan:{principal:usd(1000),shares:[{participant_id:a,principal:usd(1000)}],
+        annual_percent:"12",balance_on:today,as_of:today,day_count:"actual_365_fixed",
+        rate_changes:configuredTerms.rate_changes,payments:[]},advances:[],reimbursements:[]},movements:[]}};
+for(const alter of [
+    loan=>{loan.principal=money(1000);loan.shares[0].principal=money(1000);},
+    loan=>{loan.principal=usd(2000);loan.shares[0].principal=usd(2000);},
+    loan=>{loan.annual_percent="21";},
+    loan=>{loan.rate_changes=[];},
+    loan=>{loan.rate_changes[0].annual_percent="19";},
+]){
+    const candidate=structuredClone(matching);alter(candidate.terms.owner.loan);
+    const reject=(await call(base,422,{cookie,body:candidate})).data;
+    assert.match(reject.error,/должны совпадать с банковским договором/);
+    await call(configuredLoan,404,{cookie});
+}
+await call(base,200,{cookie,body:matching});
+assert.ok((await options()).every(row=>row.id!==configured));
+const plannedPayment={date:later,owner_funding:usd(50),participant_funding:[]};
+const invalidPreview=(await call(configuredLoan+"/payment-preview",422,{cookie,
+    body:{revision:1,payment:plannedPayment}})).data;
+assert.match(invalidPreview.error,/не может быть в будущем/);
+const todayPayment=(await call(configuredLoan+"/payment-preview",200,{cookie,
+    body:{revision:1,payment:{...plannedPayment,date:today}}})).data.proposal;
+const futureTerms=todayPayment.terms;
+futureTerms.owner.loan.as_of=later;
+futureTerms.owner.loan.payments[0].date=later;
+const invalidWrite=(await call(configuredLoan,422,{cookie,
+    body:{revision:1,label:matching.label,terms:futureTerms}})).data;
+assert.match(invalidWrite.error,/не может быть в будущем/);
+await call(configuredLoan+"/forecast",200,{cookie,body:{revision:1,
+    forecast:{horizon:later,baseline:{steps:[]},alternative:{steps:[{payment:plannedPayment}]}}}});
+const unchanged=(await call(configuredLoan,200,{cookie})).data;
+assert.equal(unchanged.revision,1);
+assert.deepEqual(unchanged.terms.owner.loan.payments,[]);
+assert.equal(Number(unchanged.result.owner.loan.bank_principal.amount),1000);
+console.log("QA-29/30/33: canonical bank terms, no future payment fact, future projection valid, all used contracts excluded PASS");

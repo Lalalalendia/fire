@@ -14,7 +14,7 @@
   <main class="page cabinet-page">
     <div class="title"><h1>Операции и календарь</h1></div>
     <p id="cabinet-status" role="status" aria-live="polite"></p>
-    <form method="post" id="access" class="panel parameters compact auth-card" hidden>
+    <form method="post" id="access" class="panel parameters compact auth-card">
       <h2>Доступ к кабинету</h2>
       <fieldset class="stack">
         <label>Действие<select name="mode"><option value="login">Войти</option><option value="register">Регистрация</option><option value="recover">Восстановить доступ</option></select></label>
@@ -24,15 +24,16 @@
         <button class="primary" type="submit">Продолжить</button>
       </fieldset>
     </form>
-    <section id="workspace" hidden>
-      <div class="panel-heading cabinet-actions">
-        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
-        <button id="logout" type="button" class="secondary">Выйти</button>
-      </div>
       <div id="recovery-result" class="panel parameters stack" hidden>
         <strong>Сохраните одноразовый код восстановления</strong>
         <label>Код<input id="recovery-code" readonly></label>
         <button type="button" class="secondary" id="hide-code">Я сохранил код</button>
+      </div>
+    <section id="workspace" hidden>
+      <p id="journal-load-status" role="status" hidden></p>
+      <div class="panel-heading cabinet-actions">
+        <a href="/api/v1/cabinet/export">Скачать данные JSON</a>
+        <button id="logout" type="button" class="secondary">Выйти</button>
       </div>
       <nav id="journal-shortcuts" class="panel parameters panel-heading" aria-label="Быстрые действия журнала">
         <a class="primary" href="#operation-form">Записать операцию</a>
@@ -44,7 +45,7 @@
           <form method="post" id="account-form" class="panel parameters">
             <h2>Добавить счёт</h2>
             <fieldset class="stack">
-              <label>Название<input name="label" required maxlength="120"></label>
+              <label>Название<input name="label" required data-max-characters="120"></label>
               <label>Валюта<select name="currency"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
               <label>Тип<select name="kind"><option value="cash">Деньги</option><option value="asset">Актив</option><option value="debt">Долг</option><option value="income">Доходы</option><option value="expense">Расходы</option><option value="equity">Начальные остатки</option></select></label>
               <button type="submit" class="primary">Добавить счёт</button>

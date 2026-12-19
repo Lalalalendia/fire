@@ -1,3 +1,4 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {formatMoney} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
@@ -69,7 +70,7 @@ export async function showCash(object,people,api,report,reload) {
   connect.elements.account_id.replaceChildren(...model.available.map(account=>new Option(accountLabel(account),account.id)));
   const active=people.filter(person=>!person.archived);
   create.elements.person_id.replaceChildren(...active.map(person=>new Option(person.label,person.id)));
-  const today=new Date().toISOString().slice(0,10);
+  const today=cabinetToday();
   create.elements.opening_date.value=today;
   create.elements.opening_date.max=today;
   $("cash-account-person").hidden=active.length<=1;

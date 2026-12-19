@@ -12,7 +12,23 @@ let current;
 let pickedBond;
 let selected = "baseline";
 let requestRevision = 0;
-let saveUncertain = false;
+let saveUncertain = false,saveBusy=false,comparisonDirty=true;
+const saveForm=document.querySelector("#save-form");
+const saveButton=saveForm.querySelector("button");
+const saveStatus=document.querySelector("#save-status");
+
+function refreshSaveAvailability(){
+  saveButton.disabled=!current||comparisonDirty||saveBusy||saveUncertain;
+  if(saveBusy||saveUncertain)return;
+  if(current&&comparisonDirty){
+    saveStatus.removeAttribute("data-error");
+    saveStatus.dataset.stale="";
+    saveStatus.textContent="Параметры изменились. Пересчитайте, чтобы сохранить новые значения.";
+  }else if(saveStatus.hasAttribute("data-stale")){
+    saveStatus.removeAttribute("data-stale");
+    saveStatus.textContent="";
+  }
+}
 
 // Only explicitly non-mutating calculations may be repeated after an ambiguous failure.
 class ApiFailure extends Error {
@@ -149,6 +165,8 @@ function sample() {
 
 function markChanged() {
   requestRevision += 1;
+  comparisonDirty=true;
+  refreshSaveAvailability();
   status.removeAttribute("data-error");
   status.textContent = current ? "Параметры изменились. Запустите новый расчёт." : "";
 }
@@ -212,6 +230,8 @@ form.addEventListener("submit", async event => {
 
 function showComparison(input, data) {
   current = {input, data};
+  comparisonDirty=false;
+  refreshSaveAvailability();
   if (!data.variants.some(item=>item.strategy===selected)) selected="baseline";
   document.querySelector("#allocation-status").textContent="";
   document.querySelector("#allocation-rows").replaceChildren();
@@ -464,19 +484,16 @@ fetch("/api/v1/cabinet/accounts", {method:"HEAD"}).then(response => {
   document.querySelector("#save-comparison").hidden = !response.ok;
 }).catch(() => {});
 
-document.querySelector("#save-form").addEventListener("submit", async event => {
+saveForm.addEventListener("submit", async event => {
   event.preventDefault();
-  if(!current||saveUncertain)return;
-  const form=event.target;
-  const button=form.querySelector("button");
-  if(button.disabled)return;
-  const saveStatus=document.querySelector("#save-status");
+  if(!current||comparisonDirty||saveBusy||saveUncertain)return;
   const snapshot=current;
-  button.disabled=true;
+  saveBusy=true;
+  refreshSaveAvailability();
   saveStatus.removeAttribute("data-error");
   saveStatus.textContent="Сохраняем расчёт…";
   try{
-    await requestJson("/api/v1/cabinet/comparisons",jsonPost({input:snapshot.input,label:form.elements.label.value}),
+    await requestJson("/api/v1/cabinet/comparisons",jsonPost({input:snapshot.input,label:saveForm.elements.label.value}),
       data=>typeof data?.id==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.id)&&
         typeof data.label==="string"&&validComparison(data.result,snapshot.input.opening.currency));
     saveStatus.textContent="Расчёт сохранён в кабинете.";
@@ -489,7 +506,7 @@ document.querySelector("#save-form").addEventListener("submit", async event => {
       link.href="/cabinet/ledger";
       saveStatus.append(link);
     }else saveStatus.textContent=error.message;
-  }finally{button.disabled=saveUncertain;}
+  }finally{saveBusy=false;refreshSaveAvailability();}
 });
 
 

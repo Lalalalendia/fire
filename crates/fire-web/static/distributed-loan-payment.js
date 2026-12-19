@@ -1,6 +1,8 @@
 import {formatMoney,metricGrid} from "./object-cards.js";
 import {node,field,button,form,fields,money,cents,table,loanPath} from "./distributed-loan-controls.js";
 
+const utcToday=()=>new Date().toISOString().slice(0,10);
+
 function context(state){
   const s=state.snapshot;
   return {s,date:s.terms.owner.loan.as_of,currency:s.terms.owner.loan.principal.currency,
@@ -10,6 +12,7 @@ function context(state){
 function paymentFields(el,ctx,state,forecast=false){
   const date=field(el,"date",forecast?"Дата будущего платежа":"Дата банковского платежа",{type:"date",value:ctx.date});
   date.min=ctx.date;
+  if(!forecast)date.max=utcToday();
   for(const person of ctx.people){
     field(el,"funding-"+person.participant_id,state.name(person.participant_id)+
       (forecast?" · будущий взнос":" · доступно "+formatMoney(person.unapplied)),{value:"0"});
@@ -28,6 +31,7 @@ export function paymentForm(parent,state){
   const el=form(parent,"dist-payment","Банковский платёж",el=>state.run(async()=>{
     confirmation.replaceChildren();
     const request=paymentRequest(fields(el),ctx);
+    if(request.date>utcToday())throw Error("Для будущего банковского платежа используйте прогноз.");
     const data=await state.api(loanPath(ctx.s.id)+"/payment-preview",{revision:ctx.s.revision,payment:request});
     if(!state.active()||!confirmation.isConnected)return;
     const p=data.proposal;
@@ -47,6 +51,7 @@ export function paymentForm(parent,state){
         cents(v.interest)!==cents(p.payment.bank_interest.amount))
         throw Error("Банк применил другие суммы. Не сохраняйте этот расчёт.");
       if(!apply.elements.confirmed.checked)throw Error("Подтвердите фактический платёж банка.");
+      if(request.date>utcToday())throw Error("Подтверждённый банковский платёж не может быть в будущем.");
       await state.save(p.terms,data.revision);
     }));
     apply.append(node("p","Внесите фактические компоненты уже проведённого банковского платежа. FIRE не отправляет платёж.","muted-copy"));

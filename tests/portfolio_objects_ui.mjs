@@ -33,10 +33,22 @@ for(const width of [375,1440]){
     assert.ok(!first.portfolios.some(p=>p.id===bound));
     assert.ok((await api("/portfolios")).some(p=>p.id===bound),"Legacy portfolio selector remains compatible");
     await api("/portfolios/standalone?after_id="+bound,null,422);
-    const before=await api("/export");
+    const connectObject=randomUUID();
+    await api("/objects",{id:connectObject,kind:"portfolio",label:"Вторая карточка"});
+    await api("/accounts",{kind:"cash",label:"Тестовый счёт",currency:"RUB"});
+    const report=await api("/summary?date="+input.as_of), empty=report.details.find(row=>row.id===object);
+    assert.equal(empty.empty_portfolio,true);
+    assert.equal(empty.partial,false);
+    assert.equal(report.missing,1,"Only the actually unlinked object has no valuation");
+    await b.navigate(origin+"/cabinet/objects/"+connectObject,"document.querySelector('#object-portfolio-form select')?.options.length>1");
+    assert.ok(await run(id=>Array.from(document.querySelector("#object-portfolio-form select").options).some(o=>o.value===id),standalone));
+    assert.ok(!await run(id=>Array.from(document.querySelector("#object-portfolio-form select").options).some(o=>o.value===id),bound));
+    // Keep the remaining existing shelf assertions about the object count unchanged.
+    const extraBefore=await api("/export");
+    const before=extraBefore;
 
     await b.navigate(origin+"/cabinet","document.querySelector('#saved-portfolio-list')?.children.length===24");
-    assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),1);
+    assert.equal(await b.evaluate("document.querySelector('#object-list').children.length"),2);
     assert.equal(await b.evaluate("document.querySelector('#new-saved-portfolio').getAttribute('href')"),"/tools?tool=portfolio&new=1");
     assert.doesNotMatch(await b.evaluate("document.querySelector('#saved-portfolio-list').textContent"),/Внутреннее имя связанного/);
     await run(()=>document.querySelector("#saved-portfolio-more").click());
@@ -62,6 +74,17 @@ for(const width of [375,1440]){
     assert.equal(after.portfolios.length,before.portfolios.length+1);
     assert.deepEqual(after.objects,before.objects);
     assert.deepEqual(after.operations,before.operations);
+    const future="2099-01-01",futurePortfolio=randomUUID(),futureObject=randomUUID();
+    const m=amount=>({amount,currency:"RUB"});
+    await api("/portfolios",{id:futurePortfolio,label:"Будущая сделка",input:{as_of:future,marks:[],
+      trades:[{date:future,account:"Брокер",instrument:"ABC",kind:"buy",quantity:"1",price:m("1"),fee:m("0")}]}});
+    await api("/objects",{id:futureObject,kind:"portfolio",label:"Будущая сделка"});
+    await api("/objects/"+futureObject+"/portfolio",{portfolio_id:futurePortfolio});
+    await b.navigate(origin+"/cabinet/objects/"+futureObject,"!document.querySelector('#portfolio-reconciliation').hidden");
+    await run(()=>document.querySelector("#portfolio-reconciliation").open=true);
+    await b.wait("document.querySelector('#portfolio-reconciliation-content').textContent.includes('Провести её можно не раньше')","Future posting message");
+    assert.ok(await b.evaluate("Array.from(document.querySelectorAll('#portfolio-reconciliation-content button')).find(b=>b.textContent.includes('Провести за')).hidden"));
+    assert.deepEqual((await api("/export")).operations,after.operations);
     await api("/logout",{},204);
     await api("/register",credentials(),201);
     assert.deepEqual(await api("/portfolios/standalone"),{portfolios:[],next:null});

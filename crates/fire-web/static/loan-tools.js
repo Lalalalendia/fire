@@ -1,4 +1,4 @@
-import {displayDate} from "./calculator-ui.js";
+import {displayDate,exactWhole} from "./calculator-ui.js";
 
 const dayCountField = ["day_count","База дней по договору","select","actual_by_calendar_year",false,[
   ["actual_365_fixed","Всегда 365"], ["actual_by_calendar_year","365 или 366 по календарному году"],
@@ -29,8 +29,8 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         rateChangeField,
         ["issued_on","Дата выдачи","date","2023-12-31"],
         ["first_payment","Первый платёж","date","2024-01-31"],
-        ["payment_day","Число месяца для следующих платежей","number","",true],
-        ["months","Количество платежей","number","12"],
+        ["payment_day","Число месяца для следующих платежей","integer","",true],
+        ["months","Количество платежей","integer","12"],
         ["kind","Тип графика","select","annuity",false,[
           ["annuity","Аннуитетный"], ["equal_principal","Дифференцированный"],
         ]],
@@ -58,13 +58,13 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
       input(v,c) {
         const dates = text => text.trim().split(/\s+/).filter(Boolean);
         return {principal:money(v.principal,c),annual_percent:decimal(v.annual_percent),rate_changes:rateChanges(v.rate_changes),issued_on:v.issued_on,
-          first_payment:v.first_payment,payment_day:v.payment_day?Number(v.payment_day):undefined,
-          months:Number(v.months),kind:v.kind,day_count:v.day_count,as_of:v.as_of||undefined,
+          first_payment:v.first_payment,payment_day:v.payment_day.trim()?exactWhole(v.payment_day,"Число месяца для следующих платежей"):undefined,
+          months:exactWhole(v.months,"Количество платежей"),kind:v.kind,day_count:v.day_count,as_of:v.as_of||undefined,
           prepayments:prepayments(v.prepayments,c),
           calendar:{
             monthly_anchor:v.monthly_anchor, convention:v.convention, accrual_cutoff:v.accrual_cutoff,
             holidays:dates(v.holidays), extra_working_days:dates(v.extra_working_days),
-            day_changes:rows(v.day_changes).map(([effective_on,day])=>({effective_on,day:Number(day)})),
+            day_changes:rows(v.day_changes).map(([effective_on,day])=>({effective_on,day:exactWhole(day,"Новое число платежа")})),
           }};
       },
       render(r) {

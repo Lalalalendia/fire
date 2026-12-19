@@ -6,6 +6,31 @@ export function displayDate(value){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value??"");
   return m?m[3]+"."+m[2]+"."+m[1]:value;
 }
+export function exactWhole(value,label){
+  const entered=String(value??"").trim();
+  if(!/^(?:[0-9]+|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+)$/.test(entered))
+    throw Error("Поле «"+label+"»: введите целое число, например 1000 или 1 000.");
+  const number=Number(entered.replace(/\s/g,""));
+  if(!Number.isSafeInteger(number))throw Error("Поле «"+label+"»: число слишком велико.");
+  return number;
+}
+export function exactPercentBps(value,label){
+  const entered=String(value??"").trim();
+  const match=/^([-−]?)([0-9]+)(?:[,.]([0-9]+))?$/.exec(entered);
+  const caption="Поле «"+label+"»: ";
+  if(!match)throw Error(caption+"введите процент числом.");
+  const [,sign,whole,digits=""]=match,integer=Number(whole);
+  if(sign||integer>100||(integer===100&&/[1-9]/.test(digits)))
+    throw Error(caption+"допустимы значения от 0 до 100%.");
+  if(digits.length>2)throw Error(caption+"не более двух знаков после запятой.");
+  return integer*100+Number(digits.padEnd(2,"0"));
+}
+function invalidDateCell(value){
+  if(!value)return false;
+  if(!/^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value))return true;
+  const d=new Date(value+"T00:00:00Z");
+  return !Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value;
+}
 function dateControl(input){
   const shell=el("span","","calc-date-control"),label=el("span","","calc-date-display");
   label.setAttribute("aria-hidden","true");
@@ -158,18 +183,29 @@ function rowEditor(raw,spec){
     });
     page=0;draw();
   }
+  function showIssue(){
+    let issue=malformed?"В пакетном вводе есть лишние столбцы. Исправьте их, чтобы продолжить редактирование.":"";
+    if(!issue)items.some((row,index)=>columns.some((column,j)=>{
+      if(column.type!=="date"||!invalidDateCell(row[j]))return false;
+      issue="Строка "+(index+1)+", поле «"+column.label+"»: неверная дата «"+row[j]+"». Укажите существующую дату в формате ГГГГ-ММ-ДД.";
+      return true;
+    }));
+    if(issue)wrapper.dataset.invalid=issue;
+    else delete wrapper.dataset.invalid;
+    message.textContent=issue||(items.length?"":"Пока нет записей. Добавьте нужные данные.");
+  }
   function save(){
     last=[...comments,...items.map(r=>r.join(";"))].join("\n");
     raw.value=last;
+    showIssue();
     raw.dispatchEvent(new Event("input",{bubbles:true}));
   }
   function draw(){
     list.replaceChildren();pages.replaceChildren();
     const n=items.length;
     count.textContent=n+" "+({one:"запись",few:"записи",many:"записей",other:"записи"})[new Intl.PluralRules("ru").select(n)];
-    message.textContent=malformed?"В пакетном вводе есть лишние столбцы. Исправьте их, чтобы продолжить редактирование.":items.length?"":"Пока нет записей. Добавьте нужные данные.";
+    showIssue();
     add.disabled=malformed;
-    wrapper.toggleAttribute("data-invalid",malformed);
     if(malformed){advanced.open=true;return;}
     const totalPages=Math.max(1,Math.ceil(items.length/pageSize));page=Math.min(page,totalPages-1);
     items.slice(page*pageSize,(page+1)*pageSize).forEach((row,index)=>{
@@ -183,7 +219,10 @@ function rowEditor(raw,spec){
           control.append(...column.choices.map(([v,t])=>new Option(t,v)));
           if(!column.choices.some(([v])=>v===row[j]))control.append(new Option(row[j]||"Не задано",row[j]));
         }else{
-          control.type=column.type==="date"?"date":"text";
+          // Keep the original value visible and editable when the date input would discard it.
+          const badDate=column.type==="date"&&invalidDateCell(row[j]);
+          control.type=column.type==="date"&&!badDate?"date":"text";
+          if(badDate)control.setAttribute("aria-invalid","true");
           if(column.type==="decimal")control.inputMode="decimal";
         }
         control.value=row[j];
@@ -192,7 +231,12 @@ function rowEditor(raw,spec){
           if(/[;\r\n]/.test(control.value)){
             control.setCustomValidity("Не используйте точку с запятой или перенос строки.");return;
           }
-          control.setCustomValidity("");row[j]=control.value;save();
+          control.setCustomValidity("");row[j]=control.value;
+          if(column.type==="date"){
+            if(invalidDateCell(control.value))control.setAttribute("aria-invalid","true");
+            else control.removeAttribute("aria-invalid");
+          }
+          save();
         });
         label.append(control);if(control.type==="date")dateControl(control);grid.append(label);
       });

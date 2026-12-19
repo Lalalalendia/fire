@@ -133,9 +133,17 @@ export function mountBondWorkspace(form,getPortfolio){
     fields.per_year.parentElement.hidden=!regular||fields.coupon_mode.value!=="annual_rate";
     fields.manual.parentElement.hidden=regular;
     archive.hidden=!selected||selected.archived;restore.hidden=!selected||!selected.archived;
+    discard.hidden=!dirty;
     use.hidden=!selected||selected.archived||form.elements.selected_tool.value!=="portfolio";
   }
+  function preserve(){
+    if(!dirty)return false;
+    fields.issue.value=selected?.id??"";
+    msg.textContent="Сначала сохраните изменения выпуска или явно сбросьте черновик.";
+    return true;
+  }
   async function save(archived=selected?.archived??false,storedOnly=false){
+    if(storedOnly&&preserve())return;
     const d=storedOnly?selected.definition:readDefinition();
     const id=selected?.id??(newId??=crypto.randomUUID());
     const result=await cabinet("/bonds",{id,revision:selected?.revision,definition:d,archived});
@@ -146,9 +154,10 @@ export function mountBondWorkspace(form,getPortfolio){
   }
   controls.append(field("issue","Личный справочник","select","",[]),button("bond-load","Загрузить / обновить список",()=>run(()=>loadList())));
   const more=button("bond-more","Следующие выпуски",()=>run(()=>loadList(true)));more.hidden=true;
-  controls.append(more,button("bond-new","Новый выпуск",()=>{if(!busy)fresh();}));
+  controls.append(more,button("bond-new","Новый выпуск",()=>{if(!busy&&!preserve())fresh();}));
   fields.issue.addEventListener("change",()=>run(async()=>{
     const id=fields.issue.value;
+    if(preserve())return;
     if(!id){fresh();return;}
     try{selected=await cabinet("/bonds/"+encodeURIComponent(id));}catch(e){options();throw e;}
     newId=null;setDefinition(selected.definition);options();
@@ -165,6 +174,11 @@ export function mountBondWorkspace(form,getPortfolio){
     field("last_coupon","Дата последнего купона (необязательно)","date"),field("accrual_start","Начало начисления купонного дохода (необязательно)","date"),
     field("manual","Ручные выплаты: дата;купон;номинал. ? — неизвестно.","textarea"),
     field("overrides","Исправления: дата;купон;номинал или дата;удалить","textarea"));
+  const discard=button("bond-discard","Сбросить черновик",()=>{
+    if(busy||!dirty)return;
+    if(selected)setDefinition(selected.definition);else fresh();
+    msg.textContent="Изменения черновика сброшены.";
+  });
   const archive=button("bond-archive","В архив",()=>run(()=>save(true,true)));
   const restore=button("bond-restore","Восстановить",()=>run(()=>save(false,true)));
   const use=button("bond-use","Выбрать сохранённый выпуск в редакторе портфеля",()=>{
@@ -174,7 +188,7 @@ export function mountBondWorkspace(form,getPortfolio){
     ccy.dispatchEvent(new Event("change",{bubbles:true}));
     document.getElementById("portfolio-trade-editor").scrollIntoView({block:"start"});input.focus({preventScroll:true});
   });
-  definition.append(button("bond-save","Сохранить выпуск",()=>run(()=>save())),archive,restore,use);
+  definition.append(button("bond-save","Сохранить выпуск",()=>run(()=>save())),discard,archive,restore,use);
   definition.addEventListener("input",()=>{dirty=true;sync();clearPreviews();});
   definition.addEventListener("change",()=>{dirty=true;sync();clearPreviews();});
   preview.append(el("h3","График по условиям (не факты)"),field("as_of","Дата расчёта графика","date"),

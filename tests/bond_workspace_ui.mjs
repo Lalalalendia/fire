@@ -84,6 +84,16 @@ for(const width of [375,1440]){
     await input("bond-",{coupon:"60"});
     await click("bond-save");
     await b.wait("document.getElementById('bond-workspace-status').textContent.includes('версия 2')","Version 2");
+    await input("bond-",{name:"Несохранённое имя"});
+    await input("bond-",{issue:""});
+    assert.equal(await b.evaluate("document.getElementById('bond-name').value"),"Несохранённое имя");
+    assert.equal(await b.evaluate("document.getElementById('bond-issue').value"),saved.id);
+    await click("bond-archive");
+    assert.equal(await b.evaluate("document.getElementById('bond-name').value"),"Несохранённое имя");
+    assert.match(await b.evaluate("document.getElementById('bond-workspace-status').textContent"),/сохраните изменения/i);
+    assert.equal((await api("/bonds/"+saved.id)).archived,false);
+    await click("bond-discard");
+    assert.equal(await b.evaluate("document.getElementById('bond-name').value"),"Тестовый выпуск");
     await click("bond-archive");
     await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Архив')","Archived");
     const archived=(await api("/bonds")).bonds[0];assert.equal(archived.revision,3);assert.equal(archived.archived,true);

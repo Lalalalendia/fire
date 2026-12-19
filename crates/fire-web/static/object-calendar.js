@@ -1,8 +1,8 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {formatMoney} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-const date=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
 const money=formatMoney;
 const nonzero=event=>!(/^-?0+(?:\.0+)?$/).test(String(event.amount.amount));
 const monthName=value=>new Intl.DateTimeFormat("ru",{month:"long",year:"numeric",timeZone:"UTC"})
@@ -192,19 +192,20 @@ export function clearCalendar() {
   $("schedule-state").textContent="";
 }
 export async function showCalendar(people,api,report) {
-  const form=$("object-calendar-form"), today=new Date();
+  const form=$("object-calendar-form"), today=cabinetToday();
+  const day=new Date(today+"T00:00:00Z");
   const select=form.elements.person_id, previous=select.value;
   select.replaceChildren(new Option("Все",""),...people.map(p=>new Option(p.label+(p.archived?" · Архив":""),p.id)));
   if([...select.options].some(o=>o.value===previous))select.value=previous;
   $("calendar-person-label").hidden=people.length<=1;
-  form.elements.as_of.max=date(today);
-  const horizon=months=>date(new Date(today.getFullYear(),today.getMonth()+months,0));
-  if(!form.elements.as_of.value||form.elements.as_of.value>date(today))form.elements.as_of.value=date(today);
+  form.elements.as_of.max=today;
+  const horizon=months=>new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth()+months,0)).toISOString().slice(0,10);
+  if(!form.elements.as_of.value||form.elements.as_of.value>today)form.elements.as_of.value=today;
   if(!form.elements.through.value)form.elements.through.value=horizon(3);
   const presets=document.querySelectorAll("[data-calendar-months]");
   for(const button of presets){
     button.onclick=()=>{
-      form.elements.as_of.value=date(today);
+      form.elements.as_of.value=today;
       form.elements.through.value=horizon(Number(button.dataset.calendarMonths));
       form.requestSubmit();
     };
@@ -218,7 +219,7 @@ export async function showCalendar(people,api,report) {
       if(seq!==calendarSequence)return;
       renderCalendar(data,person);
       for(const button of presets){
-        const active=data.as_of===date(today)&&data.through===horizon(Number(button.dataset.calendarMonths));
+        const active=data.as_of===today&&data.through===horizon(Number(button.dataset.calendarMonths));
         button.setAttribute("aria-pressed",String(active));
       }
     }catch(error){
@@ -253,12 +254,12 @@ export async function showSchedule(object,people,api,report,reload) {
     select.value=preferred??"";
   }
   $("schedule-state").textContent=current?"График включён; начало учёта "+current.starts_on:"График ещё не включён в календарь.";
-  form.elements.starts_on.value=current?.starts_on??date(new Date());
+  form.elements.starts_on.value=current?.starts_on??cabinetToday();
   create.elements.currency.value=currency;
   const active=people.filter(p=>!p.archived);
   create.elements.person_id.replaceChildren(...active.map(p=>new Option(p.label,p.id)));
   $("schedule-person-label").hidden=active.length<=1;
-  const assignment=object.ownership.find(x=>x.effective_on<=date(new Date()));
+  const assignment=object.ownership.find(x=>x.effective_on<=cabinetToday());
   create.elements.person_id.value=assignment?.flow_person_id??active.find(p=>p.is_self)?.id??"";
   await loadAccounts(current?.account_id);
   bind(form,async fields=>{

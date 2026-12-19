@@ -15,7 +15,7 @@ JOIN financial_objects o ON o.profile_id=m.profile_id AND o.id=m.object_id
 JOIN financial_situation_members sm ON sm.profile_id=m.profile_id
     AND sm.situation_id=m.situation_id AND sm.revision=m.situation_revision
     AND sm.kind='object' AND sm.object_id=m.object_id
-LEFT JOIN financial_object_valuations v ON v.profile_id=$1 AND v.object_id=o.id AND v.valued_on=$5
+LEFT JOIN eligible_financial_object_valuations v ON v.profile_id=$1 AND v.object_id=o.id AND v.valued_on=$5
 LEFT JOIN LATERAL (
     SELECT revision,contract_person_id FROM financial_ownership_sets
     WHERE profile_id=$1 AND object_id=o.id AND effective_on<=$5

@@ -160,16 +160,25 @@ fn bond_id(instrument: &str) -> Option<Uuid> {
     Uuid::parse_str(instrument.strip_prefix("bond:")?).ok()
 }
 
+#[derive(Deserialize)]
+pub(super) struct PortfolioFilter {
+    #[serde(default)]
+    unlinked: bool,
+}
 pub(super) async fn list(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
+    Query(filter): Query<PortfolioFilter>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
-        "SELECT to_jsonb(p) FROM (SELECT id,label,revision,updated_at FROM private_portfolios
-         WHERE profile_id=$1 ORDER BY updated_at DESC,id LIMIT 200) p",
+        "SELECT to_jsonb(p) FROM (SELECT p.id,p.label,p.revision,p.updated_at FROM private_portfolios p
+         WHERE p.profile_id=$1 AND (NOT $2 OR NOT EXISTS (
+            SELECT 1 FROM financial_portfolio_objects o WHERE o.profile_id=p.profile_id AND o.portfolio_id=p.id
+         )) ORDER BY p.updated_at DESC,p.id LIMIT 200) p",
     )
     .bind(owner)
+    .bind(filter.unlinked)
     .fetch_all(&cabinet.pool)
     .await?;
     Ok(Json(json!(rows)))

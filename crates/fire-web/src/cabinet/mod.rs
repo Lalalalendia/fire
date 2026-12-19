@@ -1,6 +1,7 @@
 mod assets;
 mod auth;
 mod fx;
+mod journal_receipts;
 mod ledger;
 mod objects;
 mod plan;
@@ -113,6 +114,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
                         "text/javascript; charset=utf-8",
                     )],
                     include_str!("../../static/cabinet.js"),
+                )
+            }),
+        )
+        .route(
+            "/cabinet-date.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/cabinet-date.js"),
                 )
             }),
         )

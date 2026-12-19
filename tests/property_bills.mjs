@@ -102,7 +102,7 @@ assert.equal(bulk.totals[0].unlinked,"2.01");
 
 // Browser fixture uses actual served markup, scripts and isolated PostgreSQL records.
 const pages=new Map();
-for(const name of ["/cabinet","/object-bills.js","/object-assets.js","/object-cards.js","/styles.css"]){
+for(const name of ["/cabinet","/object-bills.js","/object-assets.js","/object-cards.js","/cabinet-date.js","/styles.css"]){
     const res=await fetch(origin+name);assert.equal(res.status,200,name);
     pages.set(name,await res.text());
 }

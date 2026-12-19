@@ -141,8 +141,9 @@ assert.equal(cents(comparison.difference.amount),1);
 await recordSnapshot(snapshotDate,money(((actualCents-2)/100).toFixed(2)));
 assert.equal(cents((await call(comparePath,200,{cookie})).data.difference.amount),-1);
 await recordSnapshot(snapshotDate,{amount:"1",currency:"USD"},422);
-await recordSnapshot("2024-01-29",money(36500));
-await call(snapshotPath+"/2024-01-29/reconciliation",422,{cookie});
+// An impossible pre-issuance amount is rejected before recording (QA-40).
+await recordSnapshot("2024-01-29",money(36500),422);
+await call(snapshotPath+"/2024-01-29/reconciliation",404,{cookie});
 await call(comparePath,404,{cookie:other});
 assert.deepEqual(await historyPlans(),previousPlans);
 assert.deepEqual((await call("/export",200,{cookie})).data.operations,operationsBefore);

@@ -1,3 +1,4 @@
+import {cabinetDay} from "./cabinet-date.js";
 // Import history, explicit reversal, and independent statement-balance reconciliation.
 export function createStatementReview({api,choices,refresh}){
   const $=id=>document.getElementById(id);
@@ -108,8 +109,10 @@ export function createStatementReview({api,choices,refresh}){
   }
   function balance(text){
     const value=text.trim().replace(",",".");
-    if(!/^[+-]?\d{1,16}(?:\.\d{1,2})?$/.test(value))throw Error("Укажите остаток с точностью до двух знаков.");
-    return value;
+    const groups=/^[+-]?\d{1,3}(?:[   ]\d{3})+(?:\.\d{1,2})?$/;
+    const normalized=groups.test(value)?value.replace(/[   ]/g,""):value;
+    if(!/^[+-]?\d{1,16}(?:\.\d{1,2})?$/.test(normalized))throw Error("Укажите остаток с точностью до двух знаков.");
+    return normalized;
   }
   form.addEventListener("input",()=>clearReconcile(true));
   form.addEventListener("change",()=>clearReconcile(true));
@@ -121,6 +124,7 @@ export function createStatementReview({api,choices,refresh}){
     message(status,"Сверяем журнал…");
     try{
       const input=Object.fromEntries(new FormData(form));
+      if(input.from>cabinetDay()||input.through>cabinetDay())throw Error("Сверка выписки доступна только по сегодняшнюю дату.");
       input.bank_opening=balance(input.bank_opening);input.bank_closing=balance(input.bank_closing);
       const data=await api("/import/reconcile",input);
       if(revision!==reconcileRevision)return;
@@ -147,12 +151,12 @@ export function createStatementReview({api,choices,refresh}){
     }catch(error){if(revision===reconcileRevision)message(status,error.message,true);}
     finally{if(revision===reconcileRevision)submit.disabled=false;}
   });
-  const today=()=>new Date().toISOString().slice(0,10);
   function reset(){
     authenticated=false;
     history.open=false;clearHistory();
     form.reset();choices(form.elements.account_id,[]);
-    form.elements.from.value=today();form.elements.through.value=today();
+    form.elements.from.value=form.elements.from.max=cabinetDay();
+    form.elements.through.value=form.elements.through.max=cabinetDay();
     $("statement-reconcile").open=false;clearReconcile();
   }
   function applyAccounts(accounts){

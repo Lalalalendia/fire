@@ -6,16 +6,24 @@ import {statementPanel} from "./distributed-loan-statement.js";
 import {ownerAccessPanel,sharedPanel,loadShared} from "./distributed-loan-sharing.js";
 import {calendarPanel} from "./distributed-loan-calendar.js";
 import {contractPanel} from "./distributed-loan-contract.js";
+import {situationBackHref} from "./situation-workspace.js";
 
 const root=()=>document.getElementById("cabinet-view-distributed");
 const base="/distributed-loans";
 let session=null;
+function setSelectedLoan(id=null){
+  const url=new URL(location.href);
+  if(id)url.searchParams.set("distribution",id);
+  else for(const key of ["distribution","situation","section","situation-on","situation-revision"])url.searchParams.delete(key);
+  if(url.href!==location.href)history.replaceState(history.state,"",url);
+}
 export function clearDistributedLoans(){
+  if(session?.snapshot)setSelectedLoan();
   session=null;const el=root();el?.replaceChildren();el?.removeAttribute("aria-busy");
 }
 export async function showDistributedLoans(people,api,report,alive){
   clearDistributedLoans();
-  const state={people,api,report,alive,loans:[],banks:[],shared:[],snapshot:null,busy:false};
+  const state={people,api,report,alive,loans:[],banks:[],bankOptions:[],shared:[],snapshot:null,busy:false};
   session=state;
   state.active=()=>session===state&&alive();
   state.run=async(action)=>{
@@ -39,12 +47,13 @@ export async function showDistributedLoans(people,api,report,alive){
   state.load=async(id)=>{
     const snapshot=await api(loanPath(id));
     if(!state.active())return;
-    state.snapshot=snapshot;render(state);
+    state.snapshot=snapshot;setSelectedLoan(snapshot.id);render(state);
   };
   state.reload=async()=>{
-    const [loans,objects,shared]=await Promise.all([pages(api,base,"loans"),pages(api,"/objects","objects"),loadShared(api)]);
+    const [loans,objects,shared,bankOptions]=await Promise.all([pages(api,base,"loans"),pages(api,"/objects","objects"),
+      loadShared(api),pages(api,base+"/bank-options","banks")]);
     if(!state.active())return;
-    state.shared=shared;state.loans=loans;state.banks=objects.filter(object=>!object.archived&&["loan","mortgage"].includes(object.kind));
+    state.shared=shared;state.loans=loans;state.bankOptions=bankOptions;state.banks=objects.filter(object=>!object.archived&&["loan","mortgage"].includes(object.kind));
     if(state.snapshot)await state.load(state.snapshot.id);else render(state);
   };
   state.save=async(terms,revision=state.snapshot.revision)=>{
@@ -70,7 +79,7 @@ export async function showDistributedLoans(people,api,report,alive){
   if(state.active()&&state.loans.some(loan=>loan.id===id))await state.load(id);
 }
 function createForm(parent,state){
-  const available=state.banks.filter(bank=>!state.loans.some(loan=>loan.bank_object_id===bank.id));
+  const available=state.bankOptions;
   const people=state.people.filter(person=>!person.archived);
   if(!available.length||!people.length){
     const empty=node("div",undefined,"panel parameters stack");
@@ -82,7 +91,8 @@ function createForm(parent,state){
   }
   const options=[["","Выберите человека"],...people.map(person=>[person.id,person.label])];
   const el=form(parent,"dist-create","Новый распределённый кредит",el=>state.run(async()=>{
-    const v=fields(el),currency=v.currency;
+    const v=fields(el),opening=available.find(bank=>bank.id===v.bank_object_id)?.opening;
+    const currency=opening?.principal.currency??v.currency;
     const shares=[...rows.children].map(row=>({
       participant_id:row.querySelector("select").value,principal:money(row.querySelector("input").value,currency)
     }));
@@ -90,14 +100,15 @@ function createForm(parent,state){
       throw Error("Добавьте участников и укажите положительные доли.");
     if(new Set(shares.map(share=>share.participant_id)).size!==shares.length)
       throw Error("Участник указан несколько раз.");
-    const principal=money(v.principal,currency);
+    const principal=opening?.principal??money(v.principal,currency);
     if(shares.reduce((sum,share)=>sum+cents(share.principal.amount),0n)!==cents(principal.amount))
       throw Error("Сумма долей должна совпадать с суммой кредита.");
     const id=crypto.randomUUID();
     try{
       await state.api(base,{id,bank_object_id:v.bank_object_id,label:v.label,terms:{
-        owner:{owner_id:v.owner_id,loan:{principal,shares,annual_percent:decimal(v.annual_percent,8),
-          rate_changes:[],balance_on:v.balance_on,as_of:v.balance_on,day_count:v.day_count,payments:[]},
+        owner:{owner_id:v.owner_id,loan:{principal,shares,annual_percent:opening?.annual_percent??decimal(v.annual_percent,8),
+          rate_changes:opening?.rate_changes??[],balance_on:opening?.balance_on??v.balance_on,
+          as_of:opening?.balance_on??v.balance_on,day_count:opening?.day_count??v.day_count,payments:[]},
           advances:[],reimbursements:[]},movements:[]
       }});
       if(!state.active())return;
@@ -109,14 +120,26 @@ function createForm(parent,state){
   }));
   el.append(node("p","Укажите первоначальный основной долг без ранее начисленных процентов. Договорный заёмщик должен совпадать с карточкой банковского кредита.","muted-copy"));
   const grid=node("div",undefined,"grid");el.append(grid);
-  field(grid,"bank_object_id","Банковский кредит",{options:available.map(bank=>[bank.id,bank.label]),value:available[0].id});
+  const bank=field(grid,"bank_object_id","Банковский кредит",{options:available.map(bank=>[bank.id,bank.label]),value:available[0].id});
   field(grid,"label","Название").maxLength=120;
   field(grid,"owner_id","Основной заёмщик",{options});
-  field(grid,"currency","Валюта",{options:["RUB","BYN","KZT","USD","EUR"].map(c=>[c,c]),value:"RUB"});
-  field(grid,"principal","Первоначальный основной долг");
-  field(grid,"annual_percent","Годовая ставка, %");
-  field(grid,"balance_on","Дата начала расчёта",{type:"date",value:today()});
-  field(grid,"day_count","Начисление процентов",{options:[["actual_365_fixed","Факт / 365"],["actual_by_calendar_year","По календарному году"]],value:"actual_365_fixed"});
+  const currency=field(grid,"currency","Валюта",{options:["RUB","BYN","KZT","USD","EUR"].map(c=>[c,c]),value:"RUB"});
+  const principal=field(grid,"principal","Первоначальный основной долг");
+  const rate=field(grid,"annual_percent","Годовая ставка, %");
+  const date=field(grid,"balance_on","Дата начала расчёта",{type:"date",value:today()});
+  const basis=field(grid,"day_count","Начисление процентов",{options:[["actual_365_fixed","Факт / 365"],["actual_by_calendar_year","По календарному году"]],value:"actual_365_fixed"});
+  const openingHelp=node("p","","muted-copy");
+  function syncBank(){
+    const terms=available.find(item=>item.id===bank.value)?.opening;
+    currency.disabled=Boolean(terms);principal.readOnly=rate.readOnly=date.readOnly=Boolean(terms);
+    basis.disabled=Boolean(terms?.day_count);
+    currency.value=terms?.principal.currency??"RUB";principal.value=terms?.principal.amount??"";
+    rate.value=terms?.annual_percent??"";date.value=terms?.balance_on??today();
+    basis.value=terms?.day_count??"actual_365_fixed";
+    openingHelp.textContent=terms?"Условия взяты из банковской карточки. Здесь укажите только участников и доли.":
+      "Карточка банка пока без условий. Введите данные из договора.";
+  }
+  bank.addEventListener("change",syncBank);syncBank();el.append(openingHelp);
   const rows=node("div",undefined,"stack");rows.id="dist-shares";
   el.append(node("h4","Кому распределены деньги"),node("p","Заёмщик может не иметь собственной доли.","muted-copy"),rows);
   const add=()=>{
@@ -147,11 +170,9 @@ function details(parent,state){
   const snapshot=state.snapshot,terms=snapshot.terms,result=snapshot.result,owner=result.owner,bank=owner.loan;
   const currency=bank.bank_principal.currency,date=terms.owner.loan.as_of;
   const title=node("div",undefined,"panel-heading");
-  title.append(node("h2",snapshot.label),button("Обновить кредит",()=>state.run(()=>state.load(snapshot.id))),button("К списку",()=>state.run(async()=>{state.snapshot=null;await state.reload();})));
-  const context=new URLSearchParams(location.search),situation=context.get("situation");
-  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(situation??"")){
-    const back=node("a","← К ситуации");back.href="/cabinet?"+new URLSearchParams({situation,section:"distribution"})+"#situations";title.append(back);
-  }
+  title.append(node("h2",snapshot.label),button("Обновить кредит",()=>state.run(()=>state.load(snapshot.id))),button("К списку",()=>state.run(async()=>{state.snapshot=null;setSelectedLoan();await state.reload();})));
+  const returnToSituation=situationBackHref("distribution");
+  if(returnToSituation){const back=node("a","← К ситуации");back.href=returnToSituation;title.append(back);}
   parent.append(title,node("p","Расчёт на "+date+" · ревизия "+snapshot.revision+" · заёмщик: "+state.name(snapshot.borrower_id),"muted-copy"));
   const card=node("section",undefined,"panel parameters stack");card.id="dist-balances";
   metricGrid(card,[["Основной долг банку",formatMoney(bank.bank_principal)],

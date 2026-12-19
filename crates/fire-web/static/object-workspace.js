@@ -1,3 +1,4 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {formatMoney,metricGrid} from "./object-cards.js";
 import {renderPropertyPanel,mortgageTitle} from "./object-property.js";
 const $=id=>document.getElementById(id);
@@ -75,7 +76,7 @@ function summary(object){
     if(terms.annual_percent!==undefined)entries.push(["Исходная ставка",terms.annual_percent+"%",terms.months?terms.months+" мес. по исходным условиям":""]);
     const balance=r?.calculation_model!=="monthly_rate"?(r?.history?.estimated_principal??r?.outstanding_principal):null;
     if(balance)entries.push(["Расчётный основной долг",formatMoney(balance),"На "+(r.history?.as_of??r.as_of)]);
-    const today=new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+    const today=cabinetToday();
     const next=r?.payments?.find(p=>p.date>=today);
     if(next)entries.push(["Ближайший платёж",formatMoney(next.payment),next.date+" · прогноз"]);
     if(object.kind==="mortgage")node.append(el("p",mortgageTitle(object.mortgage_purpose)+(object.linked_property?" · "+object.linked_property.label:" · недвижимость не связана")));

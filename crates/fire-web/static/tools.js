@@ -1,19 +1,23 @@
 import {loanTools} from "./loan-tools.js";
-import {rememberInstruments,rememberInstrumentDetails,instrumentLabel} from "./bond-ui-common.js";
-import {mountPortfolioEditor,issueRequired,checkPortfolioIssueCurrency} from "./portfolio-editor.js";
+import {rememberInstruments,rememberInstrumentDetails,instrumentLabel,instrumentOption} from "./bond-ui-common.js";
+import {mountPortfolioEditor,issueRequired,checkPortfolioIssueCurrency,portfolioRows,showPortfolioLoad,savePortfolio} from "./portfolio-editor.js";
 import {mountBondWorkspace} from "./bond-workspace.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
-import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview} from "./calculator-ui.js";
+import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview, exactWhole, exactPercentBps} from "./calculator-ui.js";
 
 const form = document.querySelector("#tool-form");
 const fields = document.querySelector("#tool-fields");
 const summary = document.querySelector("#tool-output");
 const status = document.querySelector("#tool-status");
 const kind = form.elements.selected_tool;
-const namedPortfolio=result=>({...result,positions:result.positions.map(p=>({...p,instrument:instrumentLabel(p.instrument)}))});
+const namedPortfolio=result=>({...result,positions:result.positions.map(p=>({
+  ...p,instrument:p.instrument.startsWith("bond:")?instrumentOption(p.instrument,instrumentLabel(p.instrument)):p.instrument
+}))});
 const portfolioSave=document.querySelector("#portfolio-save-form");
 let signedIn=false;
 let portfolioDraft,newPortfolioId;
+const linkedPortfolioId=new URLSearchParams(location.search).get("portfolio");
+let portfolioLoad=linkedPortfolioId?"pending":"none";
 let portfolioReady;
 let portfolioEditor,portfolioEditorDraft;
 let refreshBondWorkspace=()=>{};
@@ -93,15 +97,14 @@ const tools = {
       ["changes","Стресс: месяц;общий бюджет этого месяца;новая годовая доходность %;новый дисконт %. Незаданные поля оставьте пустыми.","textarea","",true],
     ],
     input(v,c) {
-      const bps=value=>Math.round(Number(decimal(value))*100);
       return {principal:money(v.principal,c),loan_annual_percent:decimal(v.loan_rate),
-        loan_months:Number(v.loan_months),horizon_months:Number(v.horizon),
+        loan_months:exactWhole(v.loan_months,"Осталось платежей"),horizon_months:exactWhole(v.horizon,"Горизонт, месяцев"),
         extra_budget:money(v.extra,c),portfolio_annual_percent:decimal(v.return),
-        mixed_share_bps:bps(v.share),opening_reserve:money(v.reserve,c),
-        liquidation_haircut_bps:bps(v.haircut),allow_forced_sale:v.forced==="on",
+        mixed_share_bps:exactPercentBps(v.share,"Доля досрочно в смешанном варианте"),opening_reserve:money(v.reserve,c),
+        liquidation_haircut_bps:exactPercentBps(v.haircut,"Дисконт при продаже"),allow_forced_sale:v.forced==="on",
         changes:rows(v.changes).map(([month,budget="",rate="",haircut=""])=>({
-          month:Number(month),budget:budget===""?null:money(budget,c),
-          annual_percent:rate===""?null:decimal(rate),haircut_bps:haircut===""?null:bps(haircut),
+          month:exactWhole(month,"Месяц стресс-сценария"),budget:budget===""?null:money(budget,c),
+          annual_percent:rate===""?null:decimal(rate),haircut_bps:haircut===""?null:exactPercentBps(haircut,"Новый дисконт в стресс-сценарии"),
         }))};
     },
     render(r) {
@@ -125,7 +128,7 @@ const tools = {
       ["projected","Купоны или номинал заданы как прогноз","checkbox",false],
     ],
     input(v,c) {
-      return {settlement:v.settlement,nominal:money(v.nominal,c),quantity:Number(v.quantity),
+      return {settlement:v.settlement,nominal:money(v.nominal,c),quantity:exactWhole(v.quantity,"Количество"),
         clean_price_percent:decimal(v.clean),commission:money(v.commission,c),accrued_coupon_per_unit:money(v.accrued,c),
         projected_coupon:v.projected==="on",
         flows:rows(v.flows).map(([date,coupon,redemption])=>({date,coupon_per_unit:money(coupon,c),redemption_per_unit:money(redemption,c)}))};
@@ -157,12 +160,12 @@ const tools = {
       ["marks","Оценки · бумага;дата;цена;валюта (необязательно)","textarea","OFZ;2026-12-03;980",true],
     ],
     input(v,c) {
-      return {as_of:v.as_of,trades:rows(v.trades).map(([date,account,instrument,kind,quantity,price,fee,ccy],index)=>{
+      return {as_of:v.as_of,trades:portfolioRows(v.trades,"Операции",7).map(({cells:[date,account,instrument,kind,quantity,price,fee,ccy],line})=>{
         if(["redemption","amortization"].includes(kind)&&!instrument?.startsWith("bond:"))
-          throw Error("Строка "+(index+1)+": "+issueRequired);
+          throw Error("Операции, строка "+line+": "+issueRequired);
         checkPortfolioIssueCurrency(instrument,ccy||c);
         return {date,account,instrument,kind,quantity:decimal(quantity),price:money(price,ccy||c),fee:money(fee,ccy||c)};
-      }),marks:rows(v.marks).map(([instrument,date,price,ccy])=>{
+      }),marks:portfolioRows(v.marks,"Котировки",3).map(({cells:[instrument,date,price,ccy]})=>{
         checkPortfolioIssueCurrency(instrument,ccy||c);
         return {instrument,date,price:money(price,ccy||c)};
       })};
@@ -193,7 +196,7 @@ const tools = {
       const bonds=new Map();
       for (const [settlement,nominal,quantity,clean,accrued,commission,date,coupon,redemption] of rows(v.bonds)) {
         const key=[settlement,nominal,quantity,clean,accrued,commission].join(";");
-        const bond=bonds.get(key)??{settlement,nominal:money(nominal,c),quantity:Number(quantity),
+        const bond=bonds.get(key)??{settlement,nominal:money(nominal,c),quantity:exactWhole(quantity,"Количество облигаций"),
           clean_price_percent:decimal(clean),accrued_coupon_per_unit:money(accrued,c),commission:money(commission,c),flows:[]};
         bond.flows.push({date,coupon_per_unit:money(coupon,c),redemption_per_unit:money(redemption,c)});
         bonds.set(key,bond);
@@ -267,7 +270,7 @@ function renderFields() {
     if(type==="checkbox") {control.type=type;control.checked=value;label.prepend(control);return label;}
     if(type==="select") control.append(...(choices??currencies.map(code=>[code,code]))
       .map(([code,caption])=>new Option(caption,code)));
-    if(control.tagName==="INPUT") {control.type=type;if(type==="text") control.inputMode="decimal";}
+    if(control.tagName==="INPUT") {control.type=type==="integer"?"text":type;if(type==="text"||type==="integer")control.inputMode=type==="integer"?"numeric":"decimal";}
     control.value=value;
     control.required=!optional;
     label.append(control);
@@ -291,8 +294,11 @@ function renderFields() {
   showSave();
   if(autoTools.has(kind.value))queueCalculation();
   else summary.append(node("p","Заполните параметры и нажмите «Рассчитать».","calc-empty"));
+  updatePortfolioLoad();
 }
 
+function portfolioBlocked(){return kind.value==="portfolio"&&["pending","error"].includes(portfolioLoad);}
+function updatePortfolioLoad(){showPortfolioLoad(form,status,summary,portfolioBlocked(),portfolioLoad==="pending",loadSavedPortfolio);}
 function node(tag,text,className) {
   const element=document.createElement(tag);
   element.textContent=text;
@@ -395,7 +401,8 @@ async function fetchCalculation(name,payload,signal) {
   return result;
 }
 
-kind.addEventListener("change",()=>{
+function switchCalculator(){
+  if(kind.value===activeTool)return;
   // Keep the canonical form values during tool switches; not saved to browser storage.
   if(activeTool){
     const values=[...fields.querySelectorAll("[name]")].filter(f=>f.type!=="file").map(f=>[f.name,f.type==="checkbox"?f.checked:f.value]);
@@ -405,8 +412,6 @@ kind.addEventListener("change",()=>{
       summary:portfolioReady?[...summary.childNodes]:[],status:portfolioReady?status.textContent:""
     };
   }
-  const url=new URL(location.href);url.searchParams.set("tool",kind.value);
-  history.replaceState(null,"",url);
   renderFields();
   if(calculatorDrafts.has(kind.value)){
     for(const [name,value] of calculatorDrafts.get(kind.value)){
@@ -426,10 +431,25 @@ kind.addEventListener("change",()=>{
     }
   }else if(kind.value==="portfolio"&&portfolioDraft){
     showSavedPortfolio();
-  }else if(kind.value==="portfolio"&&toolQuery.get("new")==="1"){
+  }else if(kind.value==="portfolio"&&new URLSearchParams(location.search).get("new")==="1"){
     fillPortfolio({as_of:new Date().toISOString().slice(0,10),trades:[],marks:[]});
     refreshBondWorkspace();
   }
+}
+function currentTool(query){
+  const requested=query.get("tool");
+  return requested&&Object.hasOwn(tools,requested)?requested:
+    query.has("portfolio")?"portfolio":"loan-schedule";
+}
+kind.addEventListener("change",()=>{
+  if(kind.value===activeTool)return;
+  const url=new URL(location.href);url.searchParams.set("tool",kind.value);
+  history.pushState(null,"",url);
+  switchCalculator();
+});
+window.addEventListener("popstate",()=>{
+  kind.value=currentTool(new URLSearchParams(location.search));
+  switchCalculator();
 });
 
 function showSave() {
@@ -448,6 +468,7 @@ form.addEventListener("input",()=>{
 });
 form.addEventListener("submit",async event=>{
   event.preventDefault();
+  if(portfolioBlocked())return;
   clearTimeout(recalcTimer);
   const values=Object.fromEntries(new FormData(form));
   const name=kind.value,revision=inputRevision,sequence=++requestSequence;
@@ -461,7 +482,7 @@ form.addEventListener("submit",async event=>{
   try {
     let payload;
     const invalidEditor=form.querySelector("[data-row-editor][data-invalid]");
-    if(invalidEditor)throw new Error("Исправьте лишние столбцы в редакторе записей.");
+    if(invalidEditor)throw new Error(invalidEditor.dataset.invalid||"Исправьте записи в редакторе.");
     try { payload=tool.input(values,values.currency); }
     catch (error) { throw new Error(error instanceof TypeError ? "Проверьте заполнение параметров." : error.message); }
     const result=await fetchCalculation(name,payload,controller.signal);
@@ -486,9 +507,8 @@ form.addEventListener("submit",async event=>{
     if(sequence===requestSequence)submit.disabled=false;
   }
 });
-const toolQuery=new URLSearchParams(location.search),requestedTool=toolQuery.get("tool");
-if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
-else if (toolQuery.has("portfolio")) kind.value="portfolio";
+const toolQuery=new URLSearchParams(location.search);
+kind.value=currentTool(toolQuery);
 refreshCatalog=mountCalculatorCatalog(form);
 refreshBondWorkspace=mountBondWorkspace(form,()=>portfolioDraft);
 renderFields();
@@ -502,15 +522,20 @@ fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
   showSave();
 }).catch(()=>{});
 
-const portfolioId=new URLSearchParams(location.search).get("portfolio");
-if (portfolioId) {
-  fetch("/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolioId)).then(async response=>{
-    if (!response.ok) throw new Error("Портфель недоступен. Проверьте вход в кабинет.");
+if(linkedPortfolioId)loadSavedPortfolio();
+
+async function loadSavedPortfolio(){
+  portfolioLoad="pending";updatePortfolioLoad();
+  try{
+    const response=await fetch("/api/v1/cabinet/portfolios/"+encodeURIComponent(linkedPortfolioId));
+    if(!response.ok)throw Error();
     portfolioDraft=await response.json();
     rememberInstruments(portfolioDraft.instrument_names);
     rememberInstrumentDetails(portfolioDraft.instrument_details);
-    if(kind.value==="portfolio"&&!calculatorDrafts.has("portfolio"))showSavedPortfolio();
-  }).catch(error=>{if(kind.value==="portfolio"){status.dataset.error="";status.textContent=error.message;}});
+    portfolioLoad="ready";calculatorDrafts.delete("portfolio");
+    updatePortfolioLoad();
+    if(kind.value==="portfolio"){status.textContent="";status.removeAttribute("data-error");showSavedPortfolio();}
+  }catch{portfolioLoad="error";updatePortfolioLoad();}
 }
 
 function showSavedPortfolio() {
@@ -539,18 +564,14 @@ portfolioSave.addEventListener("submit",async event=>{
     const request={input:portfolioReady,label:portfolioSave.elements.label.value,id:portfolioDraft?.id??(newPortfolioId??=crypto.randomUUID()),
       revision:portfolioDraft?.revision};
 
-    const response=await fetch("/api/v1/cabinet/portfolios",
-      {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
-    const result=await response.json();
-    if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
-    if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
+    const result=await savePortfolio(request);
     portfolioDraft={...request,revision:result.revision};newPortfolioId=undefined;
     const url=new URL(location.href);
     if(kind.value!=="portfolio")url.searchParams.set("tool",kind.value);
     url.searchParams.delete("new");url.searchParams.set("portfolio",portfolioDraft.id);
     history.replaceState(null,"",url);
     refreshBondWorkspace();
-    if(kind.value==="portfolio")status.textContent="Портфель сохранён в кабинете.";
+    if(kind.value==="portfolio"){status.removeAttribute("data-error");status.textContent="Портфель сохранён в кабинете.";}
   } catch(error) {status.dataset.error="";status.textContent=error.message;}
   finally {button.disabled=false;}
 });

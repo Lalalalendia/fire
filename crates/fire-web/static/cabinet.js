@@ -1,3 +1,4 @@
+import {cabinetDay} from "./cabinet-date.js";
 import {createJournalOperations} from "./journal-operations.js";
 import {createLedgerPlans} from "./ledger-plans.js";
 import {ledgerLabel} from "./bond-ui-common.js";
@@ -25,7 +26,8 @@ let operationAccounts = [];
 const newCategory = "new-category";
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
-const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
+const repeatedWrites = new Map();
+let refreshSeq = 0, calendarSeq = 0, valuationSeq = 0;
 const row = columns => {
   const element = document.createElement("tr");
   for (const column of columns) {
@@ -54,9 +56,12 @@ async function api(path, body) {
     throw error;
   }
   if (response.status === 204) return;
-  const data = await response.json().catch(() => ({}));
+  let data;
+  try { data = await response.json(); } catch {
+    if (response.ok) throw Error("Сервер не подтвердил результат. Повторите с теми же данными.");
+  }
   if (!response.ok) {
-    const error=new Error(data.error ?? "Не удалось выполнить операцию.");
+    const error=new Error(data?.error ?? "Не удалось выполнить операцию.");
     error.status=response.status;
     throw error;
   }
@@ -72,10 +77,32 @@ function showCode(code) {
   document.querySelector("#recovery-result").hidden = false;
 }
 
+function accountLabel(a, accounts=operationAccounts) {
+  const name=ledgerLabel(a.label);
+  return accounts.some(other=>other.id!==a.id && other.currency===a.currency && ledgerLabel(other.label)===name)
+    ? name+" · № "+a.id.slice(0,8) : name;
+}
+
+async function saveOnce(path, fields) {
+  const key=path+JSON.stringify(fields);
+  if(!repeatedWrites.has(key)) repeatedWrites.set(key,crypto.randomUUID());
+  try {
+    const data=await api(path,{...fields,request_id:repeatedWrites.get(key)});
+    if(!(path==="/plans" ? Array.isArray(data?.ids)&&data.ids.length : typeof data?.id==="string"))
+      throw Error("Сервер не подтвердил результат.");
+    repeatedWrites.delete(key);
+    return data;
+  } catch(error) {
+    if(!error.status || error.status>=500 || [408,429].includes(error.status))
+      throw Error("Запись не подтверждена. Повторите с теми же данными: дубля не будет.");
+    throw error;
+  }
+}
+
 function choices(select, accounts) {
   const previous = select.value;
   select.replaceChildren(new Option("Выбрать счёт", ""), ...accounts.map(a =>
-    new Option(ledgerLabel(a.label) + " · " + a.currency, a.id)));
+    new Option(accountLabel(a) + " · " + a.currency, a.id)));
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
@@ -142,7 +169,7 @@ async function operationCategory(fields) {
   }
   const known = (await api("/accounts")).find(a =>
     a.kind === fields.kind && a.currency === account.currency && a.label.toLowerCase() === label.toLowerCase());
-  const category = known ?? await api("/accounts", {kind:fields.kind, label, currency:account.currency});
+  const category = known ?? await saveOnce("/accounts", {kind:fields.kind, label, currency:account.currency});
   fields[target] = category.id;
 }
 
@@ -154,72 +181,94 @@ const journalPlans=createLedgerPlans({api,row,refresh,report,handleSubmit,normal
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
 async function refresh() {
+  const seq=++refreshSeq;
+  const loadStatus=document.querySelector("#journal-load-status");
   try {
-    const [accounts, operations, comparisons, plans, goals, portfolios, reminders] = await Promise.all([
-      api("/accounts"), api("/operations"), api("/comparisons"), api("/plans"), api("/goals"), api("/portfolios"), api("/reminders"),
-    ]);
+    const accounts = await api("/accounts");
+    if (seq!==refreshSeq) return;
     access.hidden = true;
     workspace.hidden = false;
     activity.activate();
-    document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
-      ledgerLabel(a.label), names[a.kind], a.currency, a.balance,
-    ])));
     operationAccounts = accounts;
-    if (workspace.classList.contains("movement-context")) {
-      choices(credit, accounts);
-      choices(debit, accounts);
-    }
+    document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
+      accountLabel(a), names[a.kind], a.currency, a.balance,
+    ])));
     const cashAccounts = accounts.filter(account => account.kind === "cash");
     choices(planForm.elements.account_id, cashAccounts);
     choices(exchangeForm.elements.pay_from, cashAccounts);
     choices(exchangeForm.elements.receive_to, cashAccounts);
-    const planRequest=journalPlans.load(operations);
-    followUps(plans);
-    showReminders(reminders);
-    document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
-      goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
-    ])));
-    journalOperations.replace(operations);
-    document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
-      const link=document.createElement("a");
-      link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
-      link.textContent="Открыть портфель";
-      return row([portfolio.label,portfolio.updated_at.slice(0,10),link]);
-    }));
-    document.querySelector("#comparison-rows").replaceChildren(...comparisons.map(c => {
-      const link = document.createElement("a");
-      link.textContent = "Открыть сравнение";
-      link.href = "/?saved=" + encodeURIComponent(c.id);
-      return row([c.label, c.calculation_version, link]);
-    }));
     movementContext.apply(accounts);
     updateOperationChoices();
     statementImport.applyAccounts(accounts);
     statementReview.applyAccounts(accounts);
-    const results = await Promise.allSettled([
-      showCalendar(Object.fromEntries(new FormData(calendarForm))),showValuation(),planRequest,
-    ]);
-    const failure = results.slice(1).find(result => result.status === "rejected");
-    if (failure?.reason?.unauthorized || results[0].reason?.unauthorized)
-      throw failure?.reason?.unauthorized ? failure.reason : results[0].reason;
-    if (failure) report(failure.reason.message, true);
+
+    const list = (path, id, render) => async () => {
+      const items=await api(path);
+      if(seq===refreshSeq) document.querySelector(id).replaceChildren(...items.map(render));
+    };
+    const tasks = [
+      ["операции", async()=>{const entries=await api("/operations");if(seq===refreshSeq)journalOperations.replace(entries);}, ()=>journalOperations.clear()],
+      ["платежи", ()=>journalPlans.load()],
+      ["ближайшие платежи", async()=>{const {count}=await api("/plans/agenda");if(seq===refreshSeq)followUps(count);},
+        ()=>{document.querySelector("#agenda-status").textContent="Не удалось загрузить количество ближайших платежей.";}],
+      ["напоминания", async()=>{const reminders=await api("/reminders");if(seq===refreshSeq)showReminders(reminders);}, ()=>showReminders([])],
+      ["цели", list("/goals","#goal-rows",goal=>row([goal.label,goal.starts_on+" — "+goal.ends_on,goal.earned+" "+goal.currency,goal.target+" "+goal.currency]))],
+      ["портфели", list("/portfolios","#portfolio-rows",portfolio=>{
+        const link=document.createElement("a");
+        link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
+        link.textContent="Открыть портфель";
+        return row([portfolio.label,portfolio.updated_at.slice(0,10),link]);
+      })],
+      ["сравнения", list("/comparisons","#comparison-rows",item=>{
+        const link=document.createElement("a");
+        link.href="/?saved="+encodeURIComponent(item.id);
+        link.textContent="Открыть сравнение";
+        return row([item.label,item.calculation_version,link]);
+      })],
+      ["календарь", ()=>showCalendar(Object.fromEntries(new FormData(calendarForm)))],
+      ["оценка капитала", showValuation],
+    ];
+    const errors=[];
+    await Promise.all(tasks.map(async ([name, load, clear])=>{
+      try { await load(); }
+      catch(error) {
+        if(seq!==refreshSeq) return;
+        if(error.unauthorized) throw error;
+        clear?.();
+        errors.push(name);
+        loadStatus.textContent="Не удалось загрузить: "+errors.join(", ")+". Остальные разделы доступны.";
+        loadStatus.hidden=false;
+      }
+    }));
+    if(seq===refreshSeq && errors.length===0) loadStatus.hidden=true;
   } catch (error) {
+    if (seq!==refreshSeq) return;
     if (!error.unauthorized) throw error;
-    activity.stop();
-    workspace.hidden = true;
-    access.hidden = false;
-    pendingOperation = undefined;
-    pendingExchange = undefined;
-    operationAccounts = [];
-    journalPlans.clear();
-    journalOperations.clear();
-    movementContext.clear();
-    updateOperationChoices();
-    operation.elements.happened_on.value = date.format(new Date());
-    statementImport.reset();
-    statementReview.reset();
-    hideCode();
+    clearWorkspace();
   }
+}
+
+function clearWorkspace() {
+  ++refreshSeq; ++calendarSeq; ++valuationSeq;
+  activity.stop();
+  workspace.hidden = true;
+  access.hidden = false;
+  pendingOperation = undefined;
+  pendingExchange = undefined;
+  repeatedWrites.clear();
+  operationAccounts = [];
+  for(const id of ["account-rows","goal-rows","portfolio-rows","comparison-rows","calendar-rows","capital-rows","reminders",
+    "agenda-status","calendar-status","capital-total","journal-load-status"])
+    document.getElementById(id).replaceChildren();
+  document.querySelector("#journal-load-status").hidden=true;
+  journalPlans.clear();
+  journalOperations.clear();
+  movementContext.clear();
+  updateOperationChoices();
+  operation.elements.happened_on.value = cabinetDay();
+  statementImport.reset();
+  statementReview.reset();
+  hideCode();
 }
 
 function handleSubmit(form, action) {
@@ -246,16 +295,22 @@ access.elements.mode.addEventListener("change", () => {
   access.elements.password.autocomplete = mode === "login" ? "current-password" : "new-password";
 });
 handleSubmit(access, async ({mode, ...fields}) => {
+  hideCode();
   activity.stop();
   const result = await api("/" + mode, fields);
   access.reset();
   access.elements.mode.dispatchEvent(new Event("change"));
-  await refresh();
   if (result.recovery_code) showCode(result.recovery_code);
+  await refresh();
 });
-handleSubmit(document.querySelector("#account-form"), async fields => {
-  await api("/accounts", fields);
-  document.querySelector("#account-form").reset();
+const accountForm=document.querySelector("#account-form");
+const accountName=accountForm.elements.label;
+accountName.addEventListener("input",()=>{
+  accountName.setCustomValidity([...accountName.value.trim()].length>120?"Укажите не больше 120 символов.":"");
+});
+handleSubmit(accountForm, async fields => {
+  await saveOnce("/accounts", fields);
+  accountForm.reset();
   await refresh();
   report("Счёт добавлен.");
 });
@@ -267,7 +322,7 @@ handleSubmit(operation, async fields => {
   movementContext.validate(fields);
   if (fields.credit === newCategory || fields.debit === newCategory) {
     if (!fields.label.trim()) throw new Error("Укажите название операции.");
-    if (fields.happened_on > date.format(new Date())) throw new Error("Для фактической операции укажите прошедшую или сегодняшнюю дату.");
+    if (fields.happened_on > cabinetDay()) throw new Error("Для фактической операции укажите прошедшую или сегодняшнюю дату.");
     if (Number(amount) > 1_000_000_000_000) throw new Error("Сумма операции превышает допустимый предел.");
     await operationCategory(fields);
   }
@@ -282,7 +337,7 @@ handleSubmit(operation, async fields => {
   const kind = operation.elements.kind.value;
   operation.reset();
   operation.elements.kind.value = kind;
-  operation.elements.happened_on.value = date.format(new Date());
+  operation.elements.happened_on.value = cabinetDay();
   try {
     await refresh();
     report("Операция записана.");
@@ -293,7 +348,7 @@ handleSubmit(operation, async fields => {
 
 document.querySelector("#logout").addEventListener("click", async () => {
   activity.stop();
-  try { await api("/logout", {}); await refresh(); report(); }
+  try { await api("/logout", {}); clearWorkspace(); report(); }
   catch (error) { if(!workspace.hidden)activity.activate();report(error.message, true); }
 });
 document.querySelector("#hide-code").addEventListener("click", hideCode);
@@ -304,13 +359,17 @@ function normalizedAmount(value) {
 }
 
 async function showCalendar(fields) {
+  const seq=++calendarSeq;
   const note = document.querySelector("#calendar-status");
   try {
+    if (fields.as_of > cabinetDay()) throw Error("Дата фактического остатка не может быть в будущем.");
     const {forecast} = await api("/calendar?" + new URLSearchParams(fields));
+    if(seq!==calendarSeq)return;
     document.querySelector("#calendar-rows").replaceChildren(...forecast.days.map(day =>
       row([day.date, day.currency, day.lowest.amount, day.closing.amount])));
     note.textContent = "";
   } catch (error) {
+    if(seq!==calendarSeq)return;
     document.querySelector("#calendar-rows").replaceChildren();
     note.textContent = "Календарь недоступен: " + error.message;
     if (error.unauthorized) throw error;
@@ -319,19 +378,41 @@ async function showCalendar(fields) {
 
 handleSubmit(planForm, async ({direction, ...fields}) => {
   const amount = normalizedAmount(fields.amount);
-  await api("/plans", {...fields, occurrences:Number(fields.occurrences), amount:direction === "out" ? "-" + amount : amount});
+  await saveOnce("/plans", {...fields, occurrences:Number(fields.occurrences), amount:direction === "out" ? "-" + amount : amount});
   planForm.elements.label.value = "";
   planForm.elements.amount.value = "";
   await refresh();
   report("План добавлен.");
 });
 handleSubmit(calendarForm, showCalendar);
+calendarForm.addEventListener("input",()=>{
+  ++calendarSeq;
+  document.querySelector("#calendar-rows").replaceChildren();
+  document.querySelector("#calendar-status").textContent=calendarForm.elements.as_of.value>cabinetDay()
+    ? "Дата фактического остатка не может быть в будущем." : "Период изменился. Обновите прогноз.";
+});
 
 async function showValuation() {
+  const seq=++valuationSeq;
   const values = valuationForm.elements;
   const query = new URLSearchParams({date:values.date.value, currency:values.currency.value,
     allow_older:String(values.allow_older.checked)});
-  const result = await api("/fx?" + query);
+  const total = document.querySelector("#capital-total");
+  const rows = document.querySelector("#capital-rows");
+  if(values.date.value>cabinetDay()){
+    total.textContent="Дата оценки капитала не может быть в будущем.";
+    rows.replaceChildren();
+    return;
+  }
+  let result;
+  try { result=await api("/fx?" + query); }
+  catch(error) {
+    if(seq!==valuationSeq)return;
+    total.textContent="Не удалось загрузить оценку: "+error.message;
+    rows.replaceChildren();
+    throw error;
+  }
+  if(seq!==valuationSeq)return;
   const number = new Intl.NumberFormat("ru", {style:"currency", currency:result.currency});
   document.querySelector("#capital-total").textContent = result.complete
     ? "Капитал на выбранную дату — " + number.format(result.total)
@@ -362,6 +443,12 @@ async function showValuation() {
 }
 
 handleSubmit(valuationForm, showValuation);
+valuationForm.addEventListener("input",()=>{
+  ++valuationSeq;
+  document.querySelector("#capital-rows").replaceChildren();
+  document.querySelector("#capital-total").textContent=valuationForm.elements.date.value>cabinetDay()
+    ? "Дата оценки капитала не может быть в будущем." : "Параметры изменились. Обновите оценку.";
+});
 handleSubmit(rateForm, async fields => {
   const rate = fields.rate.trim().replace(/\s/g,"").replace(",", ".");
   await api("/fx/manual", {...fields, rate});
@@ -386,7 +473,7 @@ handleSubmit(exchangeForm, async fields => {
   await api("/fx/exchange", {id:pendingExchange.id, ...request});
   pendingExchange = undefined;
   exchangeForm.reset();
-  exchangeForm.elements.happened_on.value = date.format(new Date());
+  exchangeForm.elements.happened_on.value = cabinetDay();
   await refresh();
   report("Обмен записан.");
 });
@@ -412,32 +499,30 @@ function showReminders(reminders) {
   }));
 }
 
-function followUps(plans) {
-  const max = date.format(Date.now()+7*86400000);
-  const transfers = plans.filter(plan=>plan.amount.startsWith("-") && Number(plan.remaining)>0 && plan.due_on<=max);
-  const text = transfers.length
-    ? "Ближайшие и просроченные платежи — " + transfers.length + "."
+function followUps(count) {
+  document.querySelector("#agenda-status").textContent=count
+    ? "Ближайшие и просроченные платежи — " + count + "."
     : "Платежи на ближайшие семь дней не запланированы.";
-  document.querySelector("#agenda-status").textContent=text;
 }
 
 handleSubmit(goalForm, async fields=>{
-  await api("/goals",{...fields,target:normalizedAmount(fields.target)});
+  await saveOnce("/goals",{...fields,target:normalizedAmount(fields.target)});
   goalForm.elements.label.value="";
   goalForm.elements.target.value="";
   await refresh();
   report("Цель добавлена.");
 });
 
-const today = date.format(new Date());
+const today = cabinetDay();
 operation.elements.happened_on.value = today;
 planForm.elements.due_on.value = today;
-calendarForm.elements.as_of.value = today;
-valuationForm.elements.date.value = today;
+calendarForm.elements.as_of.value = calendarForm.elements.as_of.max = today;
+valuationForm.elements.date.value = valuationForm.elements.date.max = today;
+operation.elements.happened_on.max = exchangeForm.elements.happened_on.max = today;
 rateForm.elements.starts_on.value = today;
 rateForm.elements.ends_on.value = today;
 goalForm.elements.starts_on.value = today;
-goalForm.elements.ends_on.value = date.format(Date.now()+30*86400000);
+goalForm.elements.ends_on.value = cabinetDay(30);
 exchangeForm.elements.happened_on.value = today;
-calendarForm.elements.through.value = date.format(Date.now() + 90 * 86400000);
+calendarForm.elements.through.value = cabinetDay(90);
 refresh().catch(error => report(error.message, true));

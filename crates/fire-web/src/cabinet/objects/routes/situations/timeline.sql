@@ -134,7 +134,7 @@ WITH members AS (
         'snapshot'::text AS category,'valuation'::text AS kind,'object'::text AS source,
         o.object_id::text AS source_id,o.revision AS source_revision,o.label,
         jsonb_build_object('value',jsonb_build_object('amount',v.amount::text,'currency',v.currency)) AS data
-    FROM objects o JOIN financial_object_valuations v ON v.profile_id=$1 AND v.object_id=o.object_id
+    FROM objects o JOIN eligible_financial_object_valuations v ON v.profile_id=$1 AND v.object_id=o.object_id
     WHERE o.valid_from<=v.valued_on AND (o.valid_until IS NULL OR v.valued_on<o.valid_until)
     UNION ALL
     SELECT w.effective_on,'ownership:'||o.object_id||':'||w.revision,'contract','ownership','object',

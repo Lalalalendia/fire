@@ -1,11 +1,30 @@
+mod creation;
+mod matches;
+
+use axum::Router;
 use axum::extract::{Json, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use chrono::{Days, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route(
+            "/api/v1/cabinet/plans",
+            get(super::list).post(creation::create),
+        )
+        .route("/api/v1/cabinet/plans/view", get(list))
+        .route(
+            "/api/v1/cabinet/plans/{id}/savings-interest",
+            post(creation::link_interest),
+        )
+        .merge(matches::routes())
+}
 
 #[derive(Deserialize)]
 pub(super) struct LedgerView {

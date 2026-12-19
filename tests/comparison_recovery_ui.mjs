@@ -96,6 +96,16 @@ for(const width of [375,1440]){
         assert.equal(await message("status"),"");
         assert.notEqual(await message("strategy-cards"),oldCards);
         await b.wait("!document.querySelector('#save-comparison').hidden","Save enabled for authenticated user");
+        await setInput("#save-form","label","Проверка восстановления");
+        await setInput("#strategy-form","reserve","45000");
+        assert.ok(await b.evaluate("document.querySelector('#save-form button').disabled"),"QA-35: changed inputs disable stale save");
+        assert.match(await message("save-status"),/Пересчитайте/);
+        await submit("#save-form");  // The handler must guard the keyboard/requestSubmit path as well.
+        assert.equal(await count(save),0);
+        assert.equal(await privateCount(),0);
+        await submit("#strategy-form");await settled();
+        assert.ok(await b.evaluate("!document.querySelector('#save-form button').disabled"),"Fresh calculation can be saved");
+        assert.equal(await message("save-status"),"");
         await arrange(allocation,"truncated");
         await submit("#allocation-form");
         await b.wait("!document.querySelector('#allocation-form button').disabled","Allocation settled");
@@ -113,6 +123,12 @@ for(const width of [375,1440]){
         assert.match(await message("save-status"),/Сохранение не подтверждено/);
         assert.equal(await count(save),2,"No automatic write retry");
         assert.equal(await privateCount(),1,"Actual record was committed once");
+        const savedReserve=await run(async()=>{
+            const list=await window.__recovery.original("/api/v1/cabinet/comparisons").then(r=>r.json());
+            const row=await window.__recovery.original("/api/v1/cabinet/comparisons/"+list[0].id).then(r=>r.json());
+            return Number(row.input.reserve.amount);
+        });
+        assert.equal(savedReserve,45000,"QA-35: persisted reserve is the new calculation, not the old snapshot");
         assert.ok(await b.evaluate("document.querySelector('#save-form button').disabled"));
         await submit("#save-form");
         assert.equal(await count(save),2,"Prevent duplicate while outcome is unknown");

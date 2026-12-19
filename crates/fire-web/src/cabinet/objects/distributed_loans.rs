@@ -11,6 +11,7 @@ use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
+use chrono::{NaiveDate, Utc};
 use fire_core::{DistributedCashResult, DistributedCashTerms, Money, calculate_distributed_cash};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -110,6 +111,34 @@ fn same_opening(old: &DistributedCashTerms, new: &DistributedCashTerms) -> bool 
         && opening_shares(old) == opening_shares(new)
 }
 
+fn confirmed_on(date: NaiveDate, today: NaiveDate) -> Result<(), ApiError> {
+    if date > today {
+        return Err(ApiError::Bad(
+            "Дата подтверждённого банковского платежа не может быть в будущем. Для будущего платежа используйте прогноз.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn confirm_new_payments(
+    old: Option<&DistributedCashTerms>,
+    new: &DistributedCashTerms,
+) -> Result<(), ApiError> {
+    let today = Utc::now().date_naive();
+    // Existing historical rows are never rewritten. On update any exact
+    // future-dated row already stored may survive, but cannot be added or edited.
+    let mut existing = old
+        .into_iter()
+        .flat_map(|terms| &terms.owner.loan.payments)
+        .filter(|payment| payment.date > today);
+    for payment in &new.owner.loan.payments {
+        if payment.date > today && !existing.any(|stored| stored == payment) {
+            confirmed_on(payment.date, today)?;
+        }
+    }
+    Ok(())
+}
+
 fn same_closed_contracts(old: &DistributedCashTerms, new: &DistributedCashTerms) -> bool {
     let a = &old.owner.loan;
     let b = &new.owner.loan;
@@ -187,14 +216,15 @@ pub(super) async fn create_in(
             "Рефинансирование требует отдельной операции.".into(),
         ));
     }
+    confirm_new_payments(None, &request.terms)?;
     let result = calculate(&request.terms)?;
     let borrower = person_id(&request.terms.owner.owner_id)?;
     let shares: BTreeSet<Uuid> = opening_shares(&request.terms)
         .keys()
         .map(|id| person_id(id))
         .collect::<Result<_, _>>()?;
-    let kind: String = sqlx::query_scalar(
-        "SELECT kind FROM financial_objects
+    let (kind, settings): (String, Option<DbJson<Value>>) = sqlx::query_as(
+        "SELECT kind,settings FROM financial_objects
          WHERE profile_id=$1 AND id=$2 AND NOT archived FOR SHARE",
     )
     .bind(profile)
@@ -207,6 +237,10 @@ pub(super) async fn create_in(
             "Выберите действующий банковский кредит.".into(),
         ));
     }
+    payment_preview::check_bank_terms(
+        settings.as_ref().map(|json| &json.0),
+        &request.terms.owner.loan,
+    )?;
     let mut persons = shares.clone();
     persons.insert(borrower);
     for id in persons {
@@ -309,6 +343,7 @@ async fn update(
             "Закрытые банковские договоры и операции рефинансирования неизменяемы.".into(),
         ));
     }
+    confirm_new_payments(Some(&old.0), &request.terms)?;
     let result = calculate(&request.terms)?;
     if !same_opening(&old.0, &request.terms) {
         return Err(ApiError::Bad(

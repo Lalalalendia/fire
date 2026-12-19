@@ -77,15 +77,44 @@ pub(super) async fn accounts(
     Ok(Json(json!(rows)))
 }
 
+#[derive(Deserialize)]
+pub(super) struct AccountRequest {
+    request_id: Option<Uuid>,
+    #[serde(flatten)]
+    account: NewAccount,
+}
+
 pub(super) async fn create_account(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
-    Json(request): Json<NewAccount>,
+    Json(request): Json<AccountRequest>,
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
     let mut tx = cabinet.pool.begin().await?;
-    let account = insert_account(&mut tx, owner, request).await?;
+    let r = request.account;
+    let payload = json!([
+        r.label.trim(),
+        r.currency,
+        r.kind,
+        r.person_id.unwrap_or(owner)
+    ]);
+    if let Some(response) =
+        super::journal_receipts::replay(&mut tx, owner, "account", request.request_id, &payload)
+            .await?
+    {
+        return Ok(Json(response));
+    }
+    let account = insert_account(&mut tx, owner, r).await?;
+    super::journal_receipts::save(
+        &mut tx,
+        owner,
+        "account",
+        request.request_id,
+        &payload,
+        &account,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(account))
 }
@@ -138,6 +167,9 @@ pub(super) async fn operations(
         ) SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object(
             'reversed', import_operation_reversed(o.profile_id,o.id) OR EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=o.profile_id
                 AND p.reversal_operation_id IS NOT NULL AND (p.operation_id=o.id OR p.reversal_operation_id=o.id)),
+            'is_compensation', EXISTS(SELECT 1 FROM manual_journal_reversals r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id)
+                OR EXISTS(SELECT 1 FROM import_batch_operations r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id)
+                OR EXISTS(SELECT 1 FROM portfolio_trade_postings r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id),
             'can_reverse', journal_operation_can_reverse(o.profile_id,o.id),
             'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,

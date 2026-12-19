@@ -3,7 +3,7 @@ export function createStatementImport({api,row,refresh}){
   const importForm = document.querySelector("#import-form");
   const applyImport = document.querySelector("#apply-import");
   let previewed;
-  let importRevision=0, importBusy=false, importUncertain=false;
+  let fileRevision=0, importRevision=0, importBusy=false, importUncertain=false;
   const importSubmit=importForm.querySelector('button[type="submit"]');
   const importFile=document.querySelector("#import-file");
   const importRows=document.querySelector("#import-rows");
@@ -157,20 +157,29 @@ export function createStatementImport({api,row,refresh}){
   importFile.addEventListener("change",async event=>{
     const file=event.target.files[0];
     if(!file||importBusy||importUncertain)return;
-    clearImport();resetColumns();importForm.elements.csv.value="";
+    const fileToken=++fileRevision;
     const revision=importRevision;
-    if(file.size>48*1024){importFile.value="";reportImport("Файл CSV должен быть не больше 48 КиБ.",true);return;}
+    if(file.size>48*1024){importFile.value="";importSubmit.disabled=false;applyImport.disabled=false;reportImport("Файл CSV должен быть не больше 48 КиБ. Введённый текст сохранён.",true);return;}
     importSubmit.disabled=true;
+    applyImport.disabled=true;
     reportImport("Читаем файл…");
     try{
       const csv=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-      if(revision!==importRevision)return;
+      if(revision!==importRevision||fileToken!==fileRevision||importBusy||importUncertain)return;
+      clearImport();resetColumns();
       importForm.elements.csv.value=csv;
       reportImport(mapped()?"Файл прочитан. Прочитайте колонки и выполните сопоставление.":
         "Файл прочитан. Проверьте источник и валюту, затем выполните предпросмотр.");
     }catch{
-      if(revision===importRevision)reportImport("Не удалось прочитать файл как UTF-8. Сохраните CSV в UTF-8.",true);
-    }finally{if(revision===importRevision)importSubmit.disabled=false;}
+      if(revision===importRevision&&fileToken===fileRevision){
+        importFile.value="";
+        reportImport("Не удалось прочитать файл как UTF-8. Введённый текст сохранён.",true);
+      }
+    }finally{
+      if(revision===importRevision&&fileToken===fileRevision&&!importBusy&&!importUncertain){
+        importSubmit.disabled=false;applyImport.disabled=false;
+      }
+    }
   });
   function importInput(){
     const f=Object.fromEntries(new FormData(importForm));

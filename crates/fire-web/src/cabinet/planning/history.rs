@@ -110,11 +110,20 @@ pub(in crate::cabinet) async fn reconcile(
     let owner = auth::profile(&cabinet, &headers).await?;
     let opening = input.bank_opening.normalize();
     let closing = input.bank_closing.normalize();
-    if input.from > input.through
-        || input.through > Utc::now().date_naive()
-        || [opening, closing].iter().any(|amount| {
-            amount.scale() > 2 || amount.abs() > Decimal::from(1_000_000_000_000_000u64)
-        })
+    let today = Utc::now().date_naive();
+    if input.from > today || input.through > today {
+        return Err(ApiError::Bad(
+            "Сверка выписки доступна только по сегодняшнюю дату.".into(),
+        ));
+    }
+    if input.from > input.through {
+        return Err(ApiError::Bad(
+            "Конец периода не может быть раньше начала.".into(),
+        ));
+    }
+    if [opening, closing]
+        .iter()
+        .any(|amount| amount.scale() > 2 || amount.abs() > Decimal::from(1_000_000_000_000_000u64))
     {
         return Err(ApiError::Bad(
             "Проверьте период и остатки выписки (не более двух знаков после разделителя).".into(),

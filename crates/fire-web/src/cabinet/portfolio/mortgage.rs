@@ -1,9 +1,10 @@
 //! Read-only, revision-bound scenario inputs from private saved objects.
+mod history;
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use fire_core::{
     BondDefinition, BondIncomeHolding, BondMortgageInput, BondMortgageIssue,
     BondMortgageWithholding, Currency, DatedLoanTerms, Money, OfzBudgetChange, OfzQuote,
@@ -20,6 +21,7 @@ use super::super::{ApiError, Cabinet, auth};
 #[derive(Deserialize)]
 pub(super) struct Selection {
     loan: Uuid,
+    as_of: Option<NaiveDate>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -46,6 +48,9 @@ struct Sources {
     loan_revision: i64,
     as_of: NaiveDate,
     loan: DatedLoanTerms,
+    opening_principal: Money,
+    opening_accrued_interest: Money,
+    verified_payment_dates: usize,
     holdings: Vec<BondIncomeHolding>,
     definitions: Vec<DefinitionRow>,
     cash_accounts: Vec<CashRow>,
@@ -88,6 +93,7 @@ async fn sources(
     owner: Uuid,
     id: Uuid,
     loan_id: Uuid,
+    requested_date: Option<NaiveDate>,
 ) -> Result<Sources, ApiError> {
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -117,18 +123,23 @@ async fn sources(
     .ok_or(ApiError::NotFound)?;
     let mut loan: DatedLoanTerms =
         serde_json::from_value(settings["terms"].clone()).map_err(|_| ApiError::Internal)?;
-    let as_of = loan.issued_on;
-    // Do not infer a current actual balance from payments in an old contract.
-    // The scenario starts on the saved original/statement balance date.
-    if !loan.prepayments.is_empty() {
+    let as_of = requested_date.unwrap_or(loan.issued_on);
+    if as_of < loan.issued_on
+        || (as_of > loan.issued_on && as_of > Utc::now().date_naive())
+    {
+        return Err(bad("Дата сценария вне подтверждаемого периода кредита."));
+    }
+    if as_of > loan.issued_on && portfolio.0.as_of < as_of {
         return Err(bad(
-            "Для этой редакции нужен кредит с исходным остатком и без отдельных досрочных взносов. История не пересчитывается как факт.",
+            "Сначала обновите дату оценки сохранённого портфеля до даты сценария.",
         ));
     }
     loan.as_of = Some(as_of);
     if loan.principal.currency != Currency::Rub {
         return Err(bad("Сравнение пока поддерживает только рублёвые кредиты."));
     }
+    let (opening_principal, opening_accrued_interest, verified_payment_dates) =
+        history::verify(&mut tx, owner, loan_id, &settings, &loan, as_of).await?;
     portfolio.0.as_of = as_of;
     let value =
         calculate_portfolio(&portfolio.0).map_err(|error| ApiError::Bad(error.to_string()))?;
@@ -215,6 +226,9 @@ async fn sources(
         loan_revision,
         as_of,
         loan,
+        opening_principal,
+        opening_accrued_interest,
+        verified_payment_dates,
         holdings,
         definitions,
         cash_accounts,
@@ -231,7 +245,7 @@ pub(super) async fn load(
     Query(selection): Query<Selection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
-    let source = sources(&cabinet, owner, id, selection.loan).await?;
+    let source = sources(&cabinet, owner, id, selection.loan, selection.as_of).await?;
     Ok(Json(json!({"token":source.token()?,"source":source})))
 }
 
@@ -245,6 +259,7 @@ struct Assumption {
 #[derive(Deserialize)]
 pub(super) struct Compare {
     loan: Uuid,
+    as_of: Option<NaiveDate>,
     token: String,
     horizon_months: u32,
     extra_budget: Money,
@@ -270,7 +285,7 @@ pub(super) async fn compare(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
-    let source = sources(&cabinet, owner, id, request.loan).await?;
+    let source = sources(&cabinet, owner, id, request.loan, request.as_of).await?;
     let token = source.token()?;
     if token != request.token {
         return Err(ApiError::Conflict);

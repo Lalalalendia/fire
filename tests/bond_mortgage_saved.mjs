@@ -57,3 +57,40 @@ await post(path,{...inputs,token:snap.token,reserve:m(1001)},422);
 await post("/bonds",{id:issueId,revision:1,definition:{...definition,name:"Новая версия"}});
 await post(path,{...inputs,token:snap.token},409);
 console.log("BOND-04 saved snapshot: same date, exact cash/reserve, owner isolation, stale revisions, no ledger changes.");
+
+// Reuse an existing contract, including a recorded extra payment. Missing or
+// late reconciliation must not be interpreted as a paid installment.
+const historyDate="2024-02-02";
+const existingLoan=await get("/objects/"+loanId);
+const historyTerms={...terms,prepayments:[{date:"2024-01-15",amount:m(500),mode:"reduce_term",status:"recorded"}]};
+await post("/objects/"+loanId,{revision:existingLoan.revision,label:"Ипотека",archived:false,
+  settings:{type:"dated_loan",loan_origin:"original",balance_on:day,terms:historyTerms}});
+const historyQuery=query+"&as_of="+historyDate;
+await get(historyQuery,422);
+const paymentCash=await post("/accounts",{kind:"cash",label:"Оплата ипотеки",currency:"RUB"});
+const expense=await post("/accounts",{kind:"expense",label:"Расход ипотеки",currency:"RUB"});
+await post("/operations",{id:randomUUID(),happened_on:day,label:"Пополнение",entries:[{account_id:paymentCash.id,amount:"10000"},{account_id:equity.id,amount:"-10000"}]});
+const revision=(await get("/objects/"+loanId)).revision;
+await post("/objects/"+loanId+"/schedule",{revision,account_id:paymentCash.id,starts_on:day});
+await get(historyQuery,422);
+const past=(await get("/plans")).filter(p=>p.label==="Ипотека"&&p.due_on<=historyDate);
+assert.equal(past.length,2);
+for(const plan of past){
+  const operation_id=randomUUID();
+  await post("/operations",{id:operation_id,happened_on:plan.due_on,label:"Оплата",entries:[
+    {account_id:paymentCash.id,amount:String(plan.amount)},{account_id:expense.id,amount:String(-Number(plan.amount))}]});
+  await post("/plans/"+plan.id+"/match",{operation_id,amount:String(-Number(plan.amount))});
+}
+const continued=await get(historyQuery);
+assert.equal(continued.source.verified_payment_dates,2);
+assert.equal(Number(continued.source.opening_principal.amount),7000);
+assert.equal(Number(continued.source.holdings[0].quantity),7);
+assert.equal(Number(continued.source.cash_accounts[0].balance.amount),1500);
+const beforeHistory=await get("/export");
+const resumed=await post(path,{...inputs,as_of:historyDate,token:continued.token,horizon_months:3});
+assert.equal(Number(resumed.result.opening_principal.amount),7000);
+assert.equal(resumed.result.paths[1].rows[0].date,"2024-03-01");
+assert.equal(Number(resumed.result.paths[1].rows[0].debt.amount),4500);
+assert.equal(Number(resumed.result.paths[1].rows[2].debt.amount),0);
+assert.deepEqual(await get("/export"),beforeHistory);
+console.log("BOND-04 saved historical mortgage: missing reconciliation rejected, recorded extra and past payments replayed without rewriting the contract.");

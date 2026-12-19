@@ -110,7 +110,7 @@ function mountSavedMortgage(getPortfolio,run){
   panel.append(el("summary","Ипотека и облигации — четыре стратегии"));
   const body=el("div","","stack"),fields={},assumptions=el("div","","stack"),sourceView=el("div","","stack"),resultView=el("div","","stack");
   sourceView.id="bond-mortgage-source";resultView.id="bond-mortgage-result";
-  let snapshot=null,portfolioKey=null,loaded=false;
+  let snapshot=null,portfolioKey=null,loaded=false,loanRows=[];
   function field(key,title,type="text",value="",choices=[]){
     const l=el("label",title),n=el(type==="select"?"select":"input");n.id="bond-mortgage-"+key;
     if(type==="select")n.append(...choices.map(([v,t])=>new Option(t,v)));
@@ -127,13 +127,19 @@ function mountSavedMortgage(getPortfolio,run){
     return "/portfolios/"+encodeURIComponent(p.id)+"/bond-mortgage";
   }
   async function loadLoans(){
-    const rows=await cabinet("/bond-mortgage-loans");
+    const rows=await cabinet("/bond-mortgage-loans");loanRows=rows;
     const previous=fields.loan.value;
     fields.loan.replaceChildren(new Option("Выберите сохранённый кредит",""),
       ...rows.map(r=>new Option(r.label+" · "+r.balance_on+" · "+fmt(r.principal),r.id)));
     fields.loan.value=previous;
     if(!fields.loan.value)fields.loan.value="";
-    loaded=true;clear();
+    loaded=true;setStart();clear();
+  }
+  function setStart(){
+    const loan=loanRows.find(r=>r.id===fields.loan.value),p=getPortfolio();
+    if(!loan){fields.start.value="";return;}
+    const evaluated=p?.input?.as_of;
+    fields.start.value=evaluated&&evaluated>=loan.balance_on&&evaluated<=today()?evaluated:loan.balance_on;
   }
   function uint(s,label,max){
     if(!/^\d+$/.test(s)||Number(s)>max)throw Error("Проверьте поле: "+label);
@@ -163,9 +169,10 @@ function mountSavedMortgage(getPortfolio,run){
   }
   const editors=[];
   function renderSource(source){
-    sourceView.replaceChildren(el("p","Дата исходного остатка: "+source.as_of+" · "+source.loan_label+" · "+fmt(source.loan.principal)),
+    sourceView.replaceChildren(el("p","Дата исходного остатка договора: "+source.loan.issued_on+" · дата сценария: "+source.as_of+" · "+source.loan_label),
+      el("p","Остаток основного долга: "+fmt(source.opening_principal)+" · начисленные проценты: "+fmt(source.opening_accrued_interest)+" · сверено дат платежей: "+source.verified_payment_dates),
       el("p","Портфель: "+source.portfolio_label+" · v"+source.portfolio_revision+"; кредит v"+source.loan_revision),
-      el("p","Это сценарий на указанную дату, а не автоматически подтверждённый текущий остаток долга."));
+      el("p","Сценарий продолжает исходный договор после сверенных платежей. Первый будущий платёж включает проценты за весь период от предыдущего расчёта банка."));
     const names=new Map(source.definitions.map(d=>["bond:"+d.id,d.definition.name]));
     if(source.holdings.length)sourceView.append(table(["Выпуск","Количество","Валюта"],source.holdings.map(h=>[names.get(h.instrument)??h.instrument,h.quantity,h.currency])));
     else sourceView.append(el("p","На эту дату нет облигаций."));
@@ -192,7 +199,8 @@ function mountSavedMortgage(getPortfolio,run){
   async function loadSource(){
     clear();if(!fields.loan.value)throw Error("Выберите кредит.");
     const p=path(),loan=fields.loan.value;
-    snapshot=await cabinet(p+"?loan="+encodeURIComponent(loan));renderSource(snapshot.source);
+    const date=day(fields.start.value);
+    snapshot=await cabinet(p+"?loan="+encodeURIComponent(loan)+"&as_of="+encodeURIComponent(date));renderSource(snapshot.source);
   }
   function showResult(response){
     const r=response.result,labels={prepay:"Досрочное погашение",invest:"Инвестирование",accumulate_and_close:"Накопление до закрытия",mixed:"Смешанная"};
@@ -219,7 +227,7 @@ function mountSavedMortgage(getPortfolio,run){
   async function compare(){
     resultView.replaceChildren();if(!snapshot)throw Error("Загрузите исходные данные.");
     const f=fields,m=(k,label)=>money(decimal(f[k].value,label),"RUB");
-    const response=await cabinet(path(),{loan:f.loan.value,token:snapshot.token,horizon_months:integer(f.horizon.value,"горизонт",600),
+    const response=await cabinet(path(),{loan:f.loan.value,as_of:snapshot.source.as_of,token:snapshot.token,horizon_months:integer(f.horizon.value,"горизонт",600),
       extra_budget:m("extra","дополнительный бюджет"),reserve:m("reserve","резерв"),
       mixed_share_bps:uint(f.share.value,"доля досрочного погашения (б.п.)",10000),
       include_cash:f.include_cash.checked,allow_bond_only:f.bond_only.checked,allow_forced_sale:f.forced.checked,
@@ -230,7 +238,7 @@ function mountSavedMortgage(getPortfolio,run){
   body.append(el("p","Расчёт использует сохранённый портфель и исходный остаток выбранного кредита. Средства считаются доступными для перевода между включёнными счетами. Операции не создаются."),
     field("loan","Кредит / ипотека","select","",[["","Выберите сохранённый кредит"]]),
     button("bond-mortgage-loans","Обновить список кредитов",()=>run(loadLoans)),
-    button("bond-mortgage-load","Загрузить исходные данные",()=>run(loadSource)),sourceView,
+    field("start","Дата начала сценария","date"),button("bond-mortgage-load","Загрузить исходные данные",()=>run(loadSource)),sourceView,
     field("horizon","Горизонт, месяцев","text","12"),field("extra","Дополнительный бюджет в месяц, ₽","text","0"),
     field("reserve","Резерв из включённых денег, ₽","text","0"),field("share","Доля досрочного погашения, б.п. (5000 = 50%)","text","5000"),
     field("include_cash","Включить свободные деньги брокерских счетов","checkbox",false),
@@ -238,7 +246,8 @@ function mountSavedMortgage(getPortfolio,run){
     field("coupons","В смешанном варианте направлять купоны в ипотеку","checkbox",false),assumptions);
   const calculate=button("bond-mortgage-calculate","Сравнить стратегии",()=>run(compare));
   calculate.disabled=true;fields.bond_only.parentElement.hidden=true;body.append(calculate,resultView);panel.append(body);
-  fields.loan.addEventListener("change",clear);
+  fields.loan.addEventListener("change",()=>{setStart();clear();});
+  fields.start.addEventListener("input",clear);
   body.addEventListener("input",()=>resultView.replaceChildren());
   panel.addEventListener("toggle",()=>{if(panel.open&&!loaded)run(loadLoans);});
   return {panel,refresh(kind){

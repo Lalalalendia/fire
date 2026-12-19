@@ -131,6 +131,7 @@ jobs:
           node tests/product_workspace_ui.mjs
           node tests/comparison_recovery_ui.mjs
           node tests/cabinet_restore.mjs seed
+          node tests/bond_restore.mjs seed
       - name: Restore the synthetic cabinet from a PostgreSQL backup
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -149,6 +150,7 @@ jobs:
           trap 'kill "$fire_pid" || true; rm -f "$fire_backup"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 -fsS "$FIRE_TEST_ORIGIN/ready"
           node tests/cabinet_restore.mjs verify
+          node tests/bond_restore.mjs verify
           node tests/ledger_reconciliation.mjs restore
       - name: Save synthetic UI screenshots
         if: ${{ always() }}
@@ -176,6 +178,11 @@ jobs:
           node tests/bond_mortgage.mjs
           node tests/bond_coverage.mjs
           node tests/bond_target.mjs
+          node tests/bond_excel_reference.mjs
+          node tests/bond_inverse_oracle.mjs
+          node tests/bond_resource_acceptance.mjs
+          docker exec fire-ci cat /proc/1/status | grep -E '^Vm(RSS|HWM):'
+          docker stats --no-stream --format 'BOND-06 resources: {{.CPUPerc}} {{.MemUsage}}' fire-ci
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

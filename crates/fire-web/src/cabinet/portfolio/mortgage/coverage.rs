@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{Assumption, bad, resolve_assumptions, selected_cash, sources};
 use crate::cabinet::{ApiError, Cabinet, auth};
 
-use crate::tools::BOND_REVERSE_SLOTS;
+use crate::tools::BOND_SCENARIO_SLOTS;
 
 #[derive(Deserialize)]
 pub(in crate::cabinet::portfolio) struct Cover {
@@ -50,9 +50,9 @@ pub(in crate::cabinet::portfolio) async fn cover(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
-    let slot = BOND_REVERSE_SLOTS
+    let slot = BOND_SCENARIO_SLOTS
         .try_acquire()
-        .map_err(|_| bad("Расчёт занят. Повторите запрос позже."))?;
+        .map_err(|_| ApiError::ScenarioBusy)?;
     let source = sources(
         &cabinet,
         owner,

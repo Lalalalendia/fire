@@ -23,7 +23,7 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 
-pub(crate) static BOND_REVERSE_SLOTS: Semaphore = Semaphore::const_new(2);
+pub(crate) static BOND_SCENARIO_SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) fn routes() -> Router {
     Router::new()
@@ -158,7 +158,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/bond-target",
             post(
                 |input: Result<Json<BondTargetInput>, JsonRejection>| async move {
-                    bounded_reverse(input, solve_bond_target).await
+                    bounded_bond_scenario(input, solve_bond_target).await
                 },
             ),
         )
@@ -166,7 +166,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/bond-coverage",
             post(
                 |input: Result<Json<BondCoverageInput>, JsonRejection>| async move {
-                    bounded_reverse(input, solve_bond_coverage).await
+                    bounded_bond_scenario(input, solve_bond_coverage).await
                 },
             ),
         )
@@ -174,7 +174,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/bond-mortgage",
             post(
                 |input: Result<Json<BondMortgageInput>, JsonRejection>| async move {
-                    calculation(input, compare_bond_mortgage)
+                    bounded_bond_scenario(input, compare_bond_mortgage).await
                 },
             ),
         )
@@ -236,7 +236,7 @@ pub(crate) fn routes() -> Router {
         )
 }
 
-async fn bounded_reverse<Input, Output>(
+async fn bounded_bond_scenario<Input, Output>(
     input: Result<Json<Input>, JsonRejection>,
     calculate: impl FnOnce(Input) -> Result<Output, CalculationError> + Send + 'static,
 ) -> Response
@@ -244,7 +244,7 @@ where
     Input: Send + 'static,
     Output: Serialize,
 {
-    let Ok(slot) = BOND_REVERSE_SLOTS.try_acquire() else {
+    let Ok(slot) = BOND_SCENARIO_SLOTS.try_acquire() else {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({"error":"Расчёт занят. Повторите запрос позже."})),

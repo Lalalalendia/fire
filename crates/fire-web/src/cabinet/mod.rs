@@ -204,6 +204,7 @@ pub(super) enum ApiError {
     Conflict,
     NotFound,
     Busy,
+    ScenarioBusy,
     Source,
     Internal,
 }
@@ -247,6 +248,10 @@ impl IntoResponse for ApiError {
             Self::Busy => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Повторите вход позже.".into(),
+            ),
+            Self::ScenarioBusy => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Расчёт занят. Повторите запрос позже.".into(),
             ),
             Self::Source => (
                 StatusCode::BAD_GATEWAY,

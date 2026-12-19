@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth};
+use crate::tools::BOND_SCENARIO_SLOTS;
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
@@ -349,6 +350,9 @@ pub(super) async fn compare(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
+    let slot = BOND_SCENARIO_SLOTS
+        .try_acquire()
+        .map_err(|_| ApiError::ScenarioBusy)?;
     let source = sources(
         &cabinet,
         owner,
@@ -386,10 +390,13 @@ pub(super) async fn compare(
         holdings: source.holdings.clone(),
         issues,
     };
-    let result = tokio::task::spawn_blocking(move || compare_bond_mortgage(input))
-        .await
-        .map_err(|_| ApiError::Internal)?
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
+    let result = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        compare_bond_mortgage(input)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)?
+    .map_err(|error| ApiError::Bad(error.to_string()))?;
     Ok(Json(json!({
         "token":token,"source":source,"included_cash":Money::new(total_cash,c),
         "reserve":request.reserve,"result":result,

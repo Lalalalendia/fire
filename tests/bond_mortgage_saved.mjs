@@ -25,7 +25,7 @@ const definition={name:"Частный выпуск",nominal:m(1000),nominal_on:
     {date:"2027-04-01",coupon_per_unit:m(50),redemption_per_unit:m(750)}]}};
 const issue=await post("/bonds",{id:issueId,definition});
 const trade={date:day,account:"Брокер",instrument:issue.instrument,kind:"opening_unknown",quantity:"3",price:m(0),fee:m(0)};
-await post("/portfolios",{id:portfolioId,label:"Портфель",input:{as_of:"2027-02-02",trades:[trade,{...trade,date:"2027-02-02",quantity:"4"}],marks:[]}});
+await post("/portfolios",{id:portfolioId,label:"Портфель",input:{as_of:"2027-02-02",trades:[trade,{...trade,date:"2027-02-02",kind:"buy",quantity:"4",price:m(900)}],marks:[]}});
 const path="/portfolios/"+portfolioId+"/bond-mortgage",query=path+"?loan="+loanId;
 await call("/bond-mortgage-loans",401);assert.equal((await get("/bond-mortgage-loans"))[0].id,loanId);
 await call(query,404,{cookie:other});

@@ -33,7 +33,7 @@ async function request(path,body){
   });
   const result=await response.json().catch(()=>({}));
   if(response.status===401)throw Error("Для личного справочника войдите в кабинет.");
-  if(response.status===409)throw Error("Версия изменилась. Загрузите выпуск заново перед правкой.");
+  if(response.status===409)throw Error("Исходные данные изменились. Загрузите их заново.");
   if(!response.ok)throw Error(result.error??("Ошибка HTTP "+response.status));
   return result;
 }
@@ -103,6 +103,148 @@ function forecastView(result){
   for(const r of result.unbound_accounts)out.append(el("p",r.broker_account+" · "+r.currency+": остаток неизвестен"));
   if(!result.cash_accounts.length&&!result.unbound_accounts.length)out.append(el("p","Нет привязанных счетов или открытых позиций."));
   return out;
+}
+// Saved mortgage scenarios use the same portfolio without posting any transactions.
+function mountSavedMortgage(getPortfolio,run){
+  const panel=el("details","","stack");panel.id="bond-mortgage";
+  panel.append(el("summary","Ипотека и облигации — четыре стратегии"));
+  const body=el("div","","stack"),fields={},assumptions=el("div","","stack"),sourceView=el("div","","stack"),resultView=el("div","","stack");
+  sourceView.id="bond-mortgage-source";resultView.id="bond-mortgage-result";
+  let snapshot=null,portfolioKey=null,loaded=false;
+  function field(key,title,type="text",value="",choices=[]){
+    const l=el("label",title),n=el(type==="select"?"select":"input");n.id="bond-mortgage-"+key;
+    if(type==="select")n.append(...choices.map(([v,t])=>new Option(t,v)));
+    else n.type=type;
+    if(type==="checkbox")n.checked=value===true;
+    else n.value=value;
+    l.append(n);fields[key]=n;return l;
+  }
+  function clear(){
+    snapshot=null;sourceView.replaceChildren();assumptions.replaceChildren();resultView.replaceChildren();calculate.disabled=true;
+  }
+  function path(){
+    const p=getPortfolio();if(!p?.id||!p.revision)throw Error("Сначала сохраните портфель.");
+    return "/portfolios/"+encodeURIComponent(p.id)+"/bond-mortgage";
+  }
+  async function loadLoans(){
+    const rows=await cabinet("/bond-mortgage-loans");
+    const previous=fields.loan.value;
+    fields.loan.replaceChildren(new Option("Выберите сохранённый кредит",""),
+      ...rows.map(r=>new Option(r.label+" · "+r.balance_on+" · "+fmt(r.principal),r.id)));
+    fields.loan.value=previous;
+    if(!fields.loan.value)fields.loan.value="";
+    loaded=true;clear();
+  }
+  function uint(s,label,max){
+    if(!/^\d+$/.test(s)||Number(s)>max)throw Error("Проверьте поле: "+label);
+    return Number(s);
+  }
+  function quotes(raw){
+    return raw.split("\n").map(x=>x.trim()).filter(Boolean).map(line=>{
+      const parts=line.split(";").map(x=>x.trim());
+      if(parts.length!==7)throw Error("Котировка: месяц;цена;НКД;комиссия покупки;расход продажи;лимит покупки;лимит продажи.");
+      const [month,clean,nkd,buy,sell,bl,sl]=parts;
+      const m=(s,label)=>money(decimal(s,label),"RUB");
+      return {month:integer(month,"месяц котировки",600),clean_per_unit:m(clean,"цена"),accrued_per_unit:m(nkd,"НКД"),
+        buy_fee_per_lot:m(buy,"комиссия покупки"),sale_cost_per_lot:m(sell,"расход продажи"),
+        buy_limit_lots:uint(bl,"лимит покупки",1000000),sell_limit_lots:uint(sl,"лимит продажи",1000000)};
+    });
+  }
+  function withholding(raw){
+    const result={};
+    for(const line of raw.split("\n").map(x=>x.trim()).filter(Boolean)){
+      const parts=line.split(";").map(x=>x.trim());
+      if(parts.length!==2)throw Error("Удержание: дата;сумма на одну бумагу.");
+      const [date,amount]=parts;day(date);
+      if(Object.hasOwn(result,date))throw Error("Повтор даты удержания.");
+      result[date]=money(decimal(amount,"удержание"),"RUB");
+    }
+    return result;
+  }
+  const editors=[];
+  function renderSource(source){
+    sourceView.replaceChildren(el("p","Дата исходного остатка: "+source.as_of+" · "+source.loan_label+" · "+fmt(source.loan.principal)),
+      el("p","Портфель: "+source.portfolio_label+" · v"+source.portfolio_revision+"; кредит v"+source.loan_revision),
+      el("p","Это сценарий на указанную дату, а не автоматически подтверждённый текущий остаток долга."));
+    const names=new Map(source.definitions.map(d=>["bond:"+d.id,d.definition.name]));
+    if(source.holdings.length)sourceView.append(table(["Выпуск","Количество","Валюта"],source.holdings.map(h=>[names.get(h.instrument)??h.instrument,h.quantity,h.currency])));
+    else sourceView.append(el("p","На эту дату нет облигаций."));
+    if(source.cash_accounts.length)sourceView.append(table(["Денежный счёт","Остаток на дату"],source.cash_accounts.map(r=>[r.broker_account,fmt(r.balance)])));
+    for(const [name,ccy] of source.unbound_accounts)sourceView.append(el("p",name+" · "+ccy+": остаток неизвестен."));
+    if(source.other_positions)sourceView.append(el("p","Других позиций вне облигаций: "+source.other_positions+". Их исключение требует явного выбора."));
+    if(source.margin_linked)sourceView.append(el("p","Маржинальный портфель не поддерживается в этой редакции."));
+    assumptions.replaceChildren();editors.length=0;
+    for(const d of source.definitions){
+      const section=el("details","","stack"),qLabel=el("label","Котировки: месяц;цена за бумагу;НКД за бумагу;комиссия за лот;расход продажи за лот;лимит покупки лотов;лимит продажи лотов"),
+        q=el("textarea"),taxLabel=el("label","Удержания"),tax=el("select"),taxRowsLabel=el("label","Дата;удержание на бумагу"),taxRows=el("textarea");
+      section.append(el("summary",d.definition.name+" · v"+d.revision));q.placeholder="1;950;10;0;0;100;100";qLabel.append(q);
+      tax.append(new Option("До налогов — удержания не моделируются","before_tax"),new Option("Явные удержания по датам","explicit"));
+      taxLabel.append(tax);taxRowsLabel.append(taxRows);taxRowsLabel.hidden=true;
+      tax.addEventListener("change",()=>{taxRowsLabel.hidden=tax.value!=="explicit";});
+      section.append(el("p","Без котировки в месяце покупка и продажа недоступны; рыночная оценка может быть неизвестной."),qLabel,taxLabel,taxRowsLabel);
+      assumptions.append(section);editors.push({instrument:"bond:"+d.id,q,tax,taxRows});
+    }
+    fields.bond_only.parentElement.hidden=!source.other_positions;
+    fields.bond_only.checked=false;fields.reserve.value="0";
+    fields.include_cash.checked=true;
+    calculate.disabled=source.margin_linked;
+  }
+  async function loadSource(){
+    clear();if(!fields.loan.value)throw Error("Выберите кредит.");
+    const p=path(),loan=fields.loan.value;
+    snapshot=await cabinet(p+"?loan="+encodeURIComponent(loan));renderSource(snapshot.source);
+  }
+  function showResult(response){
+    const r=response.result,labels={prepay:"Досрочное погашение",invest:"Инвестирование",accumulate_and_close:"Накопление до закрытия",mixed:"Смешанная"};
+    resultView.replaceChildren(el("h3","Сравнение четырёх стратегий"),
+      el("p","Начальный денежный остаток: "+fmt(response.included_cash)+" · из него резерв: "+fmt(response.reserve)),
+      el("p","Общий базовый месячный бюджет: "+fmt(r.normal_budget)+". При кассовом разрыве путь прекращается; конечный капитал сравним только на одном горизонте."),
+      table(["Стратегия","Закрытие (месяц)","Разрыв (месяц)","Последняя дата","Долг","Деньги","Капитал"],
+        r.paths.map(p=>{const x=p.rows.at(-1);return [labels[p.strategy],p.closed_month??"—",p.first_shortfall??"—",x?.date??"—",fmt(x?.debt),fmt(x?.cash),fmt(x?.net_worth)];})));
+    const detail=el("div","","stack"),select=el("select"),label=el("label","Помесячный расчёт"),pageLabel=el("p");let page=0;
+    select.append(...r.paths.map((p,i)=>new Option(labels[p.strategy],String(i))));label.append(select);
+    const previous=button("bond-mortgage-prev","Предыдущие 12 месяцев",()=>{page--;render();});
+    const next=button("bond-mortgage-next","Следующие 12 месяцев",()=>{page++;render();});
+    function render(){
+      const rows=r.paths[Number(select.value)].rows;page=Math.max(0,Math.min(page,Math.max(0,Math.ceil(rows.length/12)-1)));
+      pageLabel.textContent="Месяцы "+(page*12+1)+"–"+Math.min(rows.length,(page+1)*12)+" из "+rows.length;
+      previous.disabled=page===0;next.disabled=(page+1)*12>=rows.length;
+      detail.replaceChildren(table(["Дата","Платёж","Проценты","Досрочно","Долг","Непогашенные проценты","Деньги","Резерв","Ликвидность","Капитал"],
+        rows.slice(page*12,(page+1)*12).map(x=>[x.date,fmt(x.paid),fmt(x.interest),
+          minorText(cents(x.extra_payment)+cents(x.coupon_prepayment)+cents(x.payoff),"RUB"),fmt(x.debt),fmt(x.unpaid_interest),fmt(x.cash),fmt(x.reserve),fmt(x.liquidation_available),fmt(x.net_worth)])));
+    }
+    select.addEventListener("change",()=>{page=0;render();});
+    resultView.append(label,pageLabel,previous,next,detail);render();
+  }
+  async function compare(){
+    resultView.replaceChildren();if(!snapshot)throw Error("Загрузите исходные данные.");
+    const f=fields,m=(k,label)=>money(decimal(f[k].value,label),"RUB");
+    const response=await cabinet(path(),{loan:f.loan.value,token:snapshot.token,horizon_months:integer(f.horizon.value,"горизонт",600),
+      extra_budget:m("extra","дополнительный бюджет"),reserve:m("reserve","резерв"),
+      mixed_share_bps:uint(f.share.value,"доля досрочного погашения (б.п.)",10000),
+      include_cash:f.include_cash.checked,allow_bond_only:f.bond_only.checked,allow_forced_sale:f.forced.checked,
+      mixed_coupons_to_loan:f.coupons.checked,issues:editors.map(e=>({instrument:e.instrument,quotes:quotes(e.q.value),
+        withholding:e.tax.value==="explicit"?{kind:"explicit",per_payment:withholding(e.taxRows.value)}:{kind:"before_tax"}}))});
+    showResult(response);
+  }
+  body.append(el("p","Расчёт использует сохранённый портфель и исходный остаток выбранного кредита. Средства считаются доступными для перевода между включёнными счетами. Операции не создаются."),
+    field("loan","Кредит / ипотека","select","",[["","Выберите сохранённый кредит"]]),
+    button("bond-mortgage-loans","Обновить список кредитов",()=>run(loadLoans)),
+    button("bond-mortgage-load","Загрузить исходные данные",()=>run(loadSource)),sourceView,
+    field("horizon","Горизонт, месяцев","text","12"),field("extra","Дополнительный бюджет в месяц, ₽","text","0"),
+    field("reserve","Резерв из включённых денег, ₽","text","0"),field("share","Доля досрочного погашения, б.п. (5000 = 50%)","text","5000"),
+    field("include_cash","Включить свободные деньги брокерских счетов","checkbox",false),
+    field("bond_only","Исключить другие ценные бумаги","checkbox",false),field("forced","Разрешить вынужденную продажу","checkbox",false),
+    field("coupons","В смешанном варианте направлять купоны в ипотеку","checkbox",false),assumptions);
+  const calculate=button("bond-mortgage-calculate","Сравнить стратегии",()=>run(compare));
+  calculate.disabled=true;fields.bond_only.parentElement.hidden=true;body.append(calculate,resultView);panel.append(body);
+  fields.loan.addEventListener("change",clear);
+  body.addEventListener("input",()=>resultView.replaceChildren());
+  panel.addEventListener("toggle",()=>{if(panel.open&&!loaded)run(loadLoans);});
+  return {panel,refresh(kind){
+    panel.hidden=kind!=="portfolio";const p=getPortfolio(),key=p?.id+":"+p?.revision;
+    if(portfolioKey!==key){portfolioKey=key;clear();}
+  }};
 }
 export function mountBondWorkspace(form,getPortfolio){
   const panel=el("details","","panel parameters stack");panel.id="bond-workspace";
@@ -311,12 +453,13 @@ export function mountBondWorkspace(form,getPortfolio){
     field("through","До даты включительно","date"),
     button("bond-forecast","Обновить прогноз портфеля",()=>run(loadForecast)),forecastOut);
   fields.through.addEventListener("input",()=>forecastOut.replaceChildren());
-  body.append(msg,controls,definition,preview,purchase,forecast);form.closest(".calc-workspace").before(panel);
+  const mortgage=mountSavedMortgage(getPortfolio,run);
+  body.append(msg,controls,definition,preview,purchase,forecast,mortgage.panel);form.closest(".calc-workspace").before(panel);
   fresh();
   panel.addEventListener("toggle",()=>{if(panel.open&&!loaded)run(()=>loadList());});
   return ()=>{
     const kind=form.elements.selected_tool.value;panel.hidden=!["bond","portfolio"].includes(kind);
-    forecast.hidden=kind!=="portfolio";sync();
+    forecast.hidden=kind!=="portfolio";sync();mortgage.refresh(kind);
     const p=getPortfolio(),start=p?.input?.as_of||form.elements.as_of?.value||today();
     const context=(p?.id??"draft")+":"+start;
     if(forecastContext!==context){fields.through.value=nextYear(start);forecastContext=context;}

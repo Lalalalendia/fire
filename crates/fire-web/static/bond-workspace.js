@@ -400,7 +400,10 @@ function mountSavedMortgage(getPortfolio,run){
   calculate.disabled=true;fields.bond_only.parentElement.hidden=true;body.append(calculate,resultView,coveragePanel);panel.append(body);
   fields.loan.addEventListener("change",()=>{setStart();clear();});
   fields.start.addEventListener("input",clear);
-  body.addEventListener("input",()=>{resultView.replaceChildren();coverageOut.replaceChildren();});
+  body.addEventListener("input",event=>{
+    if(resultView.contains(event.target)||coverageOut.contains(event.target))return;
+    resultView.replaceChildren();coverageOut.replaceChildren();
+  });
   panel.addEventListener("toggle",()=>{if(panel.open&&!loaded)run(loadLoans);});
   return {panel,refresh(kind){
     panel.hidden=kind!=="portfolio";const p=getPortfolio(),key=p?.id+":"+p?.revision;

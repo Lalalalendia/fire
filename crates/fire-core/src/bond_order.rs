@@ -48,7 +48,9 @@ pub fn calculate_bond_order(input: BondOrderInput) -> Result<BondOrder, Calculat
     })?;
     let nominal = schedule
         .current_nominal
-        .ok_or(CalculationError::InvalidTerms("неизвестный текущий номинал"))?
+        .ok_or(CalculationError::InvalidTerms(
+            "неизвестный текущий номинал",
+        ))?
         .checked(c, "номинал")?;
     let accrued = input
         .accrued_coupon_per_unit

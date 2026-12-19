@@ -49,9 +49,10 @@ impl Trade {
 
     pub fn inventory_change(&self) -> Option<Decimal> {
         match self.kind {
-            TradeKind::Buy | TradeKind::BuyTotal | TradeKind::Opening | TradeKind::OpeningUnknown => {
-                Some(self.quantity)
-            }
+            TradeKind::Buy
+            | TradeKind::BuyTotal
+            | TradeKind::Opening
+            | TradeKind::OpeningUnknown => Some(self.quantity),
             TradeKind::Sell | TradeKind::Redemption => Some(-self.quantity),
             // A zero inventory change still participates in basis ordering and reversal guards.
             TradeKind::Amortization => Some(Decimal::ZERO),

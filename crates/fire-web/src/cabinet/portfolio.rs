@@ -7,9 +7,10 @@ mod reconciliation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Router;
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
+use chrono::{DateTime, Utc};
 use fire_core::{PortfolioInput, calculate_portfolio};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +24,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         .merge(bonds::routes())
         .merge(mortgage::routes())
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
+        .route("/api/v1/cabinet/portfolios/standalone", get(standalone))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(
             "/api/v1/cabinet/portfolios/{id}/cash-account",
@@ -122,6 +124,48 @@ pub(super) async fn list(
     .fetch_all(&cabinet.pool)
     .await?;
     Ok(Json(json!(rows)))
+}
+
+#[derive(Deserialize)]
+struct PortfolioPage {
+    after_time: Option<DateTime<Utc>>,
+    after_id: Option<Uuid>,
+}
+
+async fn standalone(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Query(page): Query<PortfolioPage>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    if page.after_time.is_some() != page.after_id.is_some() {
+        return Err(ApiError::Bad(
+            "Неполная ссылка на страницу портфелей.".into(),
+        ));
+    }
+    let mut rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',p.id,'label',p.label,'updated_at',p.updated_at)
+         FROM private_portfolios p
+         WHERE p.profile_id=$1 AND NOT EXISTS (
+           SELECT 1 FROM financial_portfolio_objects o
+           WHERE o.profile_id=p.profile_id AND o.portfolio_id=p.id
+         )
+         AND ($2::timestamptz IS NULL OR p.updated_at<$2 OR (p.updated_at=$2 AND p.id>$3::uuid))
+         ORDER BY p.updated_at DESC,p.id LIMIT 25",
+    )
+    .bind(owner)
+    .bind(page.after_time)
+    .bind(page.after_id)
+    .fetch_all(&cabinet.pool)
+    .await?;
+    let next = if rows.len() > 24 {
+        rows.pop();
+        rows.last()
+            .map(|r| json!({"time":r["updated_at"],"id":r["id"]}))
+    } else {
+        None
+    };
+    Ok(Json(json!({"portfolios":rows,"next":next})))
 }
 
 pub(super) async fn load(

@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::ofz_inventory::OpeningHolding;
 use crate::ofz_strategy::compare_with_opening;
 use crate::{
-    BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, DatedLoanTerms,
-    Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
+    BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, Currency,
+    DatedLoanTerms, Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
     build_bond_schedule,
 };
 
@@ -27,6 +27,7 @@ pub enum BondMortgageWithholding {
 pub struct BondMortgageIssue {
     pub instrument: String,
     pub definition: BondDefinition,
+    #[serde(default)]
     pub quotes: Vec<OfzQuote>,
     pub withholding: BondMortgageWithholding,
 }
@@ -73,15 +74,63 @@ pub fn compare_bond_mortgage(
     if input.issues.len() > 16 || input.holdings.len() > 3_000 {
         return Err(CalculationError::TooManyEvents);
     }
+    let issues = resolve_issues(&input.issues, start, c)?;
+    let seen: BTreeSet<_> = issues.iter().map(|issue| issue.id.as_str()).collect();
+    let mut holdings = BTreeMap::<String, u64>::new();
+    for row in input.holdings {
+        if row.currency != c || !row.quantity.fract().is_zero() {
+            return Err(invalid("валюта и целое количество начальной позиции"));
+        }
+        let units = row
+            .quantity
+            .to_u64()
+            .ok_or_else(|| invalid("начальная позиция"))?;
+        if units == 0 {
+            continue;
+        }
+        if !seen.contains(row.instrument.as_str()) {
+            return Err(invalid("начальная позиция без выпуска"));
+        }
+        let total = holdings.entry(row.instrument).or_default();
+        *total = total
+            .checked_add(units)
+            .ok_or(CalculationError::TooManyEvents)?;
+    }
+    let opening: Vec<_> = holdings
+        .into_iter()
+        .map(|(issue, units)| OpeningHolding { issue, units })
+        .collect();
+    let strategy = OfzStrategyInput {
+        start,
+        principal: input.loan.principal,
+        annual_percent: input.loan.annual_percent,
+        loan_months: input.loan.months,
+        horizon_months: input.horizon_months,
+        extra_budget: input.extra_budget,
+        reserve: input.reserve,
+        mixed_share_bps: input.mixed_share_bps,
+        allow_forced_sale: input.allow_forced_sale,
+        mixed_coupons_to_loan: input.mixed_coupons_to_loan,
+        issues,
+        budget_changes: input.budget_changes,
+    };
+    compare_with_opening(&strategy, Some(&input.loan), input.opening_cash, &opening)
+}
+
+pub(crate) fn resolve_issues(
+    rows: &[BondMortgageIssue],
+    start: NaiveDate,
+    c: Currency,
+) -> Result<Vec<OfzIssue>, CalculationError> {
     let mut seen = BTreeSet::new();
     let mut issues = Vec::new();
-    for row in input.issues {
+    for row in rows {
         if !seen.insert(row.instrument.clone()) {
             return Err(invalid("повтор выпуска"));
         }
         let lot_size = row.definition.lot_size;
         let schedule = build_bond_schedule(&BondScheduleRequest {
-            definition: row.definition,
+            definition: row.definition.clone(),
             as_of: start,
         })?;
         let nominal = schedule
@@ -91,7 +140,7 @@ pub fn compare_bond_mortgage(
         if !schedule.complete {
             return Err(invalid("неполный график облигации"));
         }
-        let mut explicit = match row.withholding {
+        let mut explicit = match row.withholding.clone() {
             BondMortgageWithholding::BeforeTax => None,
             BondMortgageWithholding::Explicit { per_payment } => Some(per_payment),
         };
@@ -126,50 +175,12 @@ pub fn compare_bond_mortgage(
             return Err(invalid("лишняя дата удержания"));
         }
         issues.push(OfzIssue {
-            id: row.instrument,
+            id: row.instrument.clone(),
             nominal,
             lot_size,
             flows,
-            quotes: row.quotes,
+            quotes: row.quotes.clone(),
         });
     }
-    let mut holdings = BTreeMap::<String, u64>::new();
-    for row in input.holdings {
-        if row.currency != c || !row.quantity.fract().is_zero() {
-            return Err(invalid("валюта и целое количество начальной позиции"));
-        }
-        let units = row
-            .quantity
-            .to_u64()
-            .ok_or_else(|| invalid("начальная позиция"))?;
-        if units == 0 {
-            continue;
-        }
-        if !seen.contains(&row.instrument) {
-            return Err(invalid("начальная позиция без выпуска"));
-        }
-        let total = holdings.entry(row.instrument).or_default();
-        *total = total
-            .checked_add(units)
-            .ok_or(CalculationError::TooManyEvents)?;
-    }
-    let opening: Vec<_> = holdings
-        .into_iter()
-        .map(|(issue, units)| OpeningHolding { issue, units })
-        .collect();
-    let strategy = OfzStrategyInput {
-        start,
-        principal: input.loan.principal,
-        annual_percent: input.loan.annual_percent,
-        loan_months: input.loan.months,
-        horizon_months: input.horizon_months,
-        extra_budget: input.extra_budget,
-        reserve: input.reserve,
-        mixed_share_bps: input.mixed_share_bps,
-        allow_forced_sale: input.allow_forced_sale,
-        mixed_coupons_to_loan: input.mixed_coupons_to_loan,
-        issues,
-        budget_changes: input.budget_changes,
-    };
-    compare_with_opening(&strategy, Some(&input.loan), input.opening_cash, &opening)
+    Ok(issues)
 }

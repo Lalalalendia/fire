@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod bond;
+mod bond_coverage;
 mod bond_definition;
 mod bond_income;
 mod bond_mortgage;
@@ -43,6 +44,10 @@ mod statement_debt;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
+pub use bond_coverage::{
+    BondCoverageCandidate, BondCoverageGoal, BondCoverageInput, BondCoveragePrice,
+    BondCoverageResult, solve_bond_coverage,
+};
 pub use bond_definition::{
     BondCoupon, BondCouponInterval, BondDefinition, BondPayment, BondPaymentAmounts,
     BondPaymentOverride, BondPaymentSource, BondPurchaseInput, BondPurchasePreview, BondSchedule,

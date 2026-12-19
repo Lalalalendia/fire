@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::ofz_inventory::OpeningHolding;
 use crate::ofz_strategy::compare_with_opening;
 use crate::{
-    BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, DatedLoanTerms, Money,
-    OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
+    BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, DatedLoanTerms,
+    Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
     build_bond_schedule,
 };
 
@@ -18,7 +18,9 @@ use crate::{
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BondMortgageWithholding {
     BeforeTax,
-    Explicit { per_payment: BTreeMap<NaiveDate, Money> },
+    Explicit {
+        per_payment: BTreeMap<NaiveDate, Money>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -54,7 +56,9 @@ fn invalid(field: &'static str) -> CalculationError {
     CalculationError::InvalidTerms(field)
 }
 
-pub fn compare_bond_mortgage(input: BondMortgageInput) -> Result<OfzStrategyResult, CalculationError> {
+pub fn compare_bond_mortgage(
+    input: BondMortgageInput,
+) -> Result<OfzStrategyResult, CalculationError> {
     let start = input.loan.issued_on;
     let c = input.loan.principal.currency;
     if input.loan.as_of.is_some_and(|date| date != start) || !input.loan.prepayments.is_empty() {

@@ -162,7 +162,12 @@ impl ScheduleState {
         let opening_principal = self.money(self.balance.principal);
         self.balance.interest += plan.accrued;
         let allocation = self.balance.apply(plan.date.debit, self.money(paid))?;
-        self.book(plan.date.accrual_through, plan.accrued, &allocation, snapshot);
+        self.book(
+            plan.date.accrual_through,
+            plan.accrued,
+            &allocation,
+            snapshot,
+        );
         let carry = allocation.remaining_interest;
         let remaining_interest = (!carry.amount.is_zero()).then_some(carry);
         self.deferred_interest_model |= remaining_interest.is_some();

@@ -16,7 +16,10 @@ pub(crate) struct DatedMortgage<'a> {
 }
 
 impl<'a> DatedMortgage<'a> {
-    pub fn new(terms: &DatedLoanTerms, dates: &'a [PaymentDates]) -> Result<Self, CalculationError> {
+    pub fn new(
+        terms: &DatedLoanTerms,
+        dates: &'a [PaymentDates],
+    ) -> Result<Self, CalculationError> {
         let rates = LoanRateHistory::new(
             terms.annual_percent,
             terms.rate_changes.clone(),

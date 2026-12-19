@@ -335,7 +335,12 @@ fn simulate(
             let coupons_after = credit_receipts(&mut cash, &same_day)?;
             receipts.extend(same_day);
             let available = budget - from_budget;
-            let balance = debt + if dated.is_some() { carried_interest } else { zero };
+            let balance = debt
+                + if dated.is_some() {
+                    carried_interest
+                } else {
+                    zero
+                };
             extra = balance.min(round_money(available * share));
             if let Some(state) = dated.as_mut() {
                 state.prepay(index, date, extra)?;
@@ -347,7 +352,12 @@ fn simulate(
             if kind == OfzStrategyKind::Mixed && input.mixed_coupons_to_loan {
                 // Never use new external budget in place of already spent coupon cash.
                 let coupon_cash = (coupons_before - from_cash).max(zero) + coupons_after;
-                let balance = debt + if dated.is_some() { carried_interest } else { zero };
+                let balance = debt
+                    + if dated.is_some() {
+                        carried_interest
+                    } else {
+                        zero
+                    };
                 coupon_prepayment = balance.min(cash).min(coupon_cash);
                 cash -= coupon_prepayment;
                 if let Some(state) = dated.as_mut() {
@@ -357,7 +367,12 @@ fn simulate(
                     debt -= coupon_prepayment;
                 }
             }
-            let balance = debt + if dated.is_some() { carried_interest } else { zero };
+            let balance = debt
+                + if dated.is_some() {
+                    carried_interest
+                } else {
+                    zero
+                };
             if auto_close
                 && balance > zero
                 && cash + inventory.available_sale(month, date, false) >= balance

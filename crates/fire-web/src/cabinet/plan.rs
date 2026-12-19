@@ -120,6 +120,18 @@ pub(super) async fn match_plan(
             Err(ApiError::Conflict)
         };
     }
+    let is_exchange: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM exchange_operations WHERE profile_id=$1 AND operation_id=$2)",
+    )
+    .bind(owner)
+    .bind(request.operation_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if is_exchange {
+        return Err(ApiError::Bad(
+            "Обмен валюты нельзя зачесть как исполнение платежа.".into(),
+        ));
+    }
     let actual = sqlx::query_scalar::<_, Decimal>("SELECT amount FROM ledger_entries WHERE profile_id=$1 AND operation_id=$2 AND account_id=$3")
         .bind(owner).bind(request.operation_id).bind(account).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     let (used_plan, used_fact): (Decimal, Decimal) = sqlx::query_as(

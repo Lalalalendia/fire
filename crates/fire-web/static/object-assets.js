@@ -109,8 +109,14 @@ export async function showAssetsOverview(people,api,report) {
     }
     totals.replaceChildren(...cards);
     rows.replaceChildren(...data.details.map(item=>{
-      const row=el("tr"), name=el("td"), link=el("a",item.label);
-      link.href="/cabinet/objects/"+encodeURIComponent(item.id);name.append(link);row.append(name);
+      const row=el("tr"), name=el("td");
+      if(item.unlinked_account){
+        name.textContent=item.label+" · учётный счёт";
+      }else{
+        const link=el("a",item.label);
+        link.href="/cabinet/objects/"+encodeURIComponent(item.id);name.append(link);
+      }
+      row.append(name);
       const valuation=item.empty_portfolio?"Нет позиций · стоимость 0":
         item.value?fmt(item.value):item.currency?"Нет котировок · "+item.currency:"—";
       row.append(el("td",valuation+(item.valued_on?" · "+item.valued_on:"")+
@@ -144,6 +150,17 @@ export async function showAssetValuation(object,api,report) {
     ?"Укажите остаток основного долга на конец дня, без начисленных процентов и суммы полного погашения. Сверка не изменяет график или денежные операции."
     :"Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.";
   const form=$("object-valuation-form"), path="/objects/"+object.id+"/valuations";
+  const debtSnapshot=["credit_card","installment"].includes(object.kind);
+  const submit=form.querySelector('button[type="submit"]');
+  let previousByDate=new Map();
+  function showPrevious(){
+    if(!debtSnapshot)return;
+    const existing=previousByDate.get(form.elements.valued_on.value);
+    submit.textContent=existing?"Заменить остаток на эту дату":"Сохранить оценку";
+    $("valuation-note").textContent=existing
+      ?"На эту дату сохранён остаток "+fmt(existing)+". Замена не создаёт поступления или списания."
+      :"Укажите фактический остаток на известную дату. Оценка не создаёт поступления или списания.";
+  }
   const issuedOn=loan&&object.settings?.loan_origin==="original"?object.settings.balance_on:null;
   form.reset();form.elements.valued_on.value=today();form.elements.valued_on.max=today();
   form.elements.valued_on.min=issuedOn??"";
@@ -160,7 +177,8 @@ export async function showAssetValuation(object,api,report) {
   }else if(editor){
     editor.before(form);editor.remove();
   }
-  form.querySelector('button[type="submit"]').textContent=loan?"Сохранить остаток":"Сохранить оценку";
+  submit.textContent=loan?"Сохранить остаток":"Сохранить оценку";
+  form.elements.valued_on.oninput=showPrevious;
   async function compare(row,output,button) {
     button.disabled=true;output.hidden=false;
     output.replaceChildren(el("p","Сверка…"));
@@ -182,6 +200,8 @@ export async function showAssetValuation(object,api,report) {
   }
   async function load(compareDate=null) {
     const rows=await api(path);
+    previousByDate=new Map(rows.map(row=>[row.valued_on,row.value]));
+    showPrevious();
     let selected;
     const history=$("object-valuation-history");
     if(property){
@@ -225,7 +245,8 @@ export async function showAssetValuation(object,api,report) {
   bind(form,async fields=>{
     const amount=fields.amount.trim().replace(/\s/g,"").replace(",",".");
     if(!/^\d+(\.\d{1,2})?$/.test(amount))throw new Error("Сумма должна быть неотрицательной, до двух знаков.");
-    await api(path,{valued_on:fields.valued_on,value:{amount,currency:lockedCurrency??fields.currency}});
+    const expected=debtSnapshot?previousByDate.get(fields.valued_on):undefined;
+    await api(path,{valued_on:fields.valued_on,value:{amount,currency:lockedCurrency??fields.currency},expected_previous:expected});
     form.elements.amount.value="";await load(loan?fields.valued_on:null);if(property&&editor)editor.open=false;report(loan?"Остаток сохранён.":"Оценка сохранена.");
   },report,object.archived);
   await load();

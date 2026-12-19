@@ -46,6 +46,8 @@ struct Share {
 
 #[derive(sqlx::FromRow)]
 struct CashRow {
+    account_id: Uuid,
+    account_label: String,
     currency: String,
     balance: Decimal,
     person_id: Uuid,
@@ -141,7 +143,8 @@ pub(super) async fn report(
         }
     }
     let cash = sqlx::query_as::<_, CashRow>(
-        "SELECT a.currency,b.balance,coalesce(a.person_id,a.profile_id) AS person_id,
+        "SELECT a.id AS account_id,a.label AS account_label,a.currency,b.balance,
+                coalesce(a.person_id,a.profile_id) AS person_id,
                 c.object_id,o.label AS object_label,o.kind AS object_kind,own.shares
          FROM ledger_accounts a
          LEFT JOIN financial_cash_objects c
@@ -242,6 +245,14 @@ pub(super) async fn report(
             details.push(json!({"id":id,"kind":row.object_kind.as_deref().unwrap_or("cash"),"label":label,"value":value,
                 "allocated":Money::new(amount,value.currency),"valued_on":query.date,
                 "partial":false,"contract_debt":null}));
+        } else if !amount.is_zero() {
+            // A movement may legitimately precede the cash object's link date.
+            // Retain its historical balance under the underlying ledger account.
+            details.push(
+                json!({"id":row.account_id,"kind":"cash","label":row.account_label,"value":value,
+                "allocated":Money::new(amount,value.currency),"valued_on":query.date,
+                "partial":false,"contract_debt":null,"unlinked_account":true}),
+            );
         }
     }
     let mut missing = 0;

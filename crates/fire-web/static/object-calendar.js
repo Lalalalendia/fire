@@ -244,7 +244,7 @@ export async function showSchedule(object,people,api,report,reload) {
   const current=object.schedule_binding;
   form.querySelector('button[type="submit"]').textContent=current?"Обновить настройки графика":"Включить график в календарь";
   const ledger=$("schedule-ledger-link");
-  ledger.hidden=!current;
+  ledger.hidden=false;
   ledger.href="/cabinet/ledger?object="+encodeURIComponent(object.id)+"#plan-heading";
   const select=form.elements.account_id;
   async function loadAccounts(preferred) {
@@ -253,7 +253,27 @@ export async function showSchedule(object,people,api,report,reload) {
       a.label+" · "+a.currency+" · "+(names.get(a.person_id)??"Я"),a.id)));
     select.value=preferred??"";
   }
-  $("schedule-state").textContent=current?"График включён; начало учёта "+current.starts_on:"График ещё не включён в календарь.";
+  const state=$("schedule-state");
+  let disable=$("schedule-disable");
+  if(!disable){
+    disable=el("button","Отключить график");
+    disable.id="schedule-disable";disable.type="button";disable.className="secondary";
+    ledger.before(disable);
+  }
+  const maturity=object.settings.terms.maturity;
+  const empty=current&&(object.kind==="deposit"||object.kind==="savings")&&maturity&&current.starts_on>maturity;
+  state.textContent=current?(empty?"Нет выплат после выбранной даты. Последняя выплата: "+maturity
+    :"График включён; начало учёта "+current.starts_on):"График ещё не включён в календарь.";
+  disable.hidden=!current||object.archived;disable.disabled=false;
+  disable.onclick=async()=>{
+    if(!window.confirm("Отключить график? Несопоставленные автоматические планы будут удалены, сверенные платежи останутся в истории."))return;
+    disable.disabled=true;
+    try{
+      await api("/objects/"+object.id+"/schedule/disable",{revision:object.revision});
+      await reload();report("Автоматический график отключён.");
+    }catch(error){report(error.message,true);}
+    finally{disable.disabled=false;}
+  };
   form.elements.starts_on.value=current?.starts_on??cabinetToday();
   create.elements.currency.value=currency;
   const active=people.filter(p=>!p.archived);

@@ -67,6 +67,7 @@ async fn candidates(
            AND NOT EXISTS(SELECT 1 FROM plan_matches m WHERE m.profile_id=p.profile_id
                 AND m.plan_id=p.id AND m.operation_id=o.id)
            AND NOT import_operation_reversed(o.profile_id,o.id)
+           AND NOT EXISTS(SELECT 1 FROM exchange_operations x WHERE x.profile_id=o.profile_id AND x.operation_id=o.id)
            AND NOT EXISTS(SELECT 1 FROM portfolio_trade_postings t WHERE t.profile_id=o.profile_id
                 AND t.reversal_operation_id IS NOT NULL AND (t.operation_id=o.id OR t.reversal_operation_id=o.id))
            AND ($3::uuid IS NULL OR (o.happened_on,o.created_at,o.id) <

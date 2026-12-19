@@ -1,5 +1,5 @@
 import {cabinetDay as cabinetToday} from "./cabinet-date.js";
-import {formatMoney,metricGrid} from "./object-cards.js";
+import {formatMoney,metricGrid,nextLoanMovement} from "./object-cards.js";
 import {renderPropertyPanel,mortgageTitle} from "./object-property.js";
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
@@ -40,7 +40,7 @@ function tiles(object){
   const terms=loan||["deposit","credit_card","installment","margin"].includes(kind)||(kind==="savings"&&object.settings?.type==="deposit");
   if(terms)add("terms",loan?"Условия кредита":kind==="deposit"?"Условия вклада":"Условия продукта",loan?"Дата, сумма, ставка и срок":"Параметры договора",loan?"loan":kind,["loan-editor"],"terms");
   if(loan&&dated)add("prepayments","Досрочное погашение",object.settings?"Дата, сумма, срок или платёж":"Условия и дополнительные взносы","loan",["loan-editor"],"prepayments");
-  if(available("object-result"))add("result",loan?"График и расчёт":kind==="deposit"||kind==="savings"?"Проценты и выплаты":kind==="margin"?"Расчёт начислений":"Сводка договора",loan?"Платежи, проценты и срок погашения":"Расчёт по сохранённым условиям","deposit",["object-result"]);
+  if(available("object-result"))add("result",loan?"График и расчёт":kind==="deposit"||kind==="savings"?"Проценты и выплаты":kind==="margin"?"Расчёт начислений":"Сводка договора",loan?"Платежи, проценты и срок погашения":["credit_card","installment"].includes(kind)?"Ставка, минимальный платёж и льготный период":"Расчёт по сохранённым условиям","deposit",["object-result"]);
   if(available("object-schedule"))add("schedule","Календарь платежей","Автоматический график и денежный счёт","installment",["object-schedule"]);
   if(kind==="mortgage")add("property","Недвижимость",object.linked_property?.label??"Покупка или залог · связать объект","property",["product-property-panel"]);
   if(kind==="property")add("property","Характеристики и стоимость","Адрес, площадь, цена покупки и текущая оценка","property",["product-property-panel","object-valuation"]);
@@ -77,8 +77,8 @@ function summary(object){
     const balance=r?.calculation_model!=="monthly_rate"?(r?.history?.estimated_principal??r?.outstanding_principal):null;
     if(balance)entries.push(["Расчётный основной долг",formatMoney(balance),"На "+(r.history?.as_of??r.as_of)]);
     const today=cabinetToday();
-    const next=r?.payments?.find(p=>p.date>=today);
-    if(next)entries.push(["Ближайший платёж",formatMoney(next.payment),next.date+" · прогноз"]);
+    const next=nextLoanMovement(r,today);
+    if(next)entries.push(["Ближайший платёж",formatMoney(next.payment),next.date+(next.kind==="extra"?" · досрочный взнос по прогнозу":" · регулярный платёж по прогнозу")]);
     if(object.kind==="mortgage")node.append(el("p",mortgageTitle(object.mortgage_purpose)+(object.linked_property?" · "+object.linked_property.label:" · недвижимость не связана")));
   }else if(r?.type==="deposit"){
     if(terms.principal)entries.push(["Сумма по договору",formatMoney(terms.principal),terms.start]);

@@ -160,7 +160,11 @@ for(const width of [375,1440]){
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Saved revision");
         assert.equal((await api(path)).revision,3);
         assert.equal((await api(path)).links[0].id,created.links[0].id);
+        await tile("manage");
+        await run(()=>{document.querySelector("#situation-edit").elements.label.value="Несохранённое название";});
         await click("#cabinet-view-situations button","Показать версии");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Открытая версия')","No action to reload unchanged current version");
+        assert.equal(await run(()=>document.querySelector("#situation-edit").elements.label.value),"Несохранённое название");
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 2')","History loaded");
         await click("#cabinet-view-situations button","Просмотреть версию 2");
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");

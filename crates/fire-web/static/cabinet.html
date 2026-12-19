@@ -156,6 +156,7 @@
             <div class="scroll"><table><thead><tr><th>Валюта</th><th>Исходная сумма</th><th>Оценка</th><th>Курс и источник</th></tr></thead><tbody id="capital-rows"></tbody></table></div>
             <details class="parameters"><summary>Задать свой курс</summary>
               <form method="post" id="rate-form" class="grid">
+                <p class="span">Личный курс действует только в выбранном направлении. Для обратной оценки задайте отдельный курс.</p>
                 <label>Исходная валюта<select name="base"><option>USD</option><option>RUB</option><option>BYN</option><option>KZT</option><option>EUR</option></select></label>
                 <label>Валюта оценки<select name="quote"><option>RUB</option><option>BYN</option><option>KZT</option><option>USD</option><option>EUR</option></select></label>
                 <label>Начало действия<input name="starts_on" type="date" required></label>
@@ -167,7 +168,8 @@
             <details class="parameters"><summary>Записать обмен валюты</summary>
               <form method="post" id="exchange-form" class="grid">
                 <label>Списать со счёта<select name="pay_from" required></select></label>
-                <label>Зачислить на счёт<select name="receive_to" required></select></label>
+                <label>Зачислить на счёт<select name="receive_to" required aria-describedby="exchange-destination-help"></select></label>
+                <p id="exchange-destination-help" class="span" role="status"></p>
                 <label>Списано за обмен<input name="paid" inputmode="decimal" required></label>
                 <label>Получено<input name="received" inputmode="decimal" required></label>
                 <label>Комиссия в валюте списания<input name="fee" inputmode="decimal" value="0" required></label>

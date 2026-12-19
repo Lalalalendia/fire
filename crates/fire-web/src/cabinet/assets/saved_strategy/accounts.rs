@@ -12,6 +12,7 @@ pub(super) struct AccountData {
     pub label: String,
     pub opening: Money,
     pub plans: Vec<CashEvent>,
+    pub other_loan_plans: Vec<CashEvent>,
 }
 
 impl AccountData {
@@ -86,15 +87,18 @@ pub(super) async fn load(
             label: row.label,
             opening: money(row.balance),
             plans: vec![],
+            other_loan_plans: vec![],
         })
         .collect::<Vec<_>>();
-    let plans: Vec<(Uuid, NaiveDate, String, Decimal, Decimal)> = sqlx::query_as(
+    let plans: Vec<(Uuid, NaiveDate, String, Decimal, Decimal, bool)> = sqlx::query_as(
         "SELECT p.account_id,p.due_on,p.label,p.amount,
-            abs(p.amount)-coalesce(sum(x.amount) FILTER (WHERE op.happened_on<=$4),0)
+            abs(p.amount)-coalesce(sum(x.amount) FILTER (WHERE op.happened_on<=$4),0),
+            coalesce(bool_or(o.kind IN ('loan','mortgage') AND NOT (o.id=ANY($5))),false)
          FROM planned_movements p
          LEFT JOIN plan_matches x ON x.profile_id=p.profile_id AND x.plan_id=p.id
          LEFT JOIN ledger_operations op ON op.profile_id=x.profile_id AND op.id=x.operation_id
          LEFT JOIN financial_object_plans m ON m.profile_id=p.profile_id AND m.plan_id=p.id
+         LEFT JOIN financial_objects o ON o.profile_id=m.profile_id AND o.id=m.object_id
          WHERE p.profile_id=$1 AND p.account_id=ANY($2) AND p.due_on<=$3
            AND (m.object_id IS NULL OR NOT (m.object_id=ANY($5)) OR p.due_on<=$4)
          GROUP BY p.profile_id,p.id
@@ -108,12 +112,12 @@ pub(super) async fn load(
     .bind(loan_ids)
     .fetch_all(&mut *conn)
     .await?;
-    for (id, date, label, amount, remaining) in plans {
+    for (id, date, label, amount, remaining, other_loan) in plans {
         let account = accounts
             .iter_mut()
             .find(|row| row.id == id)
             .ok_or(ApiError::Internal)?;
-        account.plans.push(CashEvent {
+        let plan = CashEvent {
             date: date.max(first),
             amount: money(remaining),
             label,
@@ -122,7 +126,11 @@ pub(super) async fn load(
             } else {
                 Flow::In
             },
-        });
+        };
+        if other_loan && plan.direction == Flow::Out {
+            account.other_loan_plans.push(plan.clone());
+        }
+        account.plans.push(plan);
     }
     Ok(accounts)
 }

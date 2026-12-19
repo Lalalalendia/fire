@@ -1,6 +1,6 @@
 import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {loanTools,parseLoanPrepayment} from "./loan-tools.js";
-import {formatMoney as loanMoney, metricGrid as loanMetrics} from "./object-cards.js";
+import {formatMoney as loanMoney, metricGrid as loanMetrics, nextLoanMovement} from "./object-cards.js";
 import {renderLoanCurve} from "./object-loan-chart.js";
 
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
@@ -374,14 +374,14 @@ export function renderResult(container,result,object=null) {
     const terms=object?.settings?.terms??{};
     const today=cabinetToday();
     const future=result.payments.filter(p=>p.date>=today);
-    const next=future[0];
+    const next=nextLoanMovement(result,today);
     const history=dated?result.history:null;
     const balance=dated?(history?.estimated_principal??result.outstanding_principal):terms.principal;
     const entries=[];
     if(balance)entries.push([dated?"Расчётный основной долг":"Исходный основной долг",loanMoney(balance),
       dated?"На "+(history?.as_of??result.as_of)+(history?" · внесённые взносы":""):object?.settings?.balance_on?"На "+object.settings.balance_on:""]);
-    entries.push(["Ближайший платёж по прогнозу",next?loanMoney(next.payment):"—",next?next.date:"Нет будущих платежей по графику"],
-      ["Осталось платежей по датам",String(future.length),"Не подтверждение оплаты"]);
+    entries.push(["Ближайший платёж по прогнозу",next?loanMoney(next.payment):"—",next?next.date+(next.kind==="extra"?" · досрочный взнос":" · регулярный"):"Нет будущих платежей по графику"],
+      ["Осталось регулярных платежей",String(future.length),"Не подтверждение оплаты"]);
     container.append(element("h2","Обзор кредита"));
     loanMetrics(container,entries);
     contractActions(container,object,[...(dated?[["#loan-prepayments","Добавить досрочный платёж"]]:[]),
@@ -425,6 +425,13 @@ export function renderResult(container,result,object=null) {
   } else if(result.type==="manual_debt") {
     container.append(element("h2","Условия договора"),
       element("p","Ручной график по выписке. Условия сами по себе не создают обязательных платежей."));
+    const s=object?.settings??{}, money=amount=>loanMoney({amount,currency:s.currency});
+    loanMetrics(container,[
+      [object?.kind==="credit_card"?"Кредитный лимит":"Исходная сумма",s.limit==null?"—":money(s.limit)],
+      ["Годовая ставка",s.annual_percent==null?"—":s.annual_percent+"%"],
+      ["Минимальный платёж",s.minimum_payment==null?"—":money(s.minimum_payment),s.due_on?"Дата платежа: "+s.due_on:"Дата не указана"],
+      ["Льготный период до",s.grace_until??"—"],
+    ]);
   } else if(result.type==="margin") {
     container.append(element("h2","Начисления маржи"),element("p","За период: "+fmt(result.value.total)));
     table(container,["Дата","Долг","Начисление"],result.value.daily.map(row=>[row.date,fmt(row.debt),fmt(row.charged)]));

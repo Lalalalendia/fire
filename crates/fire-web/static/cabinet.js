@@ -106,6 +106,20 @@ function choices(select, accounts) {
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
+function updateExchangeChoices() {
+  const {pay_from, receive_to} = exchangeForm.elements;
+  const source = operationAccounts.find(account => account.id === pay_from.value && account.kind === "cash");
+  const eligible = source ? operationAccounts.filter(account =>
+    account.kind === "cash" && account.currency !== source.currency) : [];
+  choices(receive_to, eligible);
+  receive_to.disabled = eligible.length === 0;
+  document.querySelector("#exchange-destination-help").textContent =
+    !source ? "Сначала выберите счёт списания."
+      : eligible.length ? "Зачислить можно только на счёт в другой валюте."
+        : "Нет денежного счёта в другой валюте.";
+}
+exchangeForm.elements.pay_from.addEventListener("change", updateExchangeChoices);
+
 function updateOperationChoices() {
   const contextual = workspace.classList.contains("movement-context");
   const mode = operation.elements.kind;
@@ -196,7 +210,7 @@ async function refresh() {
     const cashAccounts = accounts.filter(account => account.kind === "cash");
     choices(planForm.elements.account_id, cashAccounts);
     choices(exchangeForm.elements.pay_from, cashAccounts);
-    choices(exchangeForm.elements.receive_to, cashAccounts);
+    updateExchangeChoices();
     movementContext.apply(accounts);
     updateOperationChoices();
     statementImport.applyAccounts(accounts);
@@ -421,22 +435,49 @@ async function showValuation() {
     const source = document.createElement("span");
     const provenance = balance.provenance;
     if (provenance?.source === "manual") {
-      source.append(balance.rate + " · личный курс ");
+      const pair = balance.currency + " → " + result.currency;
+      const interval = provenance.starts_on === provenance.ends_on
+        ? "на " + provenance.starts_on
+        : "с " + provenance.starts_on + " по " + provenance.ends_on;
+      source.append(balance.rate + " · личный курс " + pair + " " + interval + " ");
       const reset = document.createElement("button");
       reset.type = "button";
       reset.className = "secondary";
       reset.textContent = "Сбросить";
-      reset.addEventListener("click", async () => {
-        reset.disabled = true;
-        try { await api("/fx/manual/" + provenance.id + "/reset", {}); await showValuation(); }
-        catch (error) { report(error.message, true); reset.disabled = false; }
+      const confirmation = document.createElement("span");
+      confirmation.hidden = true;
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "secondary";
+      cancel.textContent = "Не сбрасывать";
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = "secondary";
+      apply.textContent = "Подтвердить сброс";
+      reset.addEventListener("click", () => {
+        reset.hidden = true;
+        confirmation.hidden = false;
+        cancel.focus();
       });
-      source.append(reset);
+      cancel.addEventListener("click", () => {
+        confirmation.hidden = true;
+        reset.hidden = false;
+        reset.focus();
+      });
+      apply.addEventListener("click", async () => {
+        apply.disabled = cancel.disabled = true;
+        try { await api("/fx/manual/" + provenance.id + "/reset", {}); await showValuation(); }
+        catch (error) { report(error.message, true); apply.disabled = cancel.disabled = false; }
+      });
+      confirmation.append("Сбросить курс " + pair + " " + interval + "? ", cancel, apply);
+      source.append(reset, confirmation);
     } else if (provenance?.source === "cbr") {
       const rateText = new Intl.NumberFormat("ru",{maximumFractionDigits:8}).format(balance.rate);
       source.textContent = rateText + " · Банк России, " + provenance.effective_on;
     } else {
-      source.textContent = provenance ? "Та же валюта" : "Нет курса";
+      source.textContent = provenance ? "Та же валюта"
+        : "Нет курса " + balance.currency + " → " + result.currency
+          + ". Задайте его в этом направлении: обратный личный курс не применяется.";
     }
     return row([balance.currency, balance.amount, balance.converted ?? "—", source]);
   }));
@@ -467,6 +508,7 @@ document.querySelector("#load-cbr").addEventListener("click", async event => {
   finally {button.disabled = false;}
 });
 handleSubmit(exchangeForm, async fields => {
+  if (!fields.receive_to) throw Error("Выберите счёт зачисления в другой валюте.");
   const request = {...fields, paid:normalizedAmount(fields.paid), received:normalizedAmount(fields.received), fee:normalizedAmount(fields.fee)};
   const key = JSON.stringify(request);
   if (pendingExchange?.key !== key) pendingExchange = {key, id:crypto.randomUUID()};
@@ -524,5 +566,6 @@ rateForm.elements.ends_on.value = today;
 goalForm.elements.starts_on.value = today;
 goalForm.elements.ends_on.value = cabinetDay(30);
 exchangeForm.elements.happened_on.value = today;
+updateExchangeChoices();
 calendarForm.elements.through.value = cabinetDay(90);
 refresh().catch(error => report(error.message, true));

@@ -61,6 +61,12 @@ for(const width of [375,1440]){
         await open("prepayments");
         assert.equal(await b.evaluate("document.querySelectorAll('#loan-prepayments .event-editor').length"),2,"Unsubmitted additional row restored");
         assert.equal(await b.evaluate("[...document.querySelectorAll('#loan-prepayments .event-editor')].at(-1).querySelectorAll('input')[1].value"),"10");
+        await open("result");
+        assert.ok(await b.evaluate("document.querySelector('#product-overview').textContent.includes('досрочный взнос по прогнозу')"));
+        assert.ok(await b.evaluate("document.querySelector('#object-result .loan-metrics').textContent.includes('досрочный взнос')"));
+        await open("movements");
+        assert.ok(await b.evaluate("document.querySelector('#object-movement-totals').textContent.includes('Дополнительных расходов за период нет')"));
+        assert.equal(await b.evaluate("document.querySelectorAll('#object-movement-rows tr').length"),0,"Regular payments do not appear in fees");
         await open("schedule");
         assert.equal(await b.evaluate("document.querySelector('#schedule-form button[type=submit]').textContent"),"Обновить настройки графика");
         const afterExports=await api("/export");

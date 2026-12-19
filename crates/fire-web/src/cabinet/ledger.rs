@@ -170,7 +170,8 @@ pub(super) async fn operations(
             'is_compensation', EXISTS(SELECT 1 FROM manual_journal_reversals r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id)
                 OR EXISTS(SELECT 1 FROM import_batch_operations r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id)
                 OR EXISTS(SELECT 1 FROM portfolio_trade_postings r WHERE r.profile_id=o.profile_id AND r.reversal_operation_id=o.id),
-            'can_reverse', journal_operation_can_reverse(o.profile_id,o.id),
+            'can_reverse', journal_operation_can_reverse(o.profile_id,o.id)
+                OR exchange_operation_can_reverse(o.profile_id,o.id),
             'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,
                 'amount', e.amount::text, 'account_id', e.account_id,

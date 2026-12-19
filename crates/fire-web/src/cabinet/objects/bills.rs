@@ -94,6 +94,8 @@ pub(super) async fn list(
     let rows = sqlx::query_scalar::<_, Value>(
         "SELECT (to_jsonb(b)-'profile_id'-'object_id'-'request')
          || jsonb_build_object('amount',b.amount::text,'computed_amount',b.computed_amount::text,
+            'amount_overridden',coalesce((b.request->>'amount_overridden')::boolean,
+              b.computed_amount IS NULL OR b.amount<>b.computed_amount),
             'account_id',p.account_id,'remaining',CASE WHEN p.id IS NULL THEN NULL ELSE
               (abs(p.amount)-coalesce((SELECT sum(m.amount) FROM plan_matches m
                 WHERE m.profile_id=p.profile_id AND m.plan_id=p.id),0))::text END)
@@ -144,6 +146,8 @@ async fn period_overview(
             'rows',coalesce((SELECT jsonb_agg(
                 (to_jsonb(v)-'profile_id'-'object_id'-'request')
                 || jsonb_build_object('amount',v.amount::text,'computed_amount',v.computed_amount::text,
+                    'amount_overridden',coalesce((v.request->>'amount_overridden')::boolean,
+                      v.computed_amount IS NULL OR v.amount<>v.computed_amount),
                     'remaining',v.remaining::text,'locked',coalesce(v.remaining<v.amount,false))
                 ORDER BY v.due_on,v.id) FROM visible v),'[]'::jsonb))",
     )
@@ -240,7 +244,7 @@ pub(super) async fn save(
     let payer = json!(input.payer);
     let details = input.details.map(|details| json!(details));
     let computed_amount = computed.map(|charge| charge.total.amount);
-    let request = json!({"service":service,"period_on":input.period_on,"due_on":input.due_on,
+    let request = json!({"amount_overridden":input.amount.is_some(),"service":service,"period_on":input.period_on,"due_on":input.due_on,
         "amount":Money::new(amount,value.currency),"payer":input.payer,"paid_on":input.paid_on,
         "details":details,"unit":unit,"account_id":input.account_id});
     let mut tx = cabinet.pool.begin().await?;
@@ -255,7 +259,14 @@ pub(super) async fn save(
     .fetch_optional(&mut *tx)
     .await?;
     let revision = if let Some(old) = old {
-        if old.request == request {
+        let mut legacy_request = request.clone();
+        legacy_request
+            .as_object_mut()
+            .ok_or(ApiError::Internal)?
+            .remove("amount_overridden");
+        if old.request == request
+            || (input.revision != Some(old.revision) && old.request == legacy_request)
+        {
             return Ok(Json(json!({"id":input.id,"revision":old.revision})));
         }
         if input.revision != Some(old.revision) {

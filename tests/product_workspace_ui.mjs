@@ -117,6 +117,26 @@ for(const width of [375,1440]){
             assert.equal(await b.evaluate("location.hash"),"");
             assert.deepEqual(await api("/export"),stored,"Opening tiles does not write");
         }
+        const manualTerms={type:"manual_debt",currency:"RUB",limit:"10000",annual_percent:"29.9",
+            minimum_payment:"500",due_on:"2027-01-19",grace_until:"2027-03-19"};
+        const card=await add("credit_card","Сводка и замена выписки",manualTerms);
+        const cardHistory="/objects/"+card+"/valuations";
+        await api(cardHistory,{valued_on:today,value:money(9000)});
+        await detail(card);await open("result");
+        assert.ok(await run(()=>document.querySelector("#object-result").textContent.includes("29.9%")));
+        assert.ok(await run(()=>document.querySelector("#object-result").textContent.includes("2027-03-19")));
+        await open("valuation");
+        assert.ok(await run(()=>document.querySelector("#valuation-note").textContent.includes("9\u00a0000,00")));
+        assert.equal(await run(()=>document.querySelector("#object-valuation-form button[type=submit]").textContent),"Заменить остаток на эту дату");
+        await run(async(cardHistory,today)=>{
+            const r=await fetch("/api/v1/cabinet"+cardHistory,{method:"POST",
+                headers:{"Content-Type":"application/json"},body:JSON.stringify({valued_on:today,value:{amount:"8900",currency:"RUB"}})});
+            if(r.status!==422)throw Error("Unconfirmed replacement: "+r.status);
+        },cardHistory,today);
+        await submit("#object-valuation-form",{valued_on:today,amount:"8900",currency:"RUB"});
+        await status("Оценка сохранена");
+        assert.equal(Number((await api(cardHistory))[0].value.amount),8900);
+
         const long=await add("mortgage","Ипотека · 1,5 млн · 21% · 30 лет",null,"purchase");
         await detail(long);await open("terms");
         await submit("#object-form",{principal:"1500000",annual_percent:"21",months:"30",term_unit:"years",balance_on:"2026-12-18",first_payment:"2027-01-18"});

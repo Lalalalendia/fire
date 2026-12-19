@@ -27,6 +27,11 @@ for(const width of [375,1440]){
     const api=(path,body=null,status=200)=>request(path,body,cookie,status).then(r=>r.data);
     const cash=(await api("/accounts",{kind:"cash",label:"Тестовый денежный счёт",currency:"RUB"})).id;
     const expense=(await api("/accounts",{kind:"expense",label:"Тестовая категория",currency:"RUB"})).id;
+    const anotherRub=(await api("/accounts",{kind:"cash",label:"Второй рублёвый счёт",currency:"RUB"})).id;
+    const usd=(await api("/accounts",{kind:"cash",label:"Доллары для проверки",currency:"USD"})).id;
+    const fxId=randomUUID();
+    await api("/fx/exchange",{id:fxId,happened_on:day(0),pay_from:cash,receive_to:usd,paid:"100",received:"1",fee:"2"});
+    const fxRate=(await api("/fx/manual",{base:"USD",quote:"RUB",starts_on:day(-1),ends_on:day(1),rate:"100"})).id;
     async function mortgage(label,months,amount){
         const id=randomUUID(), first=day(14);
         await api("/objects",{id,kind:"mortgage",label});
@@ -87,6 +92,7 @@ for(const width of [375,1440]){
         await run(id=>document.getElementById(id).querySelector("button").click(),first);
         await b.wait("document.querySelectorAll('.plan-match').length===1","Plan candidates loaded");
         assert.equal(await b.evaluate("document.querySelector('.plan-match input[name=amount]').value"),"25.00");
+        assert.doesNotMatch(await b.evaluate("document.querySelector('.plan-match select').textContent"),/Обмен валюты/);
         await b.capture(join(folder,width+"-journal-mortgage-payment.png"),"#journal-plans");
         await run(()=>document.querySelector(".plan-match").requestSubmit());
         await b.wait("document.querySelector('#cabinet-status').textContent.includes('Операция связана с планом')","Partial settlement saved");
@@ -103,6 +109,44 @@ for(const width of [375,1440]){
         await run(()=>document.querySelector("#plan-show-all-objects").click());
         await b.wait("document.querySelector('#plan-rows').textContent.includes('Просроченная ручная оплата')","Back to all upcoming payments");
         assert.match(await b.evaluate("document.querySelector('#plan-rows').textContent"),/ипотека Б/);
+        await run(cash=>{
+            const f=document.querySelector("#exchange-form");
+            f.closest("details").open=true;
+            f.elements.pay_from.value=cash;
+            f.elements.pay_from.dispatchEvent(new Event("change",{bubbles:true}));
+        },cash);
+        assert.deepEqual(await b.evaluate("Array.from(document.querySelector('#exchange-form select[name=receive_to]').options).map(o=>o.value)"),["",usd]);
+        assert.notEqual(anotherRub,usd);
+        await run(()=>{
+            const f=document.querySelector("#valuation-form");
+            f.elements.currency.value="USD";
+            f.requestSubmit();
+        });
+        await b.wait("document.querySelector('#capital-rows').textContent.includes('Нет курса RUB → USD')","Missing rate names the required direction");
+        await run(()=>{
+            const f=document.querySelector("#valuation-form");
+            f.elements.currency.value="RUB";
+            f.requestSubmit();
+        });
+        await b.wait("Boolean(document.querySelector('#capital-rows button'))","Manual rate reset offered");
+        await run(()=>document.querySelector("#capital-rows button").click());
+        assert.match(await b.evaluate("document.activeElement.parentElement.textContent"),new RegExp("USD → RUB с "+day(-1)+" по "+day(1)));
+        assert.equal((await api("/fx?currency=RUB&date="+day(0))).balances.find(x=>x.currency==="USD").provenance.id,fxRate);
+        await run(()=>document.activeElement.click());
+        assert.equal((await api("/fx?currency=RUB&date="+day(0))).balances.find(x=>x.currency==="USD").provenance.id,fxRate);
+        await run(()=>{
+            const buttons=document.querySelectorAll("#capital-rows button");
+            buttons[0].click();
+            buttons[2].click();
+        });
+        await b.wait("document.querySelector('#capital-rows').textContent.includes('Нет курса USD → RUB')","Confirmed interval reset");
+        await run(id=>document.querySelector('[data-reverse-operation="'+id+'"]').click(),fxId);
+        await b.wait("document.querySelector('#operation-reverse').open","FX cancellation confirmation");
+        await run(()=>document.querySelector("#operation-reverse-submit").click());
+        await b.wait("document.querySelector('#operation-list-status').textContent.includes('Операция отменена')","Exchange reversed through journal");
+        const balances=(await api("/accounts"));
+        assert.equal(balances.find(x=>x.id===usd).balance,"0.00");
+        assert.equal(balances.find(x=>x.id===cash).balance,"-32.00");
         assert.deepEqual(b.errors,[]);
         assert.equal((await api("/plans/view?object="+second)).object_label,"Проверочная ипотека Б");
         console.log(width+"px ledger: short default, mortgage context, partial settlement, pagination, return and responsive layout passed.");

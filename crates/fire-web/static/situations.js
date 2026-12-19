@@ -585,7 +585,7 @@ function details(parent,state){
     if(!state.active()||!output.isConnected)return;
     output.replaceChildren();
     table(output,["Версия","Название","Начало",""],versions.map(row=>[
-      String(row.revision),row.label,row.starts_on,button("Просмотреть версию "+row.revision,
+      String(row.revision),row.label,row.starts_on,row.revision===snapshot.revision?node("span","Открытая версия"):button("Просмотреть версию "+row.revision,
         ()=>state.run(()=>state.load(snapshot.id,snapshot.on,row.revision)))
     ]));
   })),output);sections.manage.append(history);

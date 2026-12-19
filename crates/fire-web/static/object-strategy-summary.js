@@ -87,7 +87,14 @@ export function renderStrategyOverview(container,data,variantName) {
     summary.append(el("p",lead+": "+formatMoney(leaders[0].variant.net)+
       ". Без расчётного дефицита и нарушения резерва.","strategy-result-verdict"));
   }
-  summary.append(el("p","Чистый капитал — деньги на счетах плюс новый вклад минус долг. Остатки на счетах — общий прогноз, а не гарантия денег для платежа на конкретном счёте. Только выбранные объекты и период.","muted-copy"));
+  if(data.other_loan_plans?.length){
+    const disclosures=el("details");
+    disclosures.append(el("summary","Платежи по другим кредитам в прогнозе ("+data.other_loan_plans.length+")"));
+    for(const plan of data.other_loan_plans)disclosures.append(el("p",
+      formatStrategyDate(plan.date)+" · "+plan.label+" · "+plan.account+" · "+formatMoney(plan.amount)));
+    summary.append(disclosures);
+  }
+  summary.append(el("p","Чистый капитал здесь — прогноз по выбранным счетам плюс новый вклад минус долг только по выбранным кредитам. Прогноз денег учитывает все действующие планы выбранных счетов, в том числе платежи по кредитам, не включённым в сравнение.","muted-copy"));
   container.append(summary);
   const grid=el("div",undefined,"strategy-result-grid");
   grid.toggleAttribute("data-all-leading",allLeading);

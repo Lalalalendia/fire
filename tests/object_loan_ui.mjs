@@ -237,7 +237,10 @@ try {
 }
 </script></body></html>`;
 
-const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js", "/object-loan-chart.js", "/calculator-ui.js", "/cabinet-date.js"]);
+const assets = new Set([
+  "/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js",
+  "/object-loan-chart.js", "/calculator-ui.js", "/bond-ui-common.js", "/cabinet-date.js",
+]);
 const server = createServer(async (request, response) => {
   try {
     if (request.url === "/") {

@@ -54,14 +54,15 @@ function parse(v,c){
     i.flows.push({date:day,coupon_per_unit:rub(coupon),redemption_per_unit:rub(redemption),withholding_per_unit:rub(tax)});
   }
   for(const [id,month,clean,nkd,buyFee,saleCost,buy,sell] of lines(v.quotes,8)){
-    const i=get(id),m=integer(month,horizon);
+    const i=get(id),m=integer(month,600);
     if(!m||i.quotes.some(x=>x.month===m))throw Error("Повтор или неверный месяц котировки: "+id);
     i.quotes.push({month:m,clean_per_unit:rub(clean),accrued_per_unit:rub(nkd),buy_fee_per_lot:rub(buyFee),
       sale_cost_per_lot:rub(saleCost),buy_limit_lots:integer(buy,1000000),sell_limit_lots:integer(sell,1000000)});
   }
   for(const i of issues.values()){
     i.flows.sort((a,b)=>a.date.localeCompare(b.date));
-    i.quotes.sort((a,b)=>a.month-b.month);
+    // Keep quotations in the editor; submit only months in the selected horizon.
+    i.quotes=i.quotes.filter(quote=>quote.month<=horizon).sort((a,b)=>a.month-b.month);
     let remaining=cents(i.nominal.amount);
     for(const f of i.flows){
       if(remaining<=0n)throw Error("Выплата после полного погашения: "+i.id);
@@ -194,7 +195,7 @@ export function ofzTools({format,figures,notice,table,node}){
       summary.dataset.ofzSummary="";
       return [
         figures([["Обычный платёж",format(r.scheduled_payment)],["Общий бюджет",format(r.normal_budget)]]),
-        notice("Прогноз, не сделка. Цены не заполняются автоматически. Пропущенная котировка означает неизвестную оценку; остаток номинала не является доступной выручкой. При первом дефиците путь останавливается; сравнение разных дат некорректно. Купоны в день платежа поступают после него."),
+        notice("Прогноз, не сделка. Котировки после горизонта остаются в редакторе и не участвуют в расчёте. Цены не заполняются автоматически. Пропущенная котировка означает неизвестную оценку; остаток номинала не является доступной выручкой. При первом дефиците путь останавливается; сравнение разных дат некорректно. Купоны в день платежа поступают после него."),
         summary,
         ...r.paths.flatMap(p=>[
           lazy(labels[p.strategy]+" · график",["Дата","Бюджет","Проценты","Обязательный платёж","Досрочно","Из купонов","Полное погашение","Долг","Деньги","Резерв","Дефицит"],

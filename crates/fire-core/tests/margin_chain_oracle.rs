@@ -124,7 +124,7 @@ fn daily_margin_matches_integer_cents_across_leap_day_and_tariff_versions() {
 
 #[test]
 fn margin_daily_half_cent_and_collateral_round_exactly() {
-    let result = calculate_margin(&MarginInput {
+    let mut input = MarginInput {
         start: date(0),
         end: date(2),
         currency: CURRENCY,
@@ -158,8 +158,8 @@ fn margin_daily_half_cent_and_collateral_round_exactly() {
             haircut_percent: Decimal::from(50),
             stress_drop_percent: Decimal::from(50),
         }],
-    })
-    .unwrap();
+    };
+    let result = calculate_margin(&input).unwrap();
     assert_eq!(
         result
             .daily
@@ -171,6 +171,23 @@ fn margin_daily_half_cent_and_collateral_round_exactly() {
     assert_eq!(result.total, money(2));
     assert_eq!(result.coverage, Some(money(-1)));
     assert_eq!(result.stressed_coverage, Some(money(-51)));
+
+    input.end = date(3);
+    input.balances.push(DebtAt {
+        date: date(3),
+        debt: money(0),
+    });
+    let settled = calculate_margin(&input).unwrap();
+    assert_eq!(settled.coverage, Some(money(101)));
+    assert_eq!(settled.minimum_coverage, Some(money(-1)));
+    assert_eq!(settled.minimum_stressed_coverage, Some(money(-51)));
+    assert_eq!(settled.minimum_coverage_on, Some(date(2)));
+
+    input.collateral.clear();
+    let unknown = calculate_margin(&input).unwrap();
+    assert_eq!(unknown.coverage, None);
+    assert_eq!(unknown.minimum_coverage, None);
+    assert_eq!(unknown.minimum_coverage_on, None);
 }
 
 #[test]

@@ -107,6 +107,10 @@ const fxHistory = (await call("/export", 200, {cookie:c})).result.exchange_opera
 assert.equal(fxHistory.length, 1);
 assert.equal(fxHistory[0].paid_amount, "90.00");
 assert.equal(fxHistory[0].fee, "2.00");
+const fxPlan = (await call("/plans",200,{cookie:c,body:{account_id:cash,label:"Комиссия по кредиту",due_on:date,amount:"-5.00"}})).result.ids[0];
+assert.ok((await call("/plans/"+fxPlan+"/candidates",200,{cookie:c})).result.candidates.every(x=>x.id!==fxMovement.id));
+await call("/plans/"+fxPlan+"/match",422,{cookie:c,body:{operation_id:fxMovement.id,amount:"5.00"}});
+assert.ok((await call("/plans/view?plan="+fxPlan,200,{cookie:c})).result.plans.some(p=>p.remaining==="5.00"));
 if (process.env.FIRE_TEST_CBR_DATE) {
     const response = await call("/fx/cbr", 200, {cookie:c, body:{date:process.env.FIRE_TEST_CBR_DATE}});
     assert.equal(response.result.source, "cbr");
@@ -173,6 +177,44 @@ await call("/portfolios",409,{cookie:c,body:{...updatedPortfolio,label:"Уста
 assert.equal((await call(portfolioPath,200,{cookie:c})).result.revision,2);
 assert.equal((await call("/export",200,{cookie:c})).result.portfolios.length,1);
 assert.equal((await call("/portfolios",200,{cookie:other.cookie})).result.length,0);
+// FX cancellation negates all original legs (both cash balances, clearing, and fee).
+const balances = async () => {
+    const snapshot=(await call("/export",200,{cookie:c})).result;
+    const amounts=Object.fromEntries(snapshot.accounts.map(a=>[a.id,0]));
+    for(const entry of snapshot.entries) amounts[entry.account_id]+=Math.round(Number(entry.amount)*100);
+    return amounts;
+};
+const beforeFxReversal = await balances();
+const journal = async () => (await call("/operations",200,{cookie:c})).result;
+const initialFx = (await journal()).find(o=>o.id===fxMovement.id);
+assert.equal(initialFx.entries.length,5);
+assert.equal(initialFx.can_reverse,true);
+const fxReverse = "/operations/"+fxMovement.id+"/reverse";
+await call(fxReverse,404,{cookie:other.cookie,body:{confirm:true}});
+await call(fxReverse,422,{cookie:c,body:{confirm:false}});
+const reversals = await Promise.all(Array.from({length:2},()=>call(fxReverse,200,{cookie:c,body:{confirm:true}})));
+assert.equal(reversals[0].result.reversal_operation_id,reversals[1].result.reversal_operation_id);
+const reversalId=reversals[0].result.reversal_operation_id;
+const fxJournal=await journal();
+assert.equal(fxJournal.find(o=>o.id===fxMovement.id).reversed,true);
+const compensation=fxJournal.find(o=>o.id===reversalId);
+assert.equal(compensation.is_compensation,true);
+assert.equal(compensation.happened_on,initialFx.happened_on);
+assert.equal(compensation.entries.length,5);
+const afterFxReversal=await balances();
+for(const e of initialFx.entries){
+    assert.equal(Number(compensation.entries.find(item=>item.account_id===e.account_id).amount),-Number(e.amount));
+    assert.equal(afterFxReversal[e.account_id],beforeFxReversal[e.account_id]-Math.round(Number(e.amount)*100));
+}
+assert.deepEqual((await call("/export",200,{cookie:c})).result.exchange_operations,fxHistory);
+await call("/operations/"+reversalId+"/reverse",422,{cookie:c,body:{confirm:true}});
+await call("/operations/"+payment.id+"/reverse",422,{cookie:c,body:{confirm:true}});
+const feeFree={...fxMovement,id:randomUUID(),fee:"0"};
+await call("/fx/exchange",200,{cookie:c,body:feeFree});
+const feeFreeReversal=await call("/operations/"+feeFree.id+"/reverse",200,{cookie:c,body:{confirm:true}});
+assert.equal((await journal()).find(o=>o.id===feeFreeReversal.result.reversal_operation_id).entries.length,4);
+assert.deepEqual(await balances(),afterFxReversal);
+
 const recovery = {login:testLogin, recovery_code:registered.result.recovery_code, password:password + " rotated"};
 const recovered = await call("/recover", 200, {body:recovery});
 assert.notEqual(recovered.result.recovery_code, registered.result.recovery_code);

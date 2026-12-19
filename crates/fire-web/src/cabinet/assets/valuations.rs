@@ -14,6 +14,7 @@ use super::asset_kind;
 pub(super) struct Snapshot {
     valued_on: NaiveDate,
     value: Money,
+    expected_previous: Option<Money>,
 }
 
 pub(super) async fn list(
@@ -116,6 +117,29 @@ pub(super) async fn save(
         .is_some_and(|code| currency.as_str() != Some(code))
     {
         return Err(ApiError::Bad("Валюта долга привязана к счёту.".into()));
+    }
+    if matches!(kind.as_str(), "credit_card" | "installment") {
+        let previous: Option<(Decimal, String)> = sqlx::query_as(
+            "SELECT amount,currency FROM financial_object_valuations
+             WHERE profile_id=$1 AND object_id=$2 AND valued_on=$3",
+        )
+        .bind(owner)
+        .bind(object)
+        .bind(input.valued_on)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((saved_amount, saved_currency)) = previous
+            && (saved_amount != amount || Some(saved_currency.as_str()) != currency.as_str())
+            && !input.expected_previous.is_some_and(|expected| {
+                expected.amount == saved_amount
+                    && json!(expected.currency).as_str() == Some(saved_currency.as_str())
+            })
+        {
+            return Err(ApiError::Bad(
+                "На эту дату уже внесён другой остаток. Обновите историю и подтвердите замену."
+                    .into(),
+            ));
+        }
     }
     sqlx::query(
         "INSERT INTO financial_object_valuations(profile_id,object_id,valued_on,amount,currency)

@@ -86,6 +86,40 @@ try{
     await b.wait("location.search==='?tool=loan-schedule' && document.querySelector('#tool-form').elements.selected_tool.value==='loan-schedule'","second previous calculator");
     await run(()=>history.forward());
     await b.wait("location.search==='?tool=monthly-strategies' && document.querySelector('#tool-form').elements.selected_tool.value==='monthly-strategies'","browser Forward restores calculator");
+    await choose("loan-schedule");await waitResult();
+    await set("issued_on","2026-04-30");
+    await set("first_payment","2026-05-31");
+    await waitResult();
+    assert.equal((await sent("loan-schedule")).at(-1).as_of,undefined,"Blank assessment must not carry the sample date");
+    await set("as_of","2024-02-15");
+    await error(/Дата оценки остатка не может быть раньше даты выдачи/);
+    assert.ok(await run(()=>document.querySelector('[name=as_of]').closest('details').open));
+    await set("as_of","2026-05-30");await waitResult();
+    assert.equal((await sent("loan-schedule")).at(-1).as_of,"2026-05-30");
+
+    const submit=()=>run(()=>document.querySelector("#tool-form").requestSubmit());
+    const report=()=>run(()=>document.querySelector("#tool-output").textContent);
+    await choose("credit-chain");
+    await set("principal","25000");await set("opening","65000");await set("reserve","0");
+    await set("limit","10000");await set("fee","0");
+    await set("installments","2024-06-30;25000;2024-06-29");
+    await submit();await error(/строка 1.*срок оплаты картой/);
+    await set("installments","2024-06-30;25000;2024-06-30");
+    await submit();await waitResult();
+    assert.match(await report(),/Первое превышение лимита: 30\.06\.2024/);
+    assert.match(await report(),/остаток на конец дня/);
+
+    await choose("margin");
+    await set("tariffs","2026-12-01;5000;365;true;true;0;annual;36,5\n2026-12-01;5000;365;false;true;10000;fixed;22");
+    await submit();await error(/строка 2.*Начислять в выходные.*2026-12-01/);
+    await set("tariffs","2026-12-01;5000;365;true;true;0;annual;36,5\n2026-12-01;5000;365;true;true;10000;fixed;22");
+    await set("balances","2026-12-01;8000\n2026-12-03;14000\n2026-12-05;0");
+    await set("collateral","10000;0;0");
+    await submit();await waitResult();
+    assert.match(await report(),/На конец периода: 05\.12\.2026/);
+    assert.match(await report(),/Минимальный запас за период-4\s000,00.*03\.12\.2026/);
+    await b.navigate(origin+"/");
+    assert.match(await run(()=>document.querySelector("main").textContent),/делитель равен 365 или 366/);
     assert.deepEqual(b.errors,[]);
-    console.log("QA-15,16,17,19,20 PASS exact numeric inputs, invalid dates and browser history");
+    console.log("PASS QA-15–20, 49–51, 70–72: calculator validation, graphs and browser history");
 }finally{await b.close();}

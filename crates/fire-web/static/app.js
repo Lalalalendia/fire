@@ -112,17 +112,35 @@ function showBond(bond) {
   pickedBond=bond;
   document.querySelector("#bond-comparison").hidden=!bond;
 }
-document.querySelector("#remove-bond").addEventListener("click",()=>{showBond(undefined);markChanged();});
+const transferNotice=document.querySelector("#transfer-notice");
+const demoValues={
+  opening:"100000",currency:"RUB",allocation:"70000",reserve:"20000",
+  start:"2026-12-01",horizon:"2027-03-31",principal:"360000",loanRate:"15",
+  firstPayment:"2026-12-31",months:"36",loanKind:"annuity",depositRate:"12",
+  depositMaturity:"2026-12-31",depositPayment:"at_maturity",depositDayCount:"actual_365_fixed",
+};
+function fillFields(values) {
+  for(const [name,value] of Object.entries(values))form.elements[name].value=value;
+}
+function setTransferNotice(message="") {
+  transferNotice.hidden=!message;
+  transferNotice.textContent=message;
+}
+function dismissTransfer() {
+  const url=new URL(location.href);
+  if(!url.searchParams.has("bond")&&!url.searchParams.has("flows"))return;
+  url.searchParams.delete("bond");url.searchParams.delete("flows");
+  history.replaceState(null,"",url);
+  setTransferNotice();
+}
+document.querySelector("#remove-bond").addEventListener("click",()=>{
+  showBond(undefined);dismissTransfer();markChanged();
+});
 
 function sample() {
+  dismissTransfer();
   showBond(undefined);
-  const values = {
-    opening: "100000", currency: "RUB", allocation: "70000", reserve: "20000",
-    start: "2026-12-01", horizon: "2027-03-31", principal: "360000", loanRate: "15",
-    firstPayment: "2026-12-31", months: "36", loanKind: "annuity", depositRate: "12",
-    depositMaturity: "2026-12-31", depositPayment: "at_maturity", depositDayCount: "actual_365_fixed",
-  };
-  for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
+  fillFields(demoValues);
   events.replaceChildren();
   eventEditor({date: "2026-12-11", direction: "out", amount: "60000", label: "Обязательный платёж"});
   eventEditor({date: "2027-01-15", direction: "in", amount: "80000", label: "Поступление"});
@@ -380,41 +398,49 @@ if (saved) {
       " Сохранённые данные не изменены. Обновите страницу для повторного открытия.";
   });
 } else {
-  sample();
   const params=new URLSearchParams(location.search);
-  if (params.has("bond")) {
-    try {
-      const value=sessionStorage.getItem("fire-bond");
-      sessionStorage.removeItem("fire-bond");
-      if (!value) throw new Error("Missing bond");
-      const {input,cost}=JSON.parse(value);
+  const transferKind=params.has("bond")?"bond":params.has("flows")?"flows":null;
+  if(transferKind)restoreTransfer(transferKind,params.get(transferKind));
+  else {sample();form.requestSubmit();}
+}
+
+function transferDates(start,end) {
+  const first=new Date(Date.parse(start+"T00:00:00Z")+30*86_400_000).toISOString().slice(0,10);
+  return {start,horizon:end>first?end:first,firstPayment:first,depositMaturity:first};
+}
+function restoreTransfer(kind,id) {
+  try {
+    const record=JSON.parse(sessionStorage.getItem("fire-transfer-"+kind));
+    if(!id||record?.id!==id)throw new Error();
+    const payload=record.payload;
+    if(kind==="bond"){
+      const {input,cost}=payload;
+      if(!dateValue(input?.settlement)||!moneyValue(cost,input?.nominal?.currency)||!input.flows?.length)
+        throw new Error();
+      const last=input.flows.reduce((end,flow)=>flow.date>end?flow.date:end,input.settlement);
+      // The form still needs terms for the competing options: identify the examples explicitly.
+      const atLeastCost=amount=>Number(amount)>=Number(cost.amount)?amount:cost.amount;
+      fillFields({...demoValues,...transferDates(input.settlement,last),
+        currency:cost.currency,allocation:cost.amount,opening:atLeastCost(demoValues.opening),
+        principal:atLeastCost(demoValues.principal)});
       showBond(input);
-      form.elements.currency.value=cost.currency;
-      form.elements.allocation.value=cost.amount;
-      form.elements.start.value=input.settlement;
-      const last=input.flows.map(flow=>flow.date).sort().at(-1);
-      if (last>form.elements.horizon.value) form.elements.horizon.value=last;
-      status.textContent="Облигации добавлены. Проверьте остаток, даты кредита и горизонт.";
-    } catch { status.textContent="Не удалось загрузить облигацию."; }
-  } else if (params.has("flows")) {
-    try {
-      const value = sessionStorage.getItem("fire-cash-events");
-      sessionStorage.removeItem("fire-cash-events");
-      const flows = value ? JSON.parse(value) : [];
-      if (flows.length > 512) throw new Error("Too many cash events");
-      if (flows.length) {
-        events.replaceChildren();
-        form.elements.currency.value = flows[0].amount.currency;
-        for (const event of flows) {
-          eventEditor({date:event.date, direction:event.direction, label:event.label, amount:event.amount.amount});
-        }
-        status.textContent = "Денежные потоки добавлены. Проверьте свои остатки, даты и горизонт расчёта.";
-      }
-    } catch {
-      status.textContent = "Не удалось загрузить денежные потоки.";
+      setTransferNotice("Облигация перенесена. Свободные деньги, кредит и вклад заполнены примером: замените их своими данными.");
+    } else {
+      const {purchase_on,opening,reserve,events:flows}=payload;
+      const currency=opening?.currency;
+      if(!dateValue(purchase_on)||!moneyValue(opening,currency)||!moneyValue(reserve,currency)||
+        !Array.isArray(flows)||!flows.length||flows.length>512||!flows.every(e=>dateValue(e?.date)&&
+          ["in","out"].includes(e.direction)&&moneyValue(e.amount,currency)&&typeof e.label==="string"))throw new Error();
+      const last=flows.reduce((end,event)=>event.date>end?event.date:end,purchase_on);
+      fillFields({...demoValues,...transferDates(purchase_on,last),currency,
+        opening:opening.amount,reserve:reserve.amount,allocation:"0",principal:"0",loanRate:"0",months:"1",depositRate:"0"});
+      for(const event of flows)eventEditor({date:event.date,direction:event.direction,label:event.label,amount:event.amount.amount});
+      setTransferNotice("Перенесены движения, начальный остаток и резерв. Для сравнения кредита и вклада введите их условия и сумму.");
     }
-  } else {
-    form.requestSubmit();
+  } catch {
+    status.dataset.error="";
+    status.textContent=(kind==="bond"?"Не удалось загрузить облигацию.":"Не удалось загрузить денежные потоки.")+
+      " Вернитесь в калькулятор и перенесите данные заново.";
   }
 }
 

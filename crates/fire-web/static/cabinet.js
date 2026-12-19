@@ -1,3 +1,4 @@
+import {createJournalOperations} from "./journal-operations.js";
 import {createLedgerPlans} from "./ledger-plans.js";
 import {ledgerLabel} from "./bond-ui-common.js";
 import {createMovementContext} from "./ledger-movement.js";
@@ -148,6 +149,7 @@ async function operationCategory(fields) {
 const statementImport=createStatementImport({api,row,refresh});
 const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
+const journalOperations=createJournalOperations({api,row,refresh});
 const journalPlans=createLedgerPlans({api,row,refresh,report,handleSubmit,normalizedAmount});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
@@ -177,10 +179,7 @@ async function refresh() {
     document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
       goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
     ])));
-    await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))),showValuation(),planRequest]);
-    document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
-      o.happened_on.split("-").reverse().join("."), ledgerLabel(o.label)+(o.reversed?" (есть отмена)":""), o.entries.map(e => ledgerLabel(e.label) + " " + e.amount + " " + e.currency).join(" · "),
-    ])));
+    journalOperations.replace(operations);
     document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
       const link=document.createElement("a");
       link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
@@ -197,6 +196,13 @@ async function refresh() {
     updateOperationChoices();
     statementImport.applyAccounts(accounts);
     statementReview.applyAccounts(accounts);
+    const results = await Promise.allSettled([
+      showCalendar(Object.fromEntries(new FormData(calendarForm))),showValuation(),planRequest,
+    ]);
+    const failure = results.slice(1).find(result => result.status === "rejected");
+    if (failure?.reason?.unauthorized || results[0].reason?.unauthorized)
+      throw failure?.reason?.unauthorized ? failure.reason : results[0].reason;
+    if (failure) report(failure.reason.message, true);
   } catch (error) {
     if (!error.unauthorized) throw error;
     activity.stop();
@@ -206,6 +212,7 @@ async function refresh() {
     pendingExchange = undefined;
     operationAccounts = [];
     journalPlans.clear();
+    journalOperations.clear();
     movementContext.clear();
     updateOperationChoices();
     operation.elements.happened_on.value = date.format(new Date());
@@ -297,9 +304,17 @@ function normalizedAmount(value) {
 }
 
 async function showCalendar(fields) {
-  const {forecast} = await api("/calendar?" + new URLSearchParams(fields));
-  document.querySelector("#calendar-rows").replaceChildren(...forecast.days.map(day =>
-    row([day.date, day.currency, day.lowest.amount, day.closing.amount])));
+  const note = document.querySelector("#calendar-status");
+  try {
+    const {forecast} = await api("/calendar?" + new URLSearchParams(fields));
+    document.querySelector("#calendar-rows").replaceChildren(...forecast.days.map(day =>
+      row([day.date, day.currency, day.lowest.amount, day.closing.amount])));
+    note.textContent = "";
+  } catch (error) {
+    document.querySelector("#calendar-rows").replaceChildren();
+    note.textContent = "Календарь недоступен: " + error.message;
+    if (error.unauthorized) throw error;
+  }
 }
 
 handleSubmit(planForm, async ({direction, ...fields}) => {

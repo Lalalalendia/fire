@@ -101,6 +101,7 @@ function firstAccountDate(variant,data,key) {
   return dates.length?formatStrategyDate(dates[0].date)+" · "+dates[0].label:"—";
 }
 function render(data,savedLabel="") {
+  $("object-strategy-results-heading").textContent=savedLabel?"Сохранённый снимок":"Результаты";
   const prefix=savedLabel?savedLabel+" · ":"";
   $("object-strategy-period").textContent=prefix+(data.accounts?"Счёт для решения · "+data.accounts[0].label+": ":"Остаток по журналу: ")
     +formatMoney(data.opening)+" на "+formatStrategyDate(data.as_of)+". Решение на "+formatStrategyDate(data.decision_on)+". Горизонт до "+formatStrategyDate(data.horizon)+"."
@@ -147,7 +148,7 @@ function render(data,savedLabel="") {
   const warning=data.variants.some(variant=>(variant.account_forecasts??[variant.forecast])
     .some(forecast=>Object.keys(forecast.first_shortfall).length));
   const incomplete=data.variants.some(variant=>variant.savings?.some(item=>item.error));
-  displayMessage([data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":"",
+  displayMessage([savedLabel?"Показан исходный результат. Для сравнения по текущим данным запустите новый расчёт.":data.saved_id?"Расчёт сохранён.":"",warning?"При дефиците дальнейший результат условен.":"",
     incomplete?"В некоторых вариантах проценты не рассчитаны. Проверьте раздельные остатки.":""
   ].filter(Boolean).join(" "));
 }
@@ -166,7 +167,9 @@ export function setupSavedStrategies(people,api) {
         const button=document.createElement("button");
         button.type="button";
         button.className="secondary action-button";
-        button.textContent=item.label+" · "+formatStrategyDate(item.as_of)+" — "+formatStrategyDate(item.horizon);
+        const horizon=Date.parse(item.horizon);
+        button.textContent=item.label+" · "+formatStrategyDate(item.as_of)+" — "+formatStrategyDate(item.horizon)
+          +(Number.isFinite(horizon)&&horizon<=Date.parse(new Date().toISOString().slice(0,10))?" · период завершён":"");
         button.onclick=()=>openSaved(item.id);
         return button;
       }));
@@ -197,8 +200,15 @@ export function setupSavedStrategies(people,api) {
       fields.allocation.value=selection.allocation;
       fields.reserve.value=selection.reserve;
       fields.include_savings_interest.checked=Boolean(selection.include_savings_interest);
-      if(selection.horizon>=fields.horizon.min)fields.horizon.value=selection.horizon;
-      for(const transfer of selection.transfers??[])appendTransfer(transfer);
+      const dateAllowed=date=>date>=fields.horizon.min&&date<=fields.horizon.max;
+      const horizonInvalid=!dateAllowed(selection.horizon);
+      fields.horizon.value=horizonInvalid?"":selection.horizon;
+      let outdatedTransfers=false;
+      for(const transfer of selection.transfers??[]){
+        const outdated=!dateAllowed(transfer.date)||transfer.date>selection.horizon;
+        outdatedTransfers ||= outdated;
+        appendTransfer(outdated?{...transfer,date:""}:transfer);
+      }
       transferDetails.open=Boolean(selection.transfers?.length);
       updateTransferChoices();
       fields.save_label.value="";
@@ -208,14 +218,20 @@ export function setupSavedStrategies(people,api) {
         return (selection[name]??[]).some(id=>!selected.has(id));
       });
       const missingTransfer=(selection.transfers??[]).some(transfer=>!transferAccounts.some(a=>a.id===transfer.from_account)||!transferAccounts.some(a=>a.id===transfer.to_account));
-      if(fields.loan.value!==selection.loan||fields.account.value!==selection.account||
-          fields.deposit.value!==selection.deposit||incomplete||missingTransfer){
+      const unavailable=fields.loan.value!==selection.loan||fields.account.value!==selection.account||
+        fields.deposit.value!==selection.deposit||incomplete||missingTransfer||saved.object_source_state==="unavailable";
+      const notes=[message.textContent];
+      if(saved.object_source_state==="changed")notes.push("Кредит или вклад изменился после сохранения. Новый расчёт учтёт текущие условия.");
+      if(horizonInvalid)notes.push("Сохранённый горизонт больше недоступен. Для нового расчёта выберите дату вручную.");
+      if(outdatedTransfers)notes.push("Выберите новые даты прошедших переводов либо удалите их перед расчётом.");
+      if(unavailable){
         // The historical result is still valid, but copying an incomplete
         // selection would silently change the scope of a fresh calculation.
         fields.loan.value="";
         fields.loan.onchange?.();
-        displayMessage("Это исторический результат. Часть исходных объектов недоступна — выберите набор заново для нового сравнения.");
+        notes.push("Часть исходных объектов недоступна. Выберите набор заново для нового сравнения.");
       }
+      displayMessage(notes.join(" "));
     }catch(error){if(current()&&request===revision)displayMessage(error.message,true);}
   }
   history.ontoggle=()=>{if(history.open)loadHistory();};
@@ -296,6 +312,7 @@ export function setupSavedStrategies(people,api) {
       choicesForLoan();
       const today=Date.now();
       fields.horizon.min=new Date(today+86400000).toISOString().slice(0,10);
+      fields.horizon.max=new Date(today+3660*86400000).toISOString().slice(0,10);
       fields.horizon.value=new Date(today+90*86400000).toISOString().slice(0,10);
       fields.horizon.onchange=()=>updateTransferChoices();
       addTransfer.onclick=()=>{appendTransfer();form.dispatchEvent(new Event("input",{bubbles:true}));};

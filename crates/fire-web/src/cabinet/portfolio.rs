@@ -11,7 +11,7 @@ use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use chrono::{DateTime, Utc};
-use fire_core::{PortfolioInput, calculate_portfolio};
+use fire_core::{Currency, PortfolioInput, calculate_portfolio_draft};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction, types::Json as DbJson};
@@ -63,8 +63,9 @@ pub(super) async fn save(
     let owner = auth::profile(&cabinet, &headers).await?;
     let label = label(&request.label)?;
     let input = DbJson(request.input);
-    let result =
-        DbJson(calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?);
+    let result = DbJson(
+        calculate_portfolio_draft(&input).map_err(|error| ApiError::Bad(error.to_string()))?,
+    );
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
     // Account labels are the current portfolio account keys. Until a
@@ -74,6 +75,7 @@ pub(super) async fn save(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    validate_bond_currencies(&mut tx, owner, &input).await?;
     protect_margin_accounts(&mut tx, owner, id, &input).await?;
     reconciliation::protect_trades(&mut tx, owner, id, &input).await?;
     posting::check_edit(&mut tx, owner, id, &input).await?;
@@ -109,6 +111,53 @@ pub(super) async fn save(
     };
     tx.commit().await?;
     Ok(Json(json!({"id":id,"revision":revision})))
+}
+
+async fn validate_bond_currencies(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    input: &PortfolioInput,
+) -> Result<(), ApiError> {
+    let entries: Vec<_> = input
+        .trades
+        .iter()
+        .map(|r| (r.instrument.as_str(), r.price.currency))
+        .chain(
+            input
+                .marks
+                .iter()
+                .map(|r| (r.instrument.as_str(), r.price.currency)),
+        )
+        .filter_map(|(key, currency)| Some((bond_id(key)?, currency)))
+        .collect();
+    let ids = entries.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let currencies: BTreeMap<Uuid, DbJson<Currency>> = sqlx::query_as(
+        "SELECT DISTINCT ON (id) id,definition->'nominal'->'currency'
+         FROM private_bond_definitions WHERE profile_id=$1 AND id=ANY($2)
+         ORDER BY id,revision DESC",
+    )
+    .bind(owner)
+    .bind(ids.into_iter().collect::<Vec<_>>())
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    if entries
+        .iter()
+        .any(|(id, currency)| currencies.get(id).is_some_and(|known| known.0 != *currency))
+    {
+        return Err(ApiError::Bad(
+            "Валюта операции или котировки должна совпадать с валютой выбранного выпуска.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn bond_id(instrument: &str) -> Option<Uuid> {
+    Uuid::parse_str(instrument.strip_prefix("bond:")?).ok()
 }
 
 pub(super) async fn list(
@@ -195,27 +244,30 @@ pub(super) async fn add_instrument_names(
         .into_iter()
         .filter_map(|field| row["input"][field].as_array())
         .flatten()
-        .filter_map(|entry| {
-            Uuid::parse_str(entry["instrument"].as_str()?.strip_prefix("bond:")?).ok()
-        })
+        .filter_map(|entry| bond_id(entry["instrument"].as_str()?))
         .collect();
     let mut names = BTreeMap::new();
+    let mut details = BTreeMap::new();
     if !ids.is_empty() {
-        let instruments: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT DISTINCT ON (id) id,definition->>'name' FROM private_bond_definitions
+        let instruments: Vec<(Uuid, String, Value)> = sqlx::query_as(
+            "SELECT DISTINCT ON (id) id,definition->>'name',
+                jsonb_build_object('code',definition->'external_code',
+                    'currency',definition->'nominal'->'currency','maturity',definition->'maturity')
+             FROM private_bond_definitions
              WHERE profile_id=$1 AND id=ANY($2) ORDER BY id,revision DESC",
         )
         .bind(owner)
         .bind(ids.into_iter().collect::<Vec<_>>())
         .fetch_all(&cabinet.pool)
         .await?;
-        names.extend(
-            instruments
-                .into_iter()
-                .map(|(id, name)| (format!("bond:{id}"), name)),
-        );
+        for (id, name, data) in instruments {
+            let key = format!("bond:{id}");
+            names.insert(key.clone(), name);
+            details.insert(key, data);
+        }
     }
     row["instrument_names"] = json!(names);
+    row["instrument_details"] = json!(details);
     Ok(())
 }
 

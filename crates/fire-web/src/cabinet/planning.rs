@@ -16,6 +16,7 @@ use super::ledger::{Entry, NewOperation, write_operation_outcome};
 use super::{ApiError, Cabinet, auth, label};
 
 mod history;
+mod identity;
 mod statement;
 
 pub(super) fn routes() -> Router<Cabinet> {
@@ -190,6 +191,12 @@ pub(super) async fn import_csv(
         ));
     }
     let mut tx = cabinet.pool.begin().await?;
+    // Different CSV formats may refer to the same bank row via different
+    // namespaces. Resolve and write in one transaction per profile.
+    sqlx::query("SELECT id FROM profiles WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
     let currency = json!(input.currency);
     let account_rows:Vec<(Uuid,String,String)>=sqlx::query_as(
         "SELECT id,label,kind FROM ledger_accounts WHERE profile_id=$1 AND currency=$2 AND system_key IS NULL"
@@ -223,10 +230,17 @@ pub(super) async fn import_csv(
                 "Строка {line}: нужен уникальный идентификатор операции и положительная сумма."
             )));
         }
-        let id = Uuid::new_v5(
-            &Uuid::NAMESPACE_OID,
-            &serde_json::to_vec(&(owner, source, &row.id)).map_err(|_| ApiError::Internal)?,
-        );
+        let id = identity::operation_id(
+            &mut tx,
+            owner,
+            source,
+            &row,
+            input
+                .mapping
+                .as_ref()
+                .map(|mapping| mapping.statement_account),
+        )
+        .await?;
         let from = row.from;
         let to = row.to;
         let row_label = label(&row.label)?;

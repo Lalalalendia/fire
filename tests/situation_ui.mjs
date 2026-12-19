@@ -173,6 +173,15 @@ for(const width of [375,1440]){
         await tile("payments");await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
         await wait("document.querySelector('#situation-timeline-result').textContent.includes('Исторический состав')","Historical timeline provenance");
         await layout("history");
+        const historyUrl=await run(()=>location.href),beforeRefresh=await run(()=>performance.timeOrigin);
+        const context=new URL(historyUrl).searchParams;
+        assert.equal(context.get("section"),"payments");
+        assert.equal(context.get("situation-on"),"2026-01-10");
+        assert.equal(context.get("situation-revision"),"2");
+        await run(()=>{setTimeout(()=>location.reload(),25);return true;});
+        await wait("performance.timeOrigin!=="+beforeRefresh+" && "+visible("#situation-section-payments"),"Refresh keeps historical situation and section");
+        assert.equal(await run(()=>location.href),historyUrl);
+        assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         await run(()=>{location.hash="settings";});
         await b.wait("document.querySelector('#cabinet-view-situations').children.length===0","Leaving view clears data");
         await run(()=>{location.hash="situations";});
@@ -214,7 +223,7 @@ for(const width of [375,1440]){
             amount.dispatchEvent(new Event("input",{bubbles:true}));
         },plan);
         await submit("#situation-scenario-edit",{});
-        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Изменений: 1')","Scenario comparison computed");
+        await wait("document.querySelector('#situation-scenario-result').textContent.includes('Ручные денежные изменения: 1')","Scenario comparison computed");
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("600,00")));
         assert.equal((await api("/situations/"+scenarioId)).revision,1);
         await layout("scenario-comparison");
@@ -232,6 +241,7 @@ for(const width of [375,1440]){
         await submit("#situation-scenario-edit",{});
         await wait("document.querySelector('#situation-scenario-result').textContent.includes('Экономика новых продуктов')","New product valuation");
         assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
+        assert.ok(await run(()=>document.querySelector("#situation-scenario-result").textContent.includes("Новые продукты: 1")));
         await layout("scenario-products");
         await wait(visible("#situation-scenario-save"),"Save controls available");
         await submit("#situation-scenario-save",{saved_id:"",label:"Проверенный вариант"});
@@ -258,6 +268,8 @@ for(const width of [375,1440]){
         await click("#situation-saved-detail button","Открыть выбранную версию");
         await wait("document.querySelector('#situation-saved-detail h4')?.textContent.includes('версия 1')","Historical version opened");
         assert.ok(await run(()=>document.querySelector("#situation-saved-detail").textContent.includes("Эффект новых продуктов (RUB): 20,00")));
+        const displayedPeriod="Период расчёта: "+today.split("-").reverse().join(".")+" — "+today.split("-").reverse().join(".");
+        assert.equal(await run(()=>document.querySelector("#situation-saved-detail [data-scenario-period]").textContent),displayedPeriod);
         assert.equal((await api(savedUrl+"/"+named.id)).revision,2);
         await layout("scenario-history");
         await click("#situation-scenario-edit button","+ Изменить существующий продукт");

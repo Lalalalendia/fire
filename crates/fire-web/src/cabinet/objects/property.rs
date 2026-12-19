@@ -172,15 +172,15 @@ async fn save_link(
         ));
     }
     let mut tx = cabinet.pool.begin().await?;
-    let row: Option<(String, i64, bool)> = sqlx::query_as(
-        "SELECT kind,revision,archived FROM financial_objects
+    let row: Option<(String, i64, bool, Option<Uuid>)> = sqlx::query_as(
+        "SELECT kind,revision,archived,property_object_id FROM financial_objects
          WHERE profile_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(owner)
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (kind, revision, archived) = row.ok_or(ApiError::NotFound)?;
+    let (kind, revision, archived, current_property) = row.ok_or(ApiError::NotFound)?;
     if revision != request.revision || archived {
         return Err(ApiError::Conflict);
     }
@@ -211,7 +211,8 @@ async fn save_link(
         .fetch_optional(&mut *tx)
         .await?;
         let (kind, archived) = property.ok_or(ApiError::NotFound)?;
-        if kind != "property" || archived {
+        // An existing archived link is historical context, not a new attachment.
+        if kind != "property" || archived && current_property != Some(property_id) {
             return Err(ApiError::Bad(
                 "Выберите действующий объект недвижимости.".into(),
             ));

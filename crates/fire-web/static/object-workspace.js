@@ -90,7 +90,7 @@ function summary(object){
     if(d.area_m2)entries.push(["Площадь",d.area_m2+" м²"]);
     if(d.purchase_price)entries.push(["Цена покупки",formatMoney(d.purchase_price),"Справочно"]);
     const value=$("object-valuation-history")?.querySelector(".capital-value")?.textContent;
-    if(value)entries.push(["Сохранённая оценка",value,"По последней записи"]);
+    if(value)entries.push(["Сохранённая оценка",value,"По последней записи","product-overview-valuation"]);
   }else if(["credit_card","installment"].includes(object.kind)&&settings.type==="manual_debt"){
     if(settings.limit!=null)entries.push(["Лимит / исходная сумма",formatMoney({amount:settings.limit,currency:settings.currency})]);
     if(settings.minimum_payment!=null)entries.push(["Минимальный платёж",formatMoney({amount:settings.minimum_payment,currency:settings.currency}),settings.due_on]);

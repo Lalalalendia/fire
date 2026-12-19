@@ -421,6 +421,9 @@ async function loadDetail(initial=null) {
   $("object-state").textContent=current.archived?"В архиве":["income","expense","property","other"].includes(current.kind)?"Журнал движений":current.settings?"Настроен":"Черновик";
   $("save-object").disabled=current.archived;
   $("archive-object").textContent=current.archived?"Восстановить":"Архивировать";
+  $("archive-object").title=current.archived
+    ?"Вернуть в текущую сводку. Архивные дни не изменятся."
+    :"Убрать из текущей сводки. Сводки за прошедшие дни не изменятся.";
   renderFields($("object-fields"),current);
   const result=$("object-result");
   renderResult(result,current.result,current);

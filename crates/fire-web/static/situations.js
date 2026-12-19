@@ -5,7 +5,7 @@ import {scenarioPanel} from "./situation-scenarios.js";
 import {graphPanel} from "./situation-graph.js";
 import {fundingPanel} from "./situation-funding.js";
 import {stressPanel} from "./situation-scenario-editors.js";
-import {situationWorkspace,objectHref,uuid,productName} from "./situation-workspace.js";
+import {situationWorkspace,objectHref,uuid,productName,situationLocation,readSituationLocation} from "./situation-workspace.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -15,6 +15,7 @@ const root=()=>document.getElementById("cabinet-view-situations");
 const base="/situations",path=id=>base+"/"+encodeURIComponent(id);
 let session=null;
 export function clearSituations(){
+  if(session?.snapshot)situationLocation();
   session=null;
   const panel=root();panel?.replaceChildren();panel?.removeAttribute("aria-busy");
 }
@@ -70,10 +71,9 @@ export async function showSituations(api,report,alive){
     else render(state);
   };
   await state.reload();
-  const query=new URLSearchParams(location.search),requested=query.get("situation");
-  if(uuid(requested)&&state.list.some(row=>row.id===requested)&&state.active()){
-    state.section=query.get("section");await state.load(requested);
-    query.delete("situation");query.delete("section");history.replaceState(history.state,"",location.pathname+(query.size?"?"+query:"")+location.hash);
+  const route=readSituationLocation();
+  if(uuid(route.id)&&state.list.some(row=>row.id===route.id)&&state.active()){
+    state.section=route.section;await state.load(route.id,route.on,route.revision);
   }
 }
 function render(state){
@@ -556,7 +556,7 @@ function liquidityPanel(parent,state,snapshot){
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
-  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;await state.reload();})));
+  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;situationLocation();await state.reload();})));
   parent.append(heading,node("p","Версия "+snapshot.revision+(readonly?" · историческая":" · текущая")+
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));

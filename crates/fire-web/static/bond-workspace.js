@@ -1,4 +1,4 @@
-import {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText,instrumentLabel,rememberInstruments,displayDay} from "./bond-ui-common.js";
+import {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay} from "./bond-ui-common.js";
 import {selectPortfolioIssue} from "./portfolio-editor.js";
 import {mountSavedMortgage} from "./bond-mortgage-ui.js";
 function paymentRows(raw,currency,overrides=false){
@@ -81,8 +81,11 @@ export function mountBondWorkspace(form,getPortfolio){
   }
   function options(){
     rememberInstruments(Object.fromEntries(rows.map(r=>[r.instrument,r.definition.name])));
+    rememberInstrumentDetails(Object.fromEntries(rows.map(r=>[r.instrument,{
+      code:r.definition.external_code,currency:r.definition.nominal.currency,maturity:r.definition.maturity,archived:r.archived
+    }])));
     document.getElementById("portfolio-trade-editor")?.dispatchEvent(new Event("bond-names"));
-    fields.issue.replaceChildren(new Option("Новый выпуск",""),...rows.map(r=>new Option(r.definition.name+(r.archived?" · Архив":"")+" · v"+r.revision,r.id)));
+    fields.issue.replaceChildren(new Option("Новый выпуск",""),...rows.map(r=>new Option(instrumentOption(r.instrument,r.definition.name)+" · v"+r.revision,r.id)));
     fields.issue.value=selected?.id??"";
     more.hidden=!next;
   }

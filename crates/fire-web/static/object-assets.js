@@ -91,7 +91,9 @@ export async function showAssetsOverview(people,api,report) {
     $("object-capital-rows").replaceChildren(...data.details.map(item=>{
       const row=el("tr"), name=el("td"), link=el("a",item.label);
       link.href="/cabinet/objects/"+encodeURIComponent(item.id);name.append(link);row.append(name);
-      row.append(el("td",fmt(item.value)+(item.valued_on?" · "+item.valued_on:"")),
+      const valuation=item.value?fmt(item.value):item.currency?"Нет котировок · "+item.currency:"—";
+      row.append(el("td",valuation+(item.valued_on?" · "+item.valued_on:"")+
+        (item.partial&&item.value?" · часть позиций без оценки":"")),
         el("td",fmt(item.allocated)),el("td",item.contract_debt?fmt(item.contract_debt):"—"));
       return row;
     }));
@@ -156,6 +158,8 @@ export async function showAssetValuation(object,api,report) {
       history.replaceChildren();
       const last=rows[0],value=el("strong",last?formatMoney(last.value):"Не указана");
       value.className="capital-value";
+      const overview=$("product-overview-valuation");
+      if(overview)overview.textContent=value.textContent;
       history.append(el("p","Последняя сохранённая оценка"),value);
       if(last)history.append(el("p","На "+last.valued_on+" · не рыночная котировка"));
       if(editor)editor.before(history);

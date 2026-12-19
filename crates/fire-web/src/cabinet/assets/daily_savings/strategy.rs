@@ -5,7 +5,13 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{ApiError, account, projection::payment_account, read_input, settings_terms};
+use crate::cabinet::plan::forecast_plans;
+
+use super::{
+    ApiError, account,
+    projection::{linked_interest_dates, payment_account},
+    read_input, settings_terms,
+};
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -51,6 +57,7 @@ pub(in crate::cabinet::assets) async fn strategy_sources(
     .await?;
     let mut inputs = Vec::with_capacity(rows.len());
     let mut sources = Vec::with_capacity(rows.len());
+    let plans = forecast_plans(conn, owner, today, horizon, None, Some(accounts)).await?;
     for row in rows {
         let terms = settings_terms(row.settings)?;
         let source = account(conn, owner, row.account_id).await?;
@@ -91,6 +98,7 @@ pub(in crate::cabinet::assets) async fn strategy_sources(
             account: source_index,
             payout_account: payout_index,
             history,
+            manual_interest_dates: linked_interest_dates(source.id, Some(payout), today, &plans),
         });
         sources.push(SavingsSource {
             object_id: row.id,

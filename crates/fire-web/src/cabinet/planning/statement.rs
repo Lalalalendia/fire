@@ -42,7 +42,7 @@ pub(super) struct Mapping {
     label: usize,
     amount: usize,
     currency_column: Option<usize>,
-    statement_account: Uuid,
+    pub(super) statement_account: Uuid,
     income_account: Option<Uuid>,
     expense_account: Option<Uuid>,
     #[serde(default)]

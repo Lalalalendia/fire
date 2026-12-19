@@ -13,10 +13,10 @@ use fire_core::{BondCoverageInput, solve_bond_coverage};
 use fire_core::{BondIncomeInput, project_bond_income};
 use fire_core::{BondMortgageInput, compare_bond_mortgage};
 use fire_core::{BondOrderInput, calculate_bond_order};
-use fire_core::{BondTargetInput, solve_bond_target};
 use fire_core::{
     BondPurchaseInput, BondScheduleRequest, build_bond_schedule, preview_bond_purchase,
 };
+use fire_core::{BondTargetInput, solve_bond_target};
 use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
 use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;

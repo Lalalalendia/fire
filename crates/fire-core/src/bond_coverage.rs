@@ -3,7 +3,9 @@
 mod comparison;
 mod evaluation;
 
-pub use comparison::{BondCoverageComparison, compare_bond_coverage};
+pub use comparison::{
+    BondCoverageComparison, compare_bond_coverage, compare_bond_coverage_with_ratios,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,13 +13,12 @@ use chrono::NaiveDate;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::bond_mortgage::resolve_issues;
+use crate::bond_mortgage::{project_mortgage_invest, resolve_issues};
 use crate::money::{check_amount, check_horizon, round_money};
 use crate::ofz_inventory::prepare_issues;
 use crate::{
     BondIncomeHolding, BondMortgageInput, BondMortgageIssue, CalculationError, Currency,
-    DatedLoanTerms, Money, OfzBudgetChange, OfzIssue, OfzStrategyKind, compare_bond_mortgage,
-    dated_loan_schedule,
+    DatedLoanTerms, Money, OfzBudgetChange, OfzIssue, dated_loan_schedule,
 };
 
 use evaluation::{Day, Evaluation, add_flows, evaluate, minimum_steps};
@@ -360,7 +361,7 @@ pub fn solve_bond_coverage(
                 quantity: Decimal::from(quantity),
             })
             .collect();
-        let direct = compare_bond_mortgage(BondMortgageInput {
+        let path = project_mortgage_invest(&BondMortgageInput {
             loan: input.loan,
             horizon_months: payments.len() as u32,
             extra_budget: money(Decimal::ZERO),
@@ -373,11 +374,6 @@ pub fn solve_bond_coverage(
             holdings: final_holdings,
             issues: input.issues,
         })?;
-        let path = direct
-            .paths
-            .iter()
-            .find(|row| row.strategy == OfzStrategyKind::Invest)
-            .ok_or_else(|| invalid("прямой расчёт покрытия"))?;
         if after.timing_met && path.first_shortfall.is_some() {
             return Err(invalid("расхождение прямого расчёта покрытия"));
         }

@@ -4,7 +4,8 @@ use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use chrono::NaiveDate;
 use fire_core::{
-    BondCoverageCandidate, BondCoverageGoal, BondCoverageInput, Money, compare_bond_coverage,
+    BondCoverageCandidate, BondCoverageGoal, BondCoverageInput, Money,
+    compare_bond_coverage_with_ratios,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -33,6 +34,8 @@ pub(in crate::cabinet::portfolio) struct Cover {
     include_redemption_for_timing: bool,
     #[serde(default)]
     compare_singles: bool,
+    #[serde(default)]
+    compare_ratios: bool,
     issues: Vec<Assumption>,
     #[serde(default)]
     basket: Vec<BondCoverageCandidate>,
@@ -93,7 +96,7 @@ pub(in crate::cabinet::portfolio) async fn cover(
     };
     let result = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        compare_bond_coverage(input, request.compare_singles)
+        compare_bond_coverage_with_ratios(input, request.compare_singles, request.compare_ratios)
     })
     .await
     .map_err(|_| ApiError::Internal)?

@@ -4,8 +4,8 @@ mod history;
 mod target;
 
 pub(super) use coverage::cover;
-pub(super) use target::target;
 use std::collections::{BTreeMap, BTreeSet};
+pub(super) use target::target;
 
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;

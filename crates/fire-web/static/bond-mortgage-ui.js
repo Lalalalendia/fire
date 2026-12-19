@@ -215,23 +215,28 @@ export function mountSavedMortgage(getPortfolio,run){
     if(r.impossible_date)coverageOut.append(el("p","Дата, которую дополнительная покупка этой корзины не может обеспечить: "+r.impossible_date+"."));
     coverageOut.append(el("p",r.direct_full_cash_verified===true?"Проверка полным прямым денежным сценарием пройдена (включая возврат номинала).":
       r.direct_full_cash_verified===false?"Прямой денежный сценарий выявил разрыв в месяце "+r.direct_first_shortfall+".":"Прямая проверка недоступна: исходных денег недостаточно для резерва."));
-    if(result.alternatives.length){
+    const alternatives=[
+      ...result.alternatives.map(a=>({...a,key:a.instrument,label:name(a.instrument),basket:[{instrument:a.instrument,lots_per_step:1}]})),
+      ...(result.ratio_alternatives??[]).map(a=>({...a,label:a.basket.map(p=>name(p.instrument)+" × "+p.lots_per_step).join(" + ")}))
+    ];
+    if(alternatives.length){
       coverageOut.append(el("h3","Проверенные альтернативы"),
         table(["Вариант","Цель","Стоимость","Недостаток купонов","Доп. деньги"],[
           ["Фиксированная корзина",r.after.goal_met?"Да":"Нет",fmt(r.purchase_cost),fmt(r.after.coupon_gap),fmt(r.after.additional_cash_required)],
-          ...result.alternatives.map(a=>[name(a.instrument),a.result?(a.result.goal_met?"Да":"Нет"):a.error,
+          ...alternatives.map(a=>[a.label,a.result?(a.result.goal_met?"Да":"Нет"):a.error,
             fmt(a.result?.purchase_cost),fmt(a.result?.coupon_gap),fmt(a.result?.additional_cash_required)])
         ]),el("p",result.cheapest_known?"Наименьшая известная стоимость среди достигших цели проверенных вариантов: "+
-          (result.cheapest_known==="fixed"?"фиксированная корзина":name(result.cheapest_known))+". Это не глобальный оптимум.":"Нет достигшего цели варианта с известной стоимостью."));
-      for(const a of result.alternatives){
+          (result.cheapest_known==="fixed"?"фиксированная корзина":alternatives.find(a=>a.key===result.cheapest_known)?.label??result.cheapest_known)+". Это не глобальный оптимум.":"Нет достигшего цели варианта с известной стоимостью."));
+      for(const [index,a] of alternatives.entries()){
         if(!a.result)continue;
-        coverageOut.append(button("bond-coverage-variant-"+a.instrument.slice(5),"Показать полный расчёт: "+name(a.instrument),()=>run(async()=>{
+        coverageOut.append(button("bond-coverage-variant-"+index,"Показать полный расчёт: "+a.label,()=>run(async()=>{
+          const parts=new Map(a.basket.map(p=>[p.instrument,p.lots_per_step]));
           for(const editor of editors){
-            editor.pick.checked=editor.instrument===a.instrument;
+            editor.pick.checked=parts.has(editor.instrument);
             editor.pick.dispatchEvent(new Event("change",{bubbles:true}));
-            if(editor.pick.checked)editor.lots.value="1";
+            if(editor.pick.checked)editor.lots.value=String(parts.get(editor.instrument));
           }
-          fields.compare_singles.checked=false;
+          fields.compare_singles.checked=false;fields.compare_ratios.checked=false;
           await calculateCoverage();
         })));
       }
@@ -266,7 +271,7 @@ export function mountSavedMortgage(getPortfolio,run){
       token:snapshot.token,candidates:snapshot.source.candidate_ids,horizon_months:integer(f.horizon.value,"горизонт",600),
       coverage_bps:Math.round(Number(percent)*100),goal:f.coverage_goal.value,reserve:m(f.reserve.value,"резерв"),
       include_cash:f.include_cash.checked,allow_bond_only:f.bond_only.checked,include_redemption_for_timing:f.coverage_redemption.checked,
-      compare_singles:f.compare_singles.checked,purchase_budget:f.coverage_budget.value.trim()?m(f.coverage_budget.value,"бюджет покупки"):null,
+      compare_singles:f.compare_singles.checked,compare_ratios:f.compare_ratios.checked,purchase_budget:f.coverage_budget.value.trim()?m(f.coverage_budget.value,"бюджет покупки"):null,
       issues:editors.map(e=>({instrument:e.instrument,quotes:[],withholding:e.tax.value==="explicit"?{kind:"explicit",per_payment:withholding(e.taxRows.value)}:{kind:"before_tax"}})),
       basket});
     showCoverage(data);
@@ -327,7 +332,8 @@ export function mountSavedMortgage(getPortfolio,run){
     field("coverage_goal","Цель","select","both",[["both","Купоны за период и своевременное покрытие"],["coupon_total","Только купоны за период"],["timely","Только своевременное покрытие"]]),
     field("coverage_budget","Отдельный бюджет покупки, ₽ (пусто — без лимита)","text",""),
     field("coverage_redemption","Разрешить использование возврата номинала для ликвидности","checkbox",false),
-    field("compare_singles","Сравнить также отдельные выпуски (до 4)","checkbox",false),coverageButton,coverageOut);
+    field("compare_singles","Сравнить также отдельные выпуски (до 4)","checkbox",false),
+    field("compare_ratios","Проверить разные пропорции целых лотов (2–4 выпуска)","checkbox",false),coverageButton,coverageOut);
   const targetButton=button("bond-target-calculate","Рассчитать капитал к закрытию",()=>run(calculateTarget));
   targetButton.disabled=true;
   targetPanel.append(el("p","Цель на дату регулярного платежа после его исполнения. Используются только имеющиеся бумаги; для продажи укажите котировку и лимит в нужном месяце выше. Полный бюджет включает платёж по ипотеке."),

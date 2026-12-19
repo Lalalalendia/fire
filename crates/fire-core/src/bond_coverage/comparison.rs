@@ -1,3 +1,4 @@
+use rust_decimal::Decimal;
 use serde::Serialize;
 
 use super::{BondCoverageInput, BondCoverageResult, CoveragePurchase, solve_bond_coverage};
@@ -12,6 +13,7 @@ pub struct CoverageSummary {
     pub purchase_cost: Option<Money>,
     pub purchases: Vec<CoveragePurchase>,
     pub first_deficit: Option<chrono::NaiveDate>,
+    pub direct_full_cash_verified: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -22,11 +24,26 @@ pub struct CoverageAlternative {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct RatioPart {
+    pub instrument: String,
+    pub lots_per_step: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CoverageRatioAlternative {
+    pub key: String,
+    pub basket: Vec<RatioPart>,
+    pub result: Option<CoverageSummary>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct BondCoverageComparison {
     pub primary: BondCoverageResult,
     pub alternatives: Vec<CoverageAlternative>,
+    pub ratio_alternatives: Vec<CoverageRatioAlternative>,
     /// Cheapest verified goal among the actually evaluated, priced variants.
-    /// "fixed" is the primary basket; other values are single issue IDs.
+    /// "fixed" is the primary basket; other values are issue IDs or ratio keys.
     pub cheapest_known: Option<String>,
 }
 
@@ -39,6 +56,7 @@ fn summary(result: BondCoverageResult) -> CoverageSummary {
         purchase_cost: result.purchase_cost,
         purchases: result.purchases,
         first_deficit: result.after.first_deficit,
+        direct_full_cash_verified: result.direct_full_cash_verified,
     }
 }
 
@@ -46,9 +64,50 @@ pub fn compare_bond_coverage(
     input: BondCoverageInput,
     compare_singles: bool,
 ) -> Result<BondCoverageComparison, CalculationError> {
-    if compare_singles && input.basket.len() > 4 {
+    compare_bond_coverage_with_ratios(input, compare_singles, false)
+}
+
+// This fixed finite set is not a global integer optimizer. Each candidate
+// is solved exactly using the same dates, price assumptions and limits.
+fn ratio_weights(count: usize) -> Vec<Vec<u32>> {
+    if !(2..=4).contains(&count) {
+        return Vec::new();
+    }
+    let mut weights = vec![vec![1; count]];
+    for i in 0..count {
+        let mut row = vec![1; count];
+        row[i] = 2;
+        weights.push(row);
+        if count == 2 {
+            let mut row = vec![1; count];
+            row[i] = 3;
+            weights.push(row);
+        }
+    }
+    if count == 2 {
+        weights.extend([vec![2, 3], vec![3, 2]]);
+    }
+    weights
+}
+
+fn consider(cheapest: &mut Option<(String, Decimal)>, key: &str, result: &BondCoverageResult) {
+    if let Some(cost) = result.purchase_cost.filter(|_| result.after.goal_met)
+        && cheapest
+            .as_ref()
+            .is_none_or(|(_, previous)| cost.amount < *previous)
+    {
+        *cheapest = Some((key.to_string(), cost.amount));
+    }
+}
+
+pub fn compare_bond_coverage_with_ratios(
+    input: BondCoverageInput,
+    compare_singles: bool,
+    compare_ratios: bool,
+) -> Result<BondCoverageComparison, CalculationError> {
+    if (compare_singles || compare_ratios) && input.basket.len() > 4 {
         return Err(CalculationError::InvalidTerms(
-            "сравнение не более четырёх отдельных выпусков",
+            "сравнение не более четырёх выпусков",
         ));
     }
     let primary = solve_bond_coverage(input.clone())?;
@@ -66,13 +125,7 @@ pub fn compare_bond_coverage(
             let instrument = candidate.instrument.clone();
             match solve_bond_coverage(variant) {
                 Ok(result) => {
-                    if let Some(cost) = result.purchase_cost.filter(|_| result.after.goal_met)
-                        && cheapest
-                            .as_ref()
-                            .is_none_or(|(_, previous)| cost.amount < *previous)
-                    {
-                        cheapest = Some((instrument.clone(), cost.amount));
-                    }
+                    consider(&mut cheapest, &instrument, &result);
                     alternatives.push(CoverageAlternative {
                         instrument,
                         result: Some(summary(result)),
@@ -87,9 +140,52 @@ pub fn compare_bond_coverage(
             }
         }
     }
+    let mut ratio_alternatives = Vec::new();
+    if compare_ratios {
+        let current: Vec<_> = input.basket.iter().map(|row| row.lots_per_step).collect();
+        for weights in ratio_weights(input.basket.len()) {
+            if weights == current {
+                continue;
+            }
+            let key = format!(
+                "ratio:{}",
+                weights
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(":")
+            );
+            let mut variant = input.clone();
+            for (row, lots) in variant.basket.iter_mut().zip(weights) {
+                row.lots_per_step = lots;
+            }
+            let basket = variant
+                .basket
+                .iter()
+                .map(|row| RatioPart {
+                    instrument: row.instrument.clone(),
+                    lots_per_step: row.lots_per_step,
+                })
+                .collect();
+            let (result, error) = match solve_bond_coverage(variant) {
+                Ok(result) => {
+                    consider(&mut cheapest, &key, &result);
+                    (Some(summary(result)), None)
+                }
+                Err(error) => (None, Some(error.to_string())),
+            };
+            ratio_alternatives.push(CoverageRatioAlternative {
+                key,
+                basket,
+                result,
+                error,
+            });
+        }
+    }
     Ok(BondCoverageComparison {
         primary,
         alternatives,
+        ratio_alternatives,
         cheapest_known: cheapest.map(|(key, _)| key),
     })
 }

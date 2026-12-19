@@ -245,7 +245,8 @@ pub fn solve_bond_target(mut input: BondTargetInput) -> Result<BondTargetResult,
     for row in &path.rows {
         let mut after = Decimal::ZERO;
         for receipt in &row.receipts {
-            let net = receipt.coupon.amount + receipt.redemption.amount - receipt.withholding.amount;
+            let net =
+                receipt.coupon.amount + receipt.redemption.amount - receipt.withholding.amount;
             if receipt.date < row.date {
                 balance += net;
             } else {
@@ -265,7 +266,9 @@ pub fn solve_bond_target(mut input: BondTargetInput) -> Result<BondTargetResult,
     let gap = (payoff - sale - balance).max(Decimal::ZERO);
     // Terminal liquidation takes place after all same-day receipts.
     requirement.initial = requirement.initial.max(gap);
-    requirement.monthly = requirement.monthly.max(ceil_monthly(gap, input.target_month));
+    requirement.monthly = requirement
+        .monthly
+        .max(ceil_monthly(gap, input.target_month));
     let initial = ctx.verify(
         requirement.initial,
         Decimal::ZERO,

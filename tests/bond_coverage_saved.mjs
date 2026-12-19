@@ -50,6 +50,23 @@ assert.deepEqual(await get("/export"),before);
 const limited=(await post(path,{...input,purchase_budget:m(14400)})).result;
 assert.equal(limited.primary.after.goal_met,false);
 assert.equal(limited.alternatives[1].result.goal_met,true);
+// The cheapest issue is capped at 12 lots. A 1:2 mix achieves the goal
+// at exactly 15000; 1:1 and either single issue cannot meet the same budget.
+const ratioInput={...input,compare_ratios:true,purchase_budget:m(15000),
+  basket:[input.basket[0],{...input.basket[1],max_lots:12}]};
+const ratio=(await post(path,ratioInput)).result;
+assert.equal(ratio.primary.after.goal_met,false);
+assert.ok(ratio.alternatives.every(a=>a.result?.goal_met===false));
+assert.equal(ratio.cheapest_known,"ratio:1:2");
+assert.equal(ratio.ratio_alternatives.length,6);
+const winner=ratio.ratio_alternatives.find(a=>a.key===ratio.cheapest_known);
+assert.equal(winner.result.goal_met,true);
+assert.equal(Number(winner.result.purchase_cost.amount),15000);
+assert.equal(winner.result.direct_full_cash_verified,true);
+assert.deepEqual(winner.result.purchases.map(p=>[p.instrument,p.lots]),[[a.instrument,6],[b.instrument,12]]);
+const repeat=(await post(path,ratioInput)).result;
+assert.deepEqual(repeat,ratio);
+assert.deepEqual(await get("/export"),before);
 const targetPath=path.replace(/bond-coverage$/,"bond-target");
 const targetInput={loan:loanId,as_of,token:snap.token,candidates:[bId],target_month:1,monthly_budget:m(1000),
   reserve:m(0),include_cash:false,issues:input.issues};

@@ -6,10 +6,10 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::loan::annuity;
-use crate::money::{check_amount, check_rate, round_money};
-use crate::ofz_inventory::{Inventory, Issue, OpeningHolding, prepare_issues};
-use crate::mortgage_loan::DatedMortgage;
 use crate::loan_calendar::PaymentDates;
+use crate::money::{check_amount, check_rate, round_money};
+use crate::mortgage_loan::DatedMortgage;
+use crate::ofz_inventory::{Inventory, Issue, OpeningHolding, prepare_issues};
 use crate::{
     CalculationError, Currency, DatedLoanTerms, Money, OfzHolding, OfzIssue, OfzReceipt, OfzTrade,
 };
@@ -141,7 +141,7 @@ impl Prepared {
                 return Err(invalid("раздельные даты начисления и списания"));
             }
             let contract = all_dates[..loan.months as usize].to_vec();
-            let dates = all_dates
+            let dates: Vec<_> = all_dates
                 .iter()
                 .take(input.horizon_months as usize)
                 .map(|date| date.debit)
@@ -205,7 +205,12 @@ impl Prepared {
 pub fn compare_ofz_strategies(
     input: &OfzStrategyInput,
 ) -> Result<OfzStrategyResult, CalculationError> {
-    compare_with_opening(input, None, Money::new(Decimal::ZERO, input.principal.currency), &[])
+    compare_with_opening(
+        input,
+        None,
+        Money::new(Decimal::ZERO, input.principal.currency),
+        &[],
+    )
 }
 
 pub(crate) fn compare_with_opening(
@@ -225,7 +230,11 @@ pub(crate) fn compare_with_opening(
     .map(|kind| simulate(input, &p, loan, kind))
     .collect::<Result<Vec<_>, _>>()?;
     Ok(OfzStrategyResult {
-        calculation_version: if loan.is_some() { "bond-mortgage-dated-v1" } else { "ofz-dated-v1" },
+        calculation_version: if loan.is_some() {
+            "bond-mortgage-dated-v1"
+        } else {
+            "ofz-dated-v1"
+        },
         scheduled_payment: p.money(p.payment),
         normal_budget: p.money(p.budget),
         paths,
@@ -326,7 +335,8 @@ fn simulate(
             let coupons_after = credit_receipts(&mut cash, &same_day)?;
             receipts.extend(same_day);
             let available = budget - from_budget;
-            extra = (debt + carried_interest).min(round_money(available * share));
+            let balance = debt + if dated.is_some() { carried_interest } else { zero };
+            extra = balance.min(round_money(available * share));
             if let Some(state) = dated.as_mut() {
                 state.prepay(index, date, extra)?;
                 (debt, carried_interest) = state.balance();
@@ -337,7 +347,8 @@ fn simulate(
             if kind == OfzStrategyKind::Mixed && input.mixed_coupons_to_loan {
                 // Never use new external budget in place of already spent coupon cash.
                 let coupon_cash = (coupons_before - from_cash).max(zero) + coupons_after;
-                coupon_prepayment = (debt + carried_interest).min(cash).min(coupon_cash);
+                let balance = debt + if dated.is_some() { carried_interest } else { zero };
+                coupon_prepayment = balance.min(cash).min(coupon_cash);
                 cash -= coupon_prepayment;
                 if let Some(state) = dated.as_mut() {
                     state.prepay(index, date, coupon_prepayment)?;
@@ -346,11 +357,12 @@ fn simulate(
                     debt -= coupon_prepayment;
                 }
             }
+            let balance = debt + if dated.is_some() { carried_interest } else { zero };
             if auto_close
-                && debt + carried_interest > zero
-                && cash + inventory.available_sale(month, date, false) >= debt + carried_interest
+                && balance > zero
+                && cash + inventory.available_sale(month, date, false) >= balance
             {
-                payoff = debt + carried_interest;
+                payoff = balance;
                 let need = (payoff - cash).max(zero);
                 trades.extend(inventory.sell(month, date, false, need, &mut cash));
                 cash -= payoff;
@@ -361,7 +373,7 @@ fn simulate(
                     debt = zero;
                 }
             }
-            if (debt + carried_interest).is_zero() {
+            if debt.is_zero() && (dated.is_none() || carried_interest.is_zero()) {
                 closed_month.get_or_insert(month);
             }
             trades.extend(inventory.buy(month, date, &mut cash));

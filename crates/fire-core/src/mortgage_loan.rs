@@ -46,9 +46,12 @@ impl<'a> DatedMortgage<'a> {
         } else {
             None
         };
-        Ok(self.plan.as_ref().map_or((Decimal::ZERO, Decimal::ZERO), |plan| {
-            (plan.due, plan.accrued)
-        }))
+        Ok(self
+            .plan
+            .as_ref()
+            .map_or((Decimal::ZERO, Decimal::ZERO), |plan| {
+                (plan.due, plan.accrued)
+            }))
     }
 
     pub fn settle(&mut self, paid: Decimal) -> Result<(), CalculationError> {

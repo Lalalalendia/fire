@@ -87,13 +87,21 @@ pub fn compare_bond_mortgage(input: BondMortgageInput) -> Result<OfzStrategyResu
         };
         let mut flows = Vec::new();
         for p in schedule.payments {
-            let coupon = p.amounts.coupon_per_unit.ok_or_else(|| invalid("неизвестный купон"))?;
-            let redemption = p.amounts.redemption_per_unit.ok_or_else(|| invalid("неизвестное погашение"))?;
+            let coupon = p
+                .amounts
+                .coupon_per_unit
+                .ok_or_else(|| invalid("неизвестный купон"))?;
+            let redemption = p
+                .amounts
+                .redemption_per_unit
+                .ok_or_else(|| invalid("неизвестное погашение"))?;
             if coupon.amount.is_zero() && redemption.amount.is_zero() {
                 continue;
             }
             let withholding = if let Some(payments) = explicit.as_mut() {
-                payments.remove(&p.date).ok_or_else(|| invalid("неизвестное удержание"))?
+                payments
+                    .remove(&p.date)
+                    .ok_or_else(|| invalid("неизвестное удержание"))?
             } else {
                 Money::new(Decimal::ZERO, c)
             };
@@ -117,10 +125,13 @@ pub fn compare_bond_mortgage(input: BondMortgageInput) -> Result<OfzStrategyResu
     }
     let mut holdings = BTreeMap::<String, u64>::new();
     for row in input.holdings {
-        if row.currency != c || row.quantity.fract() != Decimal::ZERO {
+        if row.currency != c || !row.quantity.fract().is_zero() {
             return Err(invalid("валюта и целое количество начальной позиции"));
         }
-        let units = row.quantity.to_u64().ok_or_else(|| invalid("начальная позиция"))?;
+        let units = row
+            .quantity
+            .to_u64()
+            .ok_or_else(|| invalid("начальная позиция"))?;
         if units == 0 {
             continue;
         }
@@ -128,7 +139,9 @@ pub fn compare_bond_mortgage(input: BondMortgageInput) -> Result<OfzStrategyResu
             return Err(invalid("начальная позиция без выпуска"));
         }
         let total = holdings.entry(row.instrument).or_default();
-        *total = total.checked_add(units).ok_or(CalculationError::TooManyEvents)?;
+        *total = total
+            .checked_add(units)
+            .ok_or(CalculationError::TooManyEvents)?;
     }
     let opening: Vec<_> = holdings
         .into_iter()

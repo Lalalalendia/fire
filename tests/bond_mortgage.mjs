@@ -55,3 +55,12 @@ await post("bond-mortgage",{...base,holdings:[{...base.holdings[0],quantity:"1.5
 await post("bond-mortgage",{...base,issues:[{...issue,definition:{...definition,terms:{kind:"manual",payments:[]}}}]},422);
 await post("bond-mortgage",{...base,issues:[{...issue,withholding:{kind:"explicit",per_payment:{}}}]},422);
 console.log("BOND-04 dated mortgage: opening cash/odd lots, receipts, same-day shortfall, independent dated loan, explicit missing data.");
+
+// Existing odd holdings are valued per security; only full lots may be sold.
+const quote={month:1,clean_per_unit:m(900),accrued_per_unit:m(0),buy_fee_per_lot:m(0),sale_cost_per_lot:m(0),buy_limit_lots:0,sell_limit_lots:1};
+const quoted=await post("bond-mortgage",{...base,issues:[{...issue,quotes:[quote]}]});
+assert.equal(cents(quoted.paths[1].rows[0].market_value),270000);
+assert.equal(cents(quoted.paths[1].rows[0].liquidation_available),295000);
+const taxes=await post("bond-mortgage",{...base,issues:[{...issue,withholding:{kind:"explicit",per_payment:{"2027-02-01":m(5),"2027-03-01":m(5),"2027-04-01":m(5)}}}]});
+assert.equal(cents(taxes.paths[1].rows[0].cash),113500);
+assert.equal(cents(taxes.paths[1].rows[3].cash),440500);

@@ -115,6 +115,7 @@ jobs:
           node --check crates/fire-web/static/object-portfolio.js
           node tests/object_instruments.mjs
           node tests/bond_portfolio.mjs
+          node tests/bond_mortgage_saved.mjs
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
           node tests/portfolio_editor_ui.mjs

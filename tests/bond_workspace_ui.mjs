@@ -87,28 +87,40 @@ for(const width of [375,1440]){
     await click("bond-mortgage-calculate");
     await b.wait("document.getElementById('bond-mortgage-result').textContent.includes('Сравнение четырёх стратегий')","Mortgage scenarios");
     assert.match(await b.evaluate("document.getElementById('bond-mortgage-result').textContent"),/Накопление до закрытия/);
-    const candidateId=randomUUID();
-    await api("/bonds",{id:candidateId,definition:{name:"Новый выпуск для покрытия",nominal:{amount:"1000",currency:"RUB"},
+    const candidateId=randomUUID(),candidate2Id=randomUUID();
+    const candidateDefinition={name:"Новый выпуск для покрытия",nominal:{amount:"1000",currency:"RUB"},
       nominal_on:as_of,maturity:"2027-05-01",lot_size:1,terms:{kind:"manual",payments:[
         {date:"2027-01-20",coupon_per_unit:{amount:"100",currency:"RUB"},redemption_per_unit:{amount:"0",currency:"RUB"}},
-        {date:"2027-05-01",coupon_per_unit:{amount:"0",currency:"RUB"},redemption_per_unit:{amount:"1000",currency:"RUB"}}]}}});
+        {date:"2027-05-01",coupon_per_unit:{amount:"0",currency:"RUB"},redemption_per_unit:{amount:"1000",currency:"RUB"}}]}};
+    await api("/bonds",{id:candidateId,definition:candidateDefinition});
+    await api("/bonds",{id:candidate2Id,definition:{...candidateDefinition,name:"Второй выпуск для покрытия"}});
     await click("bond-candidate-load");
-    await b.wait("document.getElementById('bond-mortgage-candidate').options.length>1","Candidate library");
-    await input("bond-mortgage-",{candidate:candidateId});
-    await click("bond-candidate-add");
-    await b.wait("document.getElementById('bond-candidate-remove-"+candidateId+"')","Candidate selected");
+    await b.wait("document.getElementById('bond-mortgage-candidate').options.length>2","Candidate library");
+    for(const candidate of [candidateId,candidate2Id]){
+      await input("bond-mortgage-",{candidate});
+      await click("bond-candidate-add");
+      await b.wait("document.getElementById('bond-candidate-remove-"+candidate+"')","Candidate selected");
+    }
     await click("bond-mortgage-load");
     await b.wait("document.getElementById('bond-coverage-calculate').disabled===false","Candidate snapshot");
-    const idx=await b.evaluate("Array.from(document.querySelectorAll('[id^=bond-coverage-pick-]')).findIndex(n=>!n.disabled)");
-    assert.ok(idx>=0);
+    const indexes=await b.evaluate("Array.from(document.querySelectorAll('[id^=bond-coverage-pick-]')).map((n,i)=>n.disabled?-1:i).filter(i=>i>=0)");
+    assert.equal(indexes.length,2);
     await run(()=>document.getElementById("bond-coverage").open=true);
-    await click("bond-coverage-pick-"+idx);
-    await input("bond-coverage-",Object.fromEntries([["max-"+idx,"100"],["price-"+idx,"900"],["nkd-"+idx,"0"],["fee-"+idx,"0"]]));
+    for(const [j,idx] of indexes.entries()){
+      await click("bond-coverage-pick-"+idx);
+      await input("bond-coverage-",Object.fromEntries([["max-"+idx,"100"],["price-"+idx,j?"800":"900"],["nkd-"+idx,"0"],["fee-"+idx,"0"]]));
+    }
     await input("bond-mortgage-",{coverage_percent:"100"});
+    await click("bond-mortgage-compare_ratios");
     await click("bond-coverage-calculate");
-    await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Результат обратного расчёта')","Coverage result");
+    await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Проверенные альтернативы')","Ratio coverage result");
     assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/Новый выпуск для покрытия/);
+    assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/Второй выпуск для покрытия/);
+    assert.equal(await b.evaluate("document.querySelectorAll('[id^=bond-coverage-variant-]').length"),6);
     await b.capture(join(folder,width+"-bond-coverage.png"),"#bond-coverage");
+    await click("bond-coverage-variant-0");
+    await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Результат обратного расчёта') && !document.getElementById('bond-mortgage-compare_ratios').checked && !document.getElementById('bond-coverage-variant-0')","Open full ratio calculation");
+    assert.equal(await b.evaluate("Array.from(document.querySelectorAll('[id^=bond-coverage-pick-]')).filter(n=>n.checked).length"),2);
     await run(()=>document.getElementById("bond-target").open=true);
     await input("bond-mortgage-",{target_month:"2",target_budget:"2500"});
     await click("bond-target-calculate");

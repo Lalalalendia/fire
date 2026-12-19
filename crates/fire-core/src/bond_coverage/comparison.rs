@@ -189,3 +189,23 @@ pub fn compare_bond_coverage_with_ratios(
         cheapest_known: cheapest.map(|(key, _)| key),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ratio_weights;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn ratio_search_has_a_fixed_small_unique_domain() {
+        for (count, expected) in [(0, 0), (1, 0), (2, 7), (3, 4), (4, 5), (5, 0)] {
+            let weights = ratio_weights(count);
+            assert_eq!(weights.len(), expected);
+            assert!(weights.iter().all(|row| row.len() == count));
+            assert!(weights.iter().flatten().all(|&lot| (1..=3).contains(&lot)));
+            assert_eq!(weights.iter().collect::<BTreeSet<_>>().len(), expected);
+            if count > 1 {
+                assert!(1 + count + weights.len() <= 10);
+            }
+        }
+    }
+}

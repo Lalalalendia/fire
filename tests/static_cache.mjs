@@ -51,7 +51,7 @@ export async function verifyStaticCache(origin,cabinet){
         for(const ref of refs)await check(ref);
     }
     const names=[...seen.keys()].map(path=>prefix(path)[2]);
-    assert.equal(names.length,cabinet?50:11,"Entire module graph, not just entry scripts");
+    assert.equal(names.length,cabinet?51:11,"Entire module graph, not just entry scripts");
     const wrong=(revision[0]==="a"?"b":"a")+revision.slice(1);
     const rejected=["/assets/"+wrong+"/styles.css","/assets/"+revision+"/objects.html",
         "/assets/"+revision+"/does-not-exist.js"];

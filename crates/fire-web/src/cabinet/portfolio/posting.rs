@@ -250,7 +250,7 @@ pub(super) async fn post(
         });
     }
     let kind = match trade.kind {
-        TradeKind::Buy => "Покупка",
+        TradeKind::Buy | TradeKind::BuyTotal => "Покупка",
         TradeKind::Sell => "Продажа",
         TradeKind::Redemption => "Погашение облигации",
         TradeKind::Amortization => "Амортизация облигации",

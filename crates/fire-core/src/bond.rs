@@ -40,6 +40,19 @@ pub struct BondValuation {
     pub cash_events: Vec<CashEvent>,
 }
 
+pub(crate) fn purchase_amounts(
+    nominal: Decimal,
+    clean_price_percent: Decimal,
+    quantity: u32,
+    accrued_per_unit: Decimal,
+    commission: Decimal,
+) -> (Decimal, Decimal, Decimal) {
+    let quantity = Decimal::from(quantity);
+    let accrued = accrued_per_unit * quantity;
+    let clean = round_money(nominal * clean_price_percent * quantity / Decimal::ONE_HUNDRED);
+    (clean, accrued, clean + accrued + commission)
+}
+
 pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationError> {
     let c = input.nominal.currency;
     let nominal = input.nominal.checked(c, "номинал")?;
@@ -55,10 +68,14 @@ pub fn calculate_bond(input: &BondInput) -> Result<BondValuation, CalculationErr
             "номинал, количество и график выплат",
         ));
     }
+    let (clean, accrued, paid) = purchase_amounts(
+        nominal,
+        input.clean_price_percent,
+        input.quantity,
+        accrued,
+        commission,
+    );
     let quantity = Decimal::from(input.quantity);
-    let accrued = accrued * quantity;
-    let clean = round_money(nominal * input.clean_price_percent * quantity / Decimal::ONE_HUNDRED);
-    let paid = clean + accrued + commission;
     check_amount(paid, "стоимость покупки")?;
     if paid.is_zero() {
         return Err(CalculationError::InvalidAmount("стоимость покупки"));

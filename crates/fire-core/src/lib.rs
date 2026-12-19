@@ -3,6 +3,7 @@
 mod bond;
 mod bond_definition;
 mod bond_income;
+mod bond_order;
 mod cashflow;
 mod combined_financing;
 mod comparison;
@@ -50,6 +51,7 @@ pub use bond_income::{
     BondIncomeDay, BondIncomeDefinition, BondIncomeHolding, BondIncomeInput, BondIncomePosition,
     BondIncomeProjection, BondIncomeStatus, project_bond_income,
 };
+pub use bond_order::{BondOrder, BondOrderInput, BondOrderSize, calculate_bond_order};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,

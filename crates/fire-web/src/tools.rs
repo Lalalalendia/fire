@@ -10,6 +10,7 @@ use fire_core::{
     search_allocations,
 };
 use fire_core::{BondIncomeInput, project_bond_income};
+use fire_core::{BondOrderInput, calculate_bond_order};
 use fire_core::{
     BondPurchaseInput, BondScheduleRequest, build_bond_schedule, preview_bond_purchase,
 };
@@ -36,6 +37,15 @@ pub(crate) fn routes() -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../static/portfolio-editor.js"),
+                )
+            }),
+        )
+        .route(
+            "/bond-workspace.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-workspace.js"),
                 )
             }),
         )
@@ -117,6 +127,14 @@ pub(crate) fn routes() -> Router {
             post(
                 |input: Result<Json<BondPurchaseInput>, JsonRejection>| async move {
                     calculation(input, preview_bond_purchase)
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-order",
+            post(
+                |input: Result<Json<BondOrderInput>, JsonRejection>| async move {
+                    calculation(input, calculate_bond_order)
                 },
             ),
         )

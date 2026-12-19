@@ -121,7 +121,7 @@ export function mountBondWorkspace(form,getPortfolio){
   const scheduleOut=el("div","","stack");scheduleOut.id="bond-schedule-output";
   const purchaseOut=el("div","","stack");purchaseOut.id="bond-purchase-output";
   const forecastOut=el("div","","stack");forecastOut.id="bond-forecast-output";
-  let selected=null,newId=null,next=null,rows=[],busy=false,loaded=false;
+  let selected=null,newId=null,next=null,rows=[],busy=false,loaded=false,dirty=false,forecastContext=null;
   async function run(fn){
     if(busy)return;busy=true;body.disabled=true;msg.textContent="";msg.removeAttribute("data-error");
     try{await fn();}catch(e){msg.textContent=e.message;msg.setAttribute("data-error","");}
@@ -147,7 +147,7 @@ export function mountBondWorkspace(form,getPortfolio){
       unit:d.terms.interval?.unit??"months",interval:String(d.terms.interval?.count??6),last_coupon:d.terms.last_coupon??"",
       as_of:d.nominal_on,settlement:d.nominal_on};
     for(const [key,value] of Object.entries(values))fields[key].value=value;
-    sync();clearPreviews();
+    dirty=false;sync();clearPreviews();
   }
   function fresh(){
     selected=null;newId=null;const start=form.elements.as_of?.value||today();
@@ -183,7 +183,7 @@ export function mountBondWorkspace(form,getPortfolio){
     const id=selected?.id??(newId??=crypto.randomUUID());
     const result=await cabinet("/bonds",{id,revision:selected?.revision,definition:d,archived});
     selected={id,revision:result.revision,definition:d,archived,instrument:result.instrument};
-    rows=[selected,...rows.filter(r=>r.id!==id)];newId=null;options();sync();
+    rows=[selected,...rows.filter(r=>r.id!==id)];newId=null;dirty=false;options();sync();clearPreviews();
     if(storedOnly)setDefinition(d);
     msg.textContent="Выпуск сохранён · версия "+result.revision+(archived?" · Архив":"");
   }
@@ -218,8 +218,8 @@ export function mountBondWorkspace(form,getPortfolio){
     document.getElementById("portfolio-trade-editor").scrollIntoView({block:"start"});input.focus({preventScroll:true});
   });
   definition.append(button("bond-save","Сохранить выпуск",()=>run(()=>save())),archive,restore,use);
-  definition.addEventListener("input",()=>{sync();clearPreviews();});
-  definition.addEventListener("change",()=>{sync();clearPreviews();});
+  definition.addEventListener("input",()=>{dirty=true;sync();clearPreviews();});
+  definition.addEventListener("change",()=>{dirty=true;sync();clearPreviews();});
   preview.append(el("h3","График по условиям (не факты)"),field("as_of","Дата расчёта графика","date"),
     button("bond-preview","Построить график",()=>run(async()=>{
       const s=await tool("bond-schedule",{definition:readDefinition(),as_of:day(fields.as_of.value)});
@@ -227,26 +227,89 @@ export function mountBondWorkspace(form,getPortfolio){
         el("p","Известные купоны: "+fmt(s.known_coupon_total_per_unit)+" · Известный номинал: "+fmt(s.known_redemption_total_per_unit)),
         table(["Дата","Купон","Номинал","Остаток номинала"],s.payments.map(p=>[p.date,fmt(p.coupon_per_unit),fmt(p.redemption_per_unit),fmt(p.remaining_nominal)])));
     })),scheduleOut);
-  purchase.append(el("h3","Предварительный расчёт покупки"),field("settlement","Дата покупки","date"),field("quantity","Количество бумаг","text","1"),
+  function sizeMode(){
+    const budget=fields.order_mode.value==="budget";
+    fields.quantity.parentElement.hidden=budget;
+    fields.budget.parentElement.hidden=!budget;
+  }
+  function transfer(order,snapshot,issue){
+    if(dirty||selected?.id!==issue.id||selected?.revision!==issue.revision||selected.archived)
+      throw Error("Сохраните актуальные условия и повторите расчёт покупки.");
+    if(form.elements.selected_tool.value!=="portfolio")throw Error("Откройте редактор портфеля.");
+    const account=document.getElementById("portfolio-account");
+    if(!account?.value.trim())throw Error("Укажите брокерский счёт в редакторе портфеля.");
+    const values={instrument:issue.instrument,"trade-currency":order.purchase_cost.currency,kind:"buy_total",
+      "trade-date":snapshot.settlement,quantity:String(order.quantity),price:order.consideration.amount,fee:order.commission.amount};
+    for(const [key,value] of Object.entries(values)){
+      const n=document.getElementById("portfolio-"+key);n.value=value;
+      n.dispatchEvent(new Event("input",{bubbles:true}));n.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    document.getElementById("portfolio-add-trade").click();
+    const status=document.getElementById("portfolio-editor-status");
+    if(status.hasAttribute("data-error"))throw Error(status.textContent);
+    msg.textContent="Покупка добавлена в черновик. Денежный журнал не изменён.";
+    purchaseOut.replaceChildren(el("p","Покупка перенесена. Для повторной покупки выполните новый расчёт."));
+  }
+  purchase.append(el("h3","Предварительный расчёт покупки"),field("settlement","Дата покупки","date"),
+    field("order_mode","Как рассчитать покупку","select","quantity",[["quantity","По количеству"],["budget","На заданный бюджет"]]),
+    field("quantity","Количество бумаг","text","1"),field("budget","Бюджет покупки","text","10000"),
     field("clean","Чистая цена, %","text","100"),field("nkd","НКД на бумагу (пусто — по условиям)"),field("commission","Общая комиссия","text","0"),
     button("bond-purchase-preview","Рассчитать покупку",()=>run(async()=>{
-      const d=readDefinition(),v=await tool("bond-purchase-preview",{definition:d,settlement:day(fields.settlement.value),
-        quantity:integer(fields.quantity.value,"количество",1000000),clean_price_percent:decimal(fields.clean.value,"цена"),
-        commission:money(decimal(fields.commission.value,"комиссия"),d.nominal.currency),
-        accrued_coupon_per_unit:fields.nkd.value.trim()?money(decimal(fields.nkd.value,"НКД"),d.nominal.currency):null});
-      const p=v.valuation;
-      purchaseOut.replaceChildren(el("p","Стоимость покупки: "+fmt(p.purchase_cost)),el("p","Купоны: "+fmt(p.coupon_total)+" · Возврат номинала: "+fmt(p.redemption_total)),
-        el("p","Доходность по графику: "+(p.annual_yield_percent??"—")+" %"),el("p","Расчёт не создаёт сделку; фактическую цену укажите в редакторе портфеля."));
+      purchaseOut.replaceChildren();
+      const d=readDefinition(),snapshot={definition:d,settlement:day(fields.settlement.value),
+        clean_price_percent:decimal(fields.clean.value,"цена"),commission:money(decimal(fields.commission.value,"комиссия"),d.nominal.currency),
+        accrued_coupon_per_unit:fields.nkd.value.trim()?money(decimal(fields.nkd.value,"НКД"),d.nominal.currency):null};
+      const size=fields.order_mode.value==="budget"?{kind:"budget",budget:money(decimal(fields.budget.value,"бюджет"),d.nominal.currency)}:
+        {kind:"quantity",quantity:integer(fields.quantity.value,"количество",1000000)};
+      const order=await tool("bond-order",{...snapshot,size});
+      purchaseOut.replaceChildren(el("p","Стоимость покупки: "+fmt(order.purchase_cost)),
+        el("p","Бумаг: "+order.quantity+" · Лотов: "+order.lots),
+        el("p","Чистая стоимость: "+fmt(order.clean_price)+" · НКД: "+fmt(order.accrued_coupon)+" · Комиссия: "+fmt(order.commission)));
+      if(order.budget_remaining)purchaseOut.append(el("p","Остаток бюджета: "+fmt(order.budget_remaining)));
+      if(order.quantity_limit_reached)purchaseOut.append(el("p","Достигнут лимит расчёта количества; возможны дополнительные покупки."));
+      if(!order.quantity){purchaseOut.append(el("p","Бюджета недостаточно для целого лота."));return;}
+      try{
+        const {valuation:p}=await tool("bond-purchase-preview",{...snapshot,quantity:order.quantity});
+        purchaseOut.append(el("p","Купоны: "+fmt(p.coupon_total)+" · Возврат номинала: "+fmt(p.redemption_total)),
+          el("p","Доходность по графику: "+(p.annual_yield_percent??"—")+" %"));
+      }catch(e){purchaseOut.append(el("p","Доходность недоступна: "+e.message));}
+      if(selected&&!dirty&&!selected.archived&&form.elements.selected_tool.value==="portfolio"){
+        const issue={...selected};
+        purchaseOut.append(button("bond-transfer","Добавить покупку в черновик",()=>run(async()=>transfer(order,snapshot,issue))));
+      }else purchaseOut.append(el("p","Для переноса сохраните актуальный выпуск и откройте портфель."));
     })),purchaseOut);
+  sizeMode();
+  fields.order_mode.addEventListener("change",sizeMode);
   preview.addEventListener("input",()=>scheduleOut.replaceChildren());purchase.addEventListener("input",()=>purchaseOut.replaceChildren());
+  async function loadForecast(){
+    forecastOut.replaceChildren();
+    const p=getPortfolio();if(!p?.id||!p.revision)throw Error("Сначала сохраните портфель.");
+    const result=await cabinet("/portfolios/"+encodeURIComponent(p.id)+"/bond-income?through="+encodeURIComponent(day(fields.through.value)));
+    if(result.portfolio_revision!==p.revision)throw Error("Портфель изменился. Откройте его заново.");
+    forecastOut.replaceChildren(forecastView(result));
+    if(!result.unbound_accounts.length)return;
+    const accounts=await cabinet("/accounts");
+    const bind=el("div","","stack");bind.append(el("h3","Привязать свободные деньги"));
+    for(const [i,row] of result.unbound_accounts.entries()){
+      const available=accounts.filter(a=>a.kind==="cash"&&a.currency===row.currency&&!result.cash_accounts.some(b=>b.cash_account_id===a.id));
+      const label=el("label",row.broker_account+" · "+row.currency),select=el("select");select.id="bond-cash-account-"+i;
+      select.append(new Option("Выберите денежный счёт",""),...available.map(a=>new Option(a.label,a.id)));label.append(select);bind.append(label);
+      const attach=button("bond-cash-bind-"+i,"Привязать счёт",()=>run(async()=>{
+        if(!select.value)throw Error("Выберите денежный счёт.");
+        const current=getPortfolio();
+        if(current?.id!==p.id||current?.revision!==p.revision)throw Error("Портфель изменился. Обновите прогноз.");
+        await cabinet("/portfolios/"+encodeURIComponent(p.id)+"/cash-account",{revision:p.revision,broker_account:row.broker_account,
+          currency:row.currency,cash_account_id:select.value});
+        await loadForecast();msg.textContent="Денежный счёт привязан. Проводки не созданы.";
+      }));
+      attach.disabled=true;select.addEventListener("change",()=>{attach.disabled=!select.value;});bind.append(attach);
+      if(!available.length)bind.append(el("p","Создайте отдельный денежный счёт в кабинете."));
+    }
+    forecastOut.append(bind);
+  }
   forecast.append(el("h3","Прогноз сохранённого портфеля"),el("p","Изменения черновика не учитываются до сохранения."),
     field("through","До даты включительно","date"),
-    button("bond-forecast","Обновить прогноз портфеля",()=>run(async()=>{
-      forecastOut.replaceChildren();
-      const p=getPortfolio();if(!p?.id||!p.revision)throw Error("Сначала сохраните портфель.");
-      const result=await cabinet("/portfolios/"+encodeURIComponent(p.id)+"/bond-income?through="+encodeURIComponent(day(fields.through.value)));
-      forecastOut.replaceChildren(forecastView(result));
-    })),forecastOut);
+    button("bond-forecast","Обновить прогноз портфеля",()=>run(loadForecast)),forecastOut);
   fields.through.addEventListener("input",()=>forecastOut.replaceChildren());
   body.append(msg,controls,definition,preview,purchase,forecast);form.closest(".calc-workspace").before(panel);
   fresh();
@@ -254,8 +317,10 @@ export function mountBondWorkspace(form,getPortfolio){
   return ()=>{
     const kind=form.elements.selected_tool.value;panel.hidden=!["bond","portfolio"].includes(kind);
     forecast.hidden=kind!=="portfolio";sync();
-    const start=getPortfolio()?.input?.as_of||form.elements.as_of?.value||today();
-    if(!fields.through.value)fields.through.value=nextYear(start);
+    const p=getPortfolio(),start=p?.input?.as_of||form.elements.as_of?.value||today();
+    const context=(p?.id??"draft")+":"+start;
+    if(forecastContext!==context){fields.through.value=nextYear(start);forecastContext=context;}
+    clearPreviews();
     forecastOut.replaceChildren();
   };
 }

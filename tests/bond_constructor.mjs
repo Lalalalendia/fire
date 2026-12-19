@@ -49,3 +49,21 @@ assert.equal(unknownSchedule.payments[0].coupon_per_unit,null);
 assert.ok((await post("bond-purchase-preview",{...purchase,definition:unknown},422)).error);
 assert.ok((await post("bond-schedule",{...req,definition:{...definition,terms:{...definition.terms,interval:{unit:"days",count:0}}}},422)).error);
 console.log("BOND-01 API PASS generated dates, independent redemption, existing valuation, unknown data and validation");
+
+const orderInput={definition:{...definition,lot_size:3},settlement:req.as_of,
+    clean_price_percent:"94.805",commission:m("13.27"),accrued_coupon_per_unit:m("6.69")};
+const byBudget=await post("bond-order",{...orderInput,size:{kind:"budget",budget:m("3000")}});
+assert.equal(byBudget.quantity,3);
+assert.equal(byBudget.lots,1);
+assert.equal(cents(byBudget.purchase_cost),287749);
+assert.equal(cents(byBudget.budget_remaining),12251);
+const exact=await post("bond-order",{...orderInput,size:{kind:"quantity",quantity:3}});
+const exactPreview=await post("bond-purchase-preview",{...orderInput,quantity:3});
+assert.deepEqual(exact.purchase_cost,exactPreview.valuation.purchase_cost);
+const tooLittle=await post("bond-order",{...orderInput,size:{kind:"budget",budget:m("100")}});
+assert.equal(tooLittle.quantity,0);assert.equal(cents(tooLittle.purchase_cost),0);
+assert.equal(cents(tooLittle.budget_remaining),10000);
+await post("bond-order",{...orderInput,size:{kind:"quantity",quantity:2}},422);
+const unknownOrder=await post("bond-order",{...orderInput,definition:partial,size:{kind:"quantity",quantity:1}});
+assert.equal(unknownOrder.quantity,1);
+console.log("BOND-03 order PASS exact lot sizing, commission, incomplete schedule and budget remainder");

@@ -11,6 +11,8 @@ use crate::{CalculationError, Currency, Money};
 #[serde(rename_all = "snake_case")]
 pub enum TradeKind {
     Buy,
+    /// A purchase with exact total consideration (including NKD), before fee.
+    BuyTotal,
     Sell,
     /// Actual final principal redemption; quantity is the number of retired units.
     Redemption,
@@ -47,7 +49,9 @@ impl Trade {
 
     pub fn inventory_change(&self) -> Option<Decimal> {
         match self.kind {
-            TradeKind::Buy | TradeKind::Opening | TradeKind::OpeningUnknown => Some(self.quantity),
+            TradeKind::Buy | TradeKind::BuyTotal | TradeKind::Opening | TradeKind::OpeningUnknown => {
+                Some(self.quantity)
+            }
             TradeKind::Sell | TradeKind::Redemption => Some(-self.quantity),
             // A zero inventory change still participates in basis ordering and reversal guards.
             TradeKind::Amortization => Some(Decimal::ZERO),
@@ -76,6 +80,7 @@ impl Trade {
         }
         let change = match self.kind {
             TradeKind::Buy if quantity > Decimal::ZERO => -consideration(quantity, price) - fee,
+            TradeKind::BuyTotal if quantity > Decimal::ZERO => -price - fee,
             TradeKind::Sell | TradeKind::Redemption if quantity > Decimal::ZERO => {
                 consideration(quantity, price) - fee
             }
@@ -205,7 +210,7 @@ fn account_trades(
         let cost_change = match trade.kind {
             TradeKind::Opening => trade.price.amount,
             TradeKind::OpeningUnknown => Decimal::ZERO,
-            TradeKind::Buy => -cash.amount,
+            TradeKind::Buy | TradeKind::BuyTotal => -cash.amount,
             TradeKind::Sell | TradeKind::Redemption if trade.quantity == position.quantity => {
                 -position.basis
             }

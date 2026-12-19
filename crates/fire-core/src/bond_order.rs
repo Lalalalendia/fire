@@ -72,7 +72,7 @@ pub fn calculate_bond_order(input: BondOrderInput) -> Result<BondOrder, Calculat
     let max_lots = MAX_UNITS / lot;
     let (lots, budget) = match input.size {
         BondOrderSize::Quantity { quantity } => {
-            if quantity == 0 || quantity > MAX_UNITS || quantity % lot != 0 {
+            if quantity == 0 || quantity > MAX_UNITS || !quantity.is_multiple_of(lot) {
                 return Err(CalculationError::InvalidTerms("целые лоты покупки"));
             }
             (quantity / lot, None)

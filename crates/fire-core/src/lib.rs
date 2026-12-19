@@ -3,6 +3,7 @@
 mod bond;
 mod bond_definition;
 mod bond_income;
+mod bond_mortgage;
 mod bond_order;
 mod cashflow;
 mod combined_financing;
@@ -31,6 +32,7 @@ mod margin;
 mod margin_scenario;
 mod money;
 mod monthly_strategy;
+mod mortgage_loan;
 mod ofz_inventory;
 mod ofz_strategy;
 mod portfolio;
@@ -50,6 +52,9 @@ pub use bond_definition::{
 pub use bond_income::{
     BondIncomeDay, BondIncomeDefinition, BondIncomeHolding, BondIncomeInput, BondIncomePosition,
     BondIncomeProjection, BondIncomeStatus, project_bond_income,
+};
+pub use bond_mortgage::{
+    BondMortgageInput, BondMortgageIssue, BondMortgageWithholding, compare_bond_mortgage,
 };
 pub use bond_order::{BondOrder, BondOrderInput, BondOrderSize, calculate_bond_order};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};

@@ -10,6 +10,14 @@ use crate::loan_calendar::PaymentDates;
 use crate::loan_rates::{LoanRateHistory, LoanRatePeriod};
 use crate::money::{CalculationError, Currency, Money, check_amount, round_money};
 
+pub(crate) struct RegularPlan {
+    date: PaymentDates,
+    accrual_start: NaiveDate,
+    annual_percent: Decimal,
+    pub accrued: Decimal,
+    pub due: Decimal,
+}
+
 pub(crate) struct ScheduleState {
     currency: Currency,
     kind: LoanKind,
@@ -99,6 +107,17 @@ impl ScheduleState {
         dates: &[PaymentDates],
         snapshot: &mut Snapshot,
     ) -> Result<Option<DatedLoanPayment>, CalculationError> {
+        let Some(plan) = self.prepare_regular(dates)? else {
+            return Ok(None);
+        };
+        let due = plan.due;
+        self.settle_regular(plan, due, snapshot).map(Some)
+    }
+
+    pub(crate) fn prepare_regular(
+        &mut self,
+        dates: &[PaymentDates],
+    ) -> Result<Option<RegularPlan>, CalculationError> {
         if self.balance.principal.is_zero() && self.balance.interest.is_zero() {
             return Ok(None);
         }
@@ -110,41 +129,62 @@ impl ScheduleState {
         if period.changed && self.kind == LoanKind::Annuity && dates.len() > 1 {
             self.recast(dates, date.accrual_through, &period);
         }
-        let opening_principal = self.money(self.balance.principal);
         let accrued = period.factor.interest(self.balance.principal);
-        self.balance.interest += accrued;
-        let outstanding = self.balance.principal + self.balance.interest;
+        let interest = self.balance.interest + accrued;
+        let outstanding = self.balance.principal + interest;
         let due = if dates.len() == 1 {
             outstanding
         } else {
             match self.kind {
                 LoanKind::Annuity => self.regular_due.min(outstanding),
-                LoanKind::EqualPrincipal => {
-                    self.regular_due.min(self.balance.principal) + self.balance.interest
-                }
+                LoanKind::EqualPrincipal => self.regular_due.min(self.balance.principal) + interest,
             }
         };
         check_amount(due, "платёж по кредиту")?;
-        let allocation = self.balance.apply(date.debit, self.money(due))?;
-        self.book(date.accrual_through, accrued, &allocation, snapshot);
+        Ok(Some(RegularPlan {
+            date,
+            accrual_start,
+            annual_percent: period.annual_percent_at_cutoff,
+            accrued,
+            due,
+        }))
+    }
+
+    pub(crate) fn settle_regular(
+        &mut self,
+        plan: RegularPlan,
+        paid: Decimal,
+        snapshot: &mut Snapshot,
+    ) -> Result<DatedLoanPayment, CalculationError> {
+        if paid < Decimal::ZERO || paid > plan.due {
+            return Err(CalculationError::InvalidAmount("плановый платёж"));
+        }
+        let opening_principal = self.money(self.balance.principal);
+        self.balance.interest += plan.accrued;
+        let allocation = self.balance.apply(plan.date.debit, self.money(paid))?;
+        self.book(plan.date.accrual_through, plan.accrued, &allocation, snapshot);
         let carry = allocation.remaining_interest;
         let remaining_interest = (!carry.amount.is_zero()).then_some(carry);
         self.deferred_interest_model |= remaining_interest.is_some();
-        Ok(Some(DatedLoanPayment {
-            scheduled_on: date.scheduled,
-            accrual_start,
-            accrual_through: date.accrual_through,
-            annual_percent_at_cutoff: period.annual_percent_at_cutoff,
+        Ok(DatedLoanPayment {
+            scheduled_on: plan.date.scheduled,
+            accrual_start: plan.accrual_start,
+            accrual_through: plan.date.accrual_through,
+            annual_percent_at_cutoff: plan.annual_percent,
             opening_principal,
             remaining_interest,
             payment: LoanPayment {
-                date: date.debit,
+                date: plan.date.debit,
                 payment: allocation.amount,
                 principal: allocation.paid_principal,
                 interest: allocation.paid_interest,
                 remaining: allocation.remaining_principal,
             },
-        }))
+        })
+    }
+
+    pub(crate) fn balance(&self) -> (Decimal, Decimal) {
+        (self.balance.principal, self.balance.interest)
     }
 
     pub fn snapshot_interest(&self, snapshot: &Snapshot) -> Money {

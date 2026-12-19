@@ -171,6 +171,7 @@ jobs:
           node tests/ofz_course_acceptance.mjs
           node tests/ofz_course_integrated.mjs
           node tests/bond_constructor.mjs
+          node tests/bond_mortgage.mjs
           python3 -B tests/loan_prepayment_oracle.py
 
   ci-required:

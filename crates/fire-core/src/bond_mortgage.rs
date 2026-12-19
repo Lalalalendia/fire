@@ -1,0 +1,152 @@
+//! Converts user bond conditions and confirmed opening inventory into the shared
+//! strategy engine. Prices and withholding assumptions are always explicit.
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::NaiveDate;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
+use serde::{Deserialize, Serialize};
+
+use crate::ofz_inventory::OpeningHolding;
+use crate::ofz_strategy::compare_with_opening;
+use crate::{
+    BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, DatedLoanTerms, Money,
+    OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
+    build_bond_schedule,
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BondMortgageWithholding {
+    BeforeTax,
+    Explicit { per_payment: BTreeMap<NaiveDate, Money> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BondMortgageIssue {
+    pub instrument: String,
+    pub definition: BondDefinition,
+    pub quotes: Vec<OfzQuote>,
+    pub withholding: BondMortgageWithholding,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BondMortgageInput {
+    /// Remaining principal at issued_on, treated as the scenario start.
+    /// No historical or separate scheduled prepayments in this first adapter.
+    pub loan: DatedLoanTerms,
+    pub horizon_months: u32,
+    pub extra_budget: Money,
+    pub opening_cash: Money,
+    /// Separate emergency reserve, not included in opening_cash.
+    pub reserve: Money,
+    pub mixed_share_bps: u32,
+    #[serde(default)]
+    pub allow_forced_sale: bool,
+    #[serde(default)]
+    pub mixed_coupons_to_loan: bool,
+    #[serde(default)]
+    pub budget_changes: Vec<OfzBudgetChange>,
+    pub holdings: Vec<BondIncomeHolding>,
+    pub issues: Vec<BondMortgageIssue>,
+}
+
+fn invalid(field: &'static str) -> CalculationError {
+    CalculationError::InvalidTerms(field)
+}
+
+pub fn compare_bond_mortgage(input: BondMortgageInput) -> Result<OfzStrategyResult, CalculationError> {
+    let start = input.loan.issued_on;
+    let c = input.loan.principal.currency;
+    if input.loan.as_of.is_some_and(|date| date != start) || !input.loan.prepayments.is_empty() {
+        return Err(invalid("остаток кредита на дату начала сценария"));
+    }
+    if input.issues.len() > 16 || input.holdings.len() > 3_000 {
+        return Err(CalculationError::TooManyEvents);
+    }
+    let mut seen = BTreeSet::new();
+    let mut issues = Vec::new();
+    for row in input.issues {
+        if !seen.insert(row.instrument.clone()) {
+            return Err(invalid("повтор выпуска"));
+        }
+        let lot_size = row.definition.lot_size;
+        let schedule = build_bond_schedule(&BondScheduleRequest {
+            definition: row.definition,
+            as_of: start,
+        })?;
+        let nominal = schedule
+            .current_nominal
+            .filter(|m| m.currency == c && m.amount > Decimal::ZERO)
+            .ok_or_else(|| invalid("неизвестный или погашенный номинал"))?;
+        if !schedule.complete {
+            return Err(invalid("неполный график облигации"));
+        }
+        let mut explicit = match row.withholding {
+            BondMortgageWithholding::BeforeTax => None,
+            BondMortgageWithholding::Explicit { per_payment } => Some(per_payment),
+        };
+        let mut flows = Vec::new();
+        for p in schedule.payments {
+            let coupon = p.amounts.coupon_per_unit.ok_or_else(|| invalid("неизвестный купон"))?;
+            let redemption = p.amounts.redemption_per_unit.ok_or_else(|| invalid("неизвестное погашение"))?;
+            if coupon.amount.is_zero() && redemption.amount.is_zero() {
+                continue;
+            }
+            let withholding = if let Some(payments) = explicit.as_mut() {
+                payments.remove(&p.date).ok_or_else(|| invalid("неизвестное удержание"))?
+            } else {
+                Money::new(Decimal::ZERO, c)
+            };
+            flows.push(OfzFlow {
+                date: p.date,
+                coupon_per_unit: coupon,
+                redemption_per_unit: redemption,
+                withholding_per_unit: withholding,
+            });
+        }
+        if explicit.is_some_and(|payments| !payments.is_empty()) {
+            return Err(invalid("лишняя дата удержания"));
+        }
+        issues.push(OfzIssue {
+            id: row.instrument,
+            nominal,
+            lot_size,
+            flows,
+            quotes: row.quotes,
+        });
+    }
+    let mut holdings = BTreeMap::<String, u64>::new();
+    for row in input.holdings {
+        if row.currency != c || row.quantity.fract() != Decimal::ZERO {
+            return Err(invalid("валюта и целое количество начальной позиции"));
+        }
+        let units = row.quantity.to_u64().ok_or_else(|| invalid("начальная позиция"))?;
+        if units == 0 {
+            continue;
+        }
+        if !seen.contains(&row.instrument) {
+            return Err(invalid("начальная позиция без выпуска"));
+        }
+        let total = holdings.entry(row.instrument).or_default();
+        *total = total.checked_add(units).ok_or(CalculationError::TooManyEvents)?;
+    }
+    let opening: Vec<_> = holdings
+        .into_iter()
+        .map(|(issue, units)| OpeningHolding { issue, units })
+        .collect();
+    let strategy = OfzStrategyInput {
+        start,
+        principal: input.loan.principal,
+        annual_percent: input.loan.annual_percent,
+        loan_months: input.loan.months,
+        horizon_months: input.horizon_months,
+        extra_budget: input.extra_budget,
+        reserve: input.reserve,
+        mixed_share_bps: input.mixed_share_bps,
+        allow_forced_sale: input.allow_forced_sale,
+        mixed_coupons_to_loan: input.mixed_coupons_to_loan,
+        issues,
+        budget_changes: input.budget_changes,
+    };
+    compare_with_opening(&strategy, Some(&input.loan), input.opening_cash, &opening)
+}

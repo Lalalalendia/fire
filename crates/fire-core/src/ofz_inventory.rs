@@ -212,21 +212,49 @@ pub(crate) fn prepare_issues(
     Ok(result)
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct OpeningHolding {
+    pub issue: String,
+    pub units: u64,
+}
+
 pub(crate) struct Inventory<'a> {
     issues: &'a [Issue],
     currency: Currency,
-    lots: Vec<u32>,
+    units: Vec<u64>,
     sold: Vec<u32>,
 }
 
 impl<'a> Inventory<'a> {
-    pub(crate) fn new(issues: &'a [Issue], currency: Currency) -> Self {
-        Self {
+    pub(crate) fn new(
+        issues: &'a [Issue],
+        currency: Currency,
+        opening: &[OpeningHolding],
+    ) -> Result<Self, CalculationError> {
+        let mut units = vec![0; issues.len()];
+        for holding in opening {
+            let i = issues
+                .iter()
+                .position(|issue| issue.id == holding.issue)
+                .ok_or_else(|| invalid("начальная позиция без выпуска"))?;
+            if holding.units == 0
+                || units[i] != 0
+                || holding.units > u64::from(issues[i].lot_size) * 1_000_000
+            {
+                return Err(invalid("начальное количество облигаций"));
+            }
+            units[i] = holding.units;
+        }
+        Ok(Self {
             issues,
             currency,
-            lots: vec![0; issues.len()],
+            units,
             sold: vec![0; issues.len()],
-        }
+        })
+    }
+
+    fn whole_lots(&self, index: usize) -> u32 {
+        (self.units[index] / u64::from(self.issues[index].lot_size)) as u32
     }
 
     pub(crate) fn next_month(&mut self) {
@@ -235,10 +263,10 @@ impl<'a> Inventory<'a> {
 
     fn receive(&mut self, i: usize, date: NaiveDate, p: &Payment) -> OfzReceipt {
         let issue = &self.issues[i];
-        let units = u64::from(self.lots[i]) * u64::from(issue.lot_size);
+        let units = self.units[i];
         let n = Decimal::from(units);
         if date == issue.maturity {
-            self.lots[i] = 0;
+            self.units[i] = 0;
         }
         let money = |v| Money::new(v, self.currency);
         OfzReceipt {
@@ -260,7 +288,7 @@ impl<'a> Inventory<'a> {
         let mut rows = Vec::new();
         let issues = self.issues;
         for (i, issue) in issues.iter().enumerate() {
-            if self.lots[i] == 0 {
+            if self.units[i] == 0 {
                 continue;
             }
             if same_day {
@@ -284,7 +312,7 @@ impl<'a> Inventory<'a> {
                 continue;
             };
             let cost = q.clean + q.accrued + q.buy_fee;
-            let cap = q.buy_limit.min(1_000_000 - self.lots[i]);
+            let cap = q.buy_limit.min(1_000_000 - self.whole_lots(i));
             let count = (*cash / cost)
                 .floor()
                 .min(Decimal::from(cap))
@@ -295,7 +323,7 @@ impl<'a> Inventory<'a> {
             }
             let amount = cost * Decimal::from(count);
             *cash -= amount;
-            self.lots[i] += count;
+            self.units[i] += u64::from(count) * u64::from(issue.lot_size);
             rows.push(trade(self.currency, issue, q, date, count, false));
         }
         rows
@@ -315,7 +343,7 @@ impl<'a> Inventory<'a> {
                     return Decimal::ZERO;
                 }
                 issue.quotes.get(&month).map_or(Decimal::ZERO, |q| {
-                    let cap = self.lots[i].min(q.sell_limit - self.sold[i]);
+                    let cap = self.whole_lots(i).min(q.sell_limit - self.sold[i]);
                     (q.clean + q.accrued - q.sale_cost) * Decimal::from(cap)
                 })
             })
@@ -342,7 +370,7 @@ impl<'a> Inventory<'a> {
             let Some(q) = issue.quotes.get(&month) else {
                 continue;
             };
-            let cap = self.lots[i].min(q.sell_limit - self.sold[i]);
+            let cap = self.whole_lots(i).min(q.sell_limit - self.sold[i]);
             if cap == 0 {
                 continue;
             }
@@ -353,7 +381,7 @@ impl<'a> Inventory<'a> {
                 .to_u32()
                 .unwrap_or(0);
             let amount = net * Decimal::from(count);
-            self.lots[i] -= count;
+            self.units[i] -= u64::from(count) * u64::from(issue.lot_size);
             self.sold[i] += count;
             *cash += amount;
             left -= amount;
@@ -372,9 +400,9 @@ impl<'a> Inventory<'a> {
         self.issues
             .iter()
             .enumerate()
-            .filter(|(i, _)| self.lots[*i] > 0)
+            .filter(|(i, _)| self.units[*i] > 0)
             .map(|(i, issue)| {
-                let units = u64::from(self.lots[i]) * u64::from(issue.lot_size);
+                let units = self.units[i];
                 let redeemed: Decimal = issue
                     .flows
                     .range(..=date)
@@ -389,7 +417,12 @@ impl<'a> Inventory<'a> {
                         .quotes
                         .get(&month)
                         .filter(|_| !before_payment || !issue.flows.contains_key(&date))
-                        .map(|q| money((q.clean + q.accrued) * Decimal::from(self.lots[i]))),
+                        .map(|q| {
+                            money(
+                                (q.clean + q.accrued) * Decimal::from(units)
+                                    / Decimal::from(issue.lot_size),
+                            )
+                        }),
                 }
             })
             .collect()

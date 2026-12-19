@@ -3,6 +3,21 @@ import {node,field,button,form,fields,decimal,cents} from "./distributed-loan-co
 import {formatMoney} from "./object-cards.js";
 
 export const uuid=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value??"");
+export function situationLocation(snapshot=null,section=null){
+  const url=new URL(location.href);
+  const items={situation:snapshot?.id,section,"situation-on":snapshot?.on,
+    "situation-revision":snapshot?.revision!==snapshot?.current_revision?snapshot.revision:null};
+  for(const [key,value] of Object.entries(items)){
+    if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+  }
+  if(url.href!==location.href)history.replaceState(history.state,"",url);
+}
+export function readSituationLocation(){
+  const query=new URLSearchParams(location.search),id=query.get("situation");
+  const section=query.get("section"),on=query.get("situation-on"),revision=Number(query.get("situation-revision"));
+  return {id,section,on:/^\d{4}-\d{2}-\d{2}$/.test(on??"")?on:null,
+    revision:Number.isSafeInteger(revision)&&revision>0?revision:null};
+}
 const names={loan:"Кредит",mortgage:"Ипотека",secured_loan:"Кредит под залог недвижимости",property:"Недвижимость",
   cash:"Денежный счёт",deposit:"Вклад",savings:"Накопительный счёт",credit_card:"Кредитная карта",
   installment:"Рассрочка",portfolio:"Портфель",margin:"Маржинальный долг",income:"Доход",expense:"Расход",other:"Прочее"};
@@ -57,12 +72,18 @@ function memberList(parent,snapshot,kind,section,predicate=()=>true){
 function attachForm(parent,state,snapshot,kind,filter=()=>true){
   const rows=available(state,kind).filter(row=>filter(row)&&!isMember(snapshot,kind,row.id));
   if(!rows.length)return;
-  const el=form(parent,"situation-attach-"+parent.dataset.section,"Добавить уже существующую запись",el=>{
+  const title={people:"Добавить человека из справочника",loans:"Добавить существующий кредит",
+    property:"Добавить существующую недвижимость",distribution:"Добавить существующее распределение",
+    other:"Добавить существующий продукт"}[parent.dataset.section];
+  const el=form(parent,"situation-attach-"+parent.dataset.section,title,el=>{
     const v=fields(el);
     action(state,snapshot,{type:"attach",kind,id:v.id,valid_from:v.valid_from},"Запись и связанные участники добавлены.");
   });
-  field(el,"id","Запись",{options:options(rows)});
-  dateField(el,"valid_from","Включить с",snapshot);el.append(button("Добавить в ситуацию",null,"submit"));
+  field(el,"id",kind==="person"?"Человек":kind==="distributed_loan"?"Распределение":"Что добавить",{options:options(rows)});
+  const dates=node("details");dates.append(node("summary","Изменить дату включения"));
+  const date=dateField(dates,"valid_from","Включить с",snapshot);
+  date.addEventListener("invalid",()=>{dates.open=true;});
+  el.append(dates,button("Добавить в ситуацию",null,"submit"));
 }
 function peoplePanel(parent,state,snapshot,readonly){
   memberList(parent,snapshot,"person","people");
@@ -138,6 +159,8 @@ function productPanel(parent,state,snapshot,readonly,section,kinds,filter){
   function sync(){
     const bank=bankKinds.has(kind.value)||kind.value==="secured_loan",mortgage=["mortgage","secured_loan"].includes(kind.value);
     enable(contract,bank);enable(home,mortgage);
+    mode.parentElement.firstChild.textContent=kind.value==="secured_loan"?"Что в залоге?":"Какую недвижимость покупаете?";
+    existing.parentElement.firstChild.textContent=kind.value==="secured_loan"?"Недвижимость в залоге":"Недвижимость для покупки";
     existing.parentElement.hidden=existing.disabled=!mortgage||mode.value!=="existing";
     newLabel.parentElement.hidden=newLabel.disabled=!mortgage||mode.value!=="new";
     source.parentElement.hidden=source.disabled=kind.value!=="mortgage"||mode.value==="none";
@@ -215,7 +238,7 @@ function distributionPanel(parent,state,snapshot,readonly){
         terms.append(node("strong",formatMoney(t.principal)+" · "+t.annual_percent+"% · "+t.months+" мес."),
           node("p","Начало: "+t.issued_on+" · "+(bases.find(x=>x[0]===t.day_count)?.[1]??t.day_count)),
           node("p","Договорный заёмщик: "+(state.catalog.person.find(row=>row.id===borrower)?.label??"Не указан")),
-          node("p","Сумма и ставка взяты из договора. Это исходное распределение; фактические погашения по выписке вносятся отдельно. Деньги участникам не переводятся автоматически.","muted-copy"));
+          node("p","Заёмщик по договору по-прежнему должен банку. Другие участники должны возместить ему свои доли. Здесь вы только записываете, кому ушли деньги: перевода и погашения кредита не происходит.","muted-copy"));
         add.disabled=false;addRow();
       }catch(error){if(seq===sequence&&el.isConnected)terms.replaceChildren(node("p",error.message));}
     }
@@ -241,17 +264,34 @@ export function situationWorkspace(parent,state,snapshot){
   ];
   const grid=node("div",undefined,"product-tile-grid");grid.id="situation-tiles";grid.setAttribute("aria-label","Разделы ситуации");
   const title=node("div",undefined,"product-section-heading"),heading=node("h3");
+  heading.tabIndex=-1;
   const back=button("← Все разделы",()=>select(null,true));title.append(heading,back);
-  const sections={},buttons={};
+  const sections={},buttons={},quick=node("div",undefined,"stack");
+  quick.id="situation-quick-actions";
+  const count=snapshot.members.filter(row=>row.active_on_date).length;
+  let opener=null;
   function select(key,scroll=false){
+    if(key&&scroll&&document.activeElement?.tagName==="BUTTON")opener=document.activeElement;
     state.section=Object.hasOwn(sections,key)?key:null;
+    situationLocation(snapshot,state.section);
     for(const k of Object.keys(sections)){
       sections[k].hidden=k!==state.section;buttons[k].setAttribute("aria-expanded",String(k===state.section));
     }
+    quick.hidden=readonly||Boolean(state.section);
     title.hidden=!state.section;heading.textContent=specs.find(row=>row[0]===state.section)?.[1]??"";
-    if(scroll){(state.section?title:grid).scrollIntoView({block:"start"});(state.section?back:grid.querySelector("button"))?.focus({preventScroll:true});}
+    if(state.section)sections[state.section].dispatchEvent(new Event("section-shown"));
+    if(scroll){
+      (state.section?title:grid).scrollIntoView({block:"start"});
+      (state.section?heading:opener?.isConnected?opener:grid.querySelector("button"))?.focus({preventScroll:true});
+    }
   }
-  parent.append(node("p",snapshot.members.filter(row=>row.active_on_date).length+" записей в составе на "+snapshot.on+". Выберите нужный раздел.","muted-copy"),grid,title);
+  if(!readonly){
+    const actions=node("div",undefined,"panel-heading");
+    for(const [text,key] of [["Добавить имущество","property"],["Добавить кредит","loans"],["Добавить человека","people"]])
+      actions.append(button(text,()=>select(key,true)));
+    quick.append(node("p",count?"Добавьте ещё один объект или человека, если нужно.":"Начните с имущества, кредита или человека. Остальное можно добавить позже.","muted-copy"),actions);
+  }
+  parent.append(node("p","Записей в составе на "+snapshot.on+": "+count+".","muted-copy"),quick,grid,title);
   for(const [key,name,note,icon] of specs){
     const tile=button("",()=>select(state.section===key?null:key,true));tile.className="product-tile";
     tile.dataset.situationTile=key;tile.setAttribute("aria-controls","situation-section-"+key);

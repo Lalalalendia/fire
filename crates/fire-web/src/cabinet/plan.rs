@@ -1,6 +1,7 @@
 mod account_risks;
 mod activity;
 mod forecast_plans;
+mod ledger_view;
 mod months;
 
 pub(super) use forecast_plans::{ForecastPlan, forecast_plans};
@@ -23,7 +24,12 @@ use super::{ApiError, Cabinet, auth, label};
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .route("/api/v1/cabinet/plans", get(list).post(create))
+        .route("/api/v1/cabinet/plans/view", get(ledger_view::list))
         .route("/api/v1/cabinet/plans/{id}/match", post(match_plan))
+        .route(
+            "/api/v1/cabinet/plans/{id}/savings-interest",
+            post(link_interest),
+        )
         .route("/api/v1/cabinet/calendar", get(calendar))
         .route("/api/v1/cabinet/reminders", get(reminders))
         .route("/api/v1/cabinet/reminders/{id}/{kind}", post(read_reminder))
@@ -38,6 +44,7 @@ pub(super) struct NewPlan {
     amount: Decimal,
     #[serde(default = "one")]
     occurrences: u32,
+    savings_interest_for: Option<Uuid>,
 }
 
 fn one() -> u32 {
@@ -86,6 +93,10 @@ pub(super) async fn create(
     if account != "cash" {
         return Err(ApiError::Bad("Укажите денежный счёт.".into()));
     }
+    if let Some(source) = request.savings_interest_for {
+        validate_interest_date(amount, request.due_on, request.occurrences)?;
+        super::assets::validate_interest_plan(&mut tx, owner, source, request.account_id).await?;
+    }
     let mut ids = Vec::new();
     for month in 0..request.occurrences {
         let due_on = request
@@ -93,13 +104,78 @@ pub(super) async fn create(
             .checked_add_months(Months::new(month))
             .ok_or_else(|| ApiError::Bad("Проверьте даты повторений.".into()))?;
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO planned_movements (profile_id, id, account_id, due_on, label, amount) VALUES ($1,$2,$3,$4,$5,$6)")
-            .bind(owner).bind(id).bind(request.account_id).bind(due_on).bind(label).bind(amount)
+        sqlx::query("INSERT INTO planned_movements (profile_id, id, account_id, due_on, label, amount, savings_interest_for) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+            .bind(owner).bind(id).bind(request.account_id).bind(due_on).bind(label).bind(amount).bind(request.savings_interest_for)
             .execute(&mut *tx).await?;
         ids.push(id);
     }
     tx.commit().await?;
     Ok(Json(json!({"ids": ids})))
+}
+
+fn validate_interest_date(
+    amount: Decimal,
+    due_on: NaiveDate,
+    occurrences: u32,
+) -> Result<(), ApiError> {
+    use chrono::Datelike;
+    if amount <= Decimal::ZERO
+        || occurrences != 1
+        || due_on <= Utc::now().date_naive()
+        || due_on
+            .succ_opt()
+            .is_none_or(|next| next.month() == due_on.month())
+    {
+        return Err(ApiError::Bad(
+            "Укажите положительную выплату на будущую дату начисления процентов.".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct LinkInterest {
+    savings_interest_for: Uuid,
+}
+
+async fn link_interest(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<LinkInterest>,
+) -> Result<Json<Value>, ApiError> {
+    cabinet.check_origin(&headers)?;
+    let owner = auth::profile(&cabinet, &headers).await?;
+    let mut tx = cabinet.pool.begin().await?;
+    let (destination, due_on, amount, current): (Uuid, NaiveDate, Decimal, Option<Uuid>) =
+        sqlx::query_as(
+            "SELECT p.account_id,p.due_on,p.amount,p.savings_interest_for
+             FROM planned_movements p WHERE p.profile_id=$1 AND p.id=$2
+               AND NOT EXISTS(SELECT 1 FROM financial_object_plans x WHERE x.profile_id=p.profile_id AND x.plan_id=p.id)
+               AND NOT EXISTS(SELECT 1 FROM financial_property_bills x WHERE x.profile_id=p.profile_id AND x.plan_id=p.id)
+             FOR UPDATE OF p",
+        ).bind(owner).bind(id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+    if current.is_some_and(|source| source != request.savings_interest_for) {
+        return Err(ApiError::Conflict);
+    }
+    validate_interest_date(amount, due_on, 1)?;
+    super::assets::validate_interest_plan(
+        &mut tx,
+        owner,
+        request.savings_interest_for,
+        destination,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE planned_movements SET savings_interest_for=$3 WHERE profile_id=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .bind(request.savings_interest_for)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id": id})))
 }
 
 pub(super) async fn list(
@@ -261,7 +337,12 @@ pub(super) async fn calendar(
             )
             .await?
         } else {
-            (Vec::new(), Vec::new())
+            let notes = if range.as_of < Utc::now().date_naive() && range.through > range.as_of {
+                super::assets::historical_interest_notes(&mut tx, owner, range.person_id).await?
+            } else {
+                Vec::new()
+            };
+            (Vec::new(), notes)
         };
     tx.commit().await?;
     let mut balances = BTreeMap::<Currency, Decimal>::new();
@@ -295,6 +376,7 @@ pub(super) async fn calendar(
             amount: original,
             remaining,
             account_id,
+            ..
         } = plan;
         account_events.push((
             account_id,

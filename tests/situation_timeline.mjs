@@ -29,10 +29,15 @@ const object=async(kind,label,session=cookie)=>{
 const property=await object("property","Недвижимость"),portfolio=await object("portfolio","Портфель");
 const bank=await object("mortgage","Кредит под залог"),foreign=await object("loan","Чужой кредит",other);
 const money=amount=>({amount:String(amount),currency:"RUB"});
+const issue=randomUUID(),issueName="Тестовый выпуск в истории";
+const {instrument}=(await call("/bonds",200,{cookie,body:{id:issue,definition:{
+  name:issueName,nominal:money(1000),nominal_on:"2026-01-01",maturity:"2027-01-01",lot_size:1,
+  terms:{kind:"regular",coupon:{kind:"fixed_amount",amount:money(60)},interval:{unit:"months",count:6}}
+}}})).data;
 const portfolioId=(await call("/objects/"+portfolio+"/portfolio",200,{cookie,body:{portfolio_id:null}})).data.portfolio_id;
 await call("/portfolios",200,{cookie,body:{id:portfolioId,revision:1,label:"Портфель",input:{
-    as_of:"2026-01-15",trades:[{date:"2026-01-01",account:"Брокер",instrument:"ABC",kind:"buy",
-        quantity:"2",price:money(100),fee:money(0)}],marks:[{date:"2026-01-15",instrument:"ABC",price:money(120)}]
+    as_of:"2026-01-15",trades:[{date:"2026-01-01",account:"Брокер",instrument,kind:"buy",
+        quantity:"2",price:money(100),fee:money(0)}],marks:[{date:"2026-01-15",instrument,price:money(120)}]
 }}});
 const margin=(await call("/objects/"+portfolio+"/margins",200,{cookie,body:{broker_account:"Брокер",currency:"RUB"}})).data.id;
 assert.ok(!(await call("/objects",200,{cookie})).data.objects.some(row=>row.id===margin));
@@ -62,7 +67,7 @@ const deposit=await movement(funding,cash,"2026-01-01","Пополнение",10
 const hidden=await movement(unrelated,unrelatedCash,"2026-01-01","Посторонний доход",999);
 const currentPortfolio=(await call("/portfolios/"+portfolioId,200,{cookie})).data;
 const input=structuredClone(currentPortfolio.input);
-input.trades.push({date:"2026-01-05",account:"Брокер",instrument:"ABC",kind:"income",
+input.trades.push({date:"2026-01-05",account:"Брокер",instrument,kind:"income",
     quantity:"0",price:money(40),fee:money(0)});
 await call("/portfolios",200,{cookie,body:{id:portfolioId,revision:currentPortfolio.revision,label:"Портфель",input}});
 const revision=(await call("/portfolios/"+portfolioId,200,{cookie})).data.revision;
@@ -139,10 +144,14 @@ assert.deepEqual(new Set(ledger.map(row=>row.source_id)),new Set([deposit,posted
 assert.deepEqual(new Set(ledger.find(row=>row.source_id===deposit).data.object_ids),new Set([portfolio,funding]));
 const trade=ledger.find(row=>row.source_id===posted);
 assert.equal(trade.data.portfolio_postings.length,1);
+assert.match(trade.label,/Тестовый выпуск в истории/);
+assert.doesNotMatch(trade.label,/bond:/);
 assert.equal(trade.data.portfolio_postings[0].trade.kind,"buy");
 assert.equal(trade.data.entries.find(row=>row.account_kind==="cash").amount,"-200.00");
 assert.equal(only(first.rows,"portfolio_trade").data.trade.kind,"income");
 assert.equal(only(first.rows,"portfolio_trade").category,"recorded");
+assert.equal(only(first.rows,"portfolio_trade").data.instrument_name,issueName);
+assert.equal(only(first.rows,"portfolio_mark").data.instrument_name,issueName);
 assert.equal(only(first.rows,"portfolio_mark").date,"2026-01-15");
 assert.ok(!JSON.stringify(first).includes(hidden));
 assert.ok(!JSON.stringify(first).includes("Посторонний доход"));

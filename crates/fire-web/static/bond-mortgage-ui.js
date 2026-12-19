@@ -127,7 +127,7 @@ export function mountSavedMortgage(getPortfolio,run){
       el("p","Портфель: "+source.portfolio_label+" · v"+source.portfolio_revision+"; кредит v"+source.loan_revision),
       el("p","Сценарий продолжает исходный договор после сверенных платежей. Первый будущий платёж включает проценты за весь период от предыдущего расчёта банка."));
     const names=new Map(source.definitions.map(d=>["bond:"+d.id,d.definition.name]));
-    if(source.holdings.length)sourceView.append(table(["Выпуск","Количество","Валюта"],source.holdings.map(h=>[names.get(h.instrument)??h.instrument,h.quantity,h.currency])));
+    if(source.holdings.length)sourceView.append(table(["Выпуск","Количество","Валюта"],source.holdings.map(h=>[names.get(h.instrument)??"Выпуск без названия из справочника",h.quantity,h.currency])));
     else sourceView.append(el("p","На эту дату нет облигаций."));
     if(source.cash_accounts.length)sourceView.append(table(["Денежный счёт","Остаток на дату"],source.cash_accounts.map(r=>[r.broker_account,fmt(r.balance)])));
     for(const [name,ccy] of source.unbound_accounts)sourceView.append(el("p",name+" · "+ccy+": остаток неизвестен."));

@@ -1,4 +1,5 @@
-import {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText} from "./bond-ui-common.js";
+import {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay} from "./bond-ui-common.js";
+import {selectPortfolioIssue} from "./portfolio-editor.js";
 import {mountSavedMortgage} from "./bond-mortgage-ui.js";
 function paymentRows(raw,currency,overrides=false){
   return raw.split("\n").map(x=>x.trim()).filter(Boolean).map(line=>{
@@ -17,15 +18,22 @@ function paymentText(row){
   return p==null?row.date+";удалить":[row.date,p.coupon_per_unit?.amount??"?",p.redemption_per_unit?.amount??"?"].join(";");
 }
 function forecastView(result){
-  const p=result.projection, out=el("div","","stack");
-  out.append(el("p","Прогноз сохранённого портфеля · версия "+result.portfolio_revision+" · "+p.as_of+" — "+p.through));
-  out.append(el("p",p.complete?"График полон в рамках заданных условий.":"График неполный: показаны известные суммы; неизвестные не заменены нулём."));
+  const p=result.projection, out=el("div","","stack calc-results");
+  const omitted=result.positions_without_issue??[];
+  out.append(el("p","Период: "+displayDay(p.as_of)+" — "+displayDay(p.through)));
+  if(!p.positions.length&&!omitted.length)out.append(el("p","На дату оценки нет открытых позиций."));
+  else if(p.complete)out.append(el("p","График выплат рассчитан по условиям всех открытых выпусков."));
+  else out.append(el("p","Прогноз неполный: показаны только известные выплаты.","conditional"));
+  if(omitted.length){
+    out.append(el("p","Не вошли в прогноз: "+omitted.length+". Если это облигации, добавьте их выпуски в справочник и выберите их в операциях портфеля."));
+    out.append(table(["Бумага","Счёт","Количество"],omitted.map(r=>[r.instrument,r.account,r.quantity])));
+  }
   const totals=Object.values(p.known_coupon_by_currency).map(m=>"Купоны: "+fmt(m));
   totals.push(...Object.values(p.known_redemption_by_currency).map(m=>"Возврат номинала: "+fmt(m)));
-  out.append(el("p",totals.join(" · ")||"Нет известных будущих выплат."));
-  if(p.positions.length)out.append(table(["Инструмент","Количество","Статус"],p.positions.map(r=>[
-    r.instrument,r.quantity,({complete:"Полный график",incomplete_schedule:"Неполный график",missing_definition:"Нет выпуска",
-      invalid_quantity:"Недопустимое количество",currency_mismatch:"Другая валюта",invalid_terms:"Ошибка условий",matured_position:"Погашен по условиям; проверьте факты"})[r.status]??r.status
+  if(totals.length)out.append(el("p",totals.join(" · ")));
+  if(p.positions.length)out.append(table(["Выпуск","Количество","Статус"],p.positions.map(r=>[
+    instrumentLabel(r.instrument,result.instrument_names),r.quantity,({complete:"График известен",incomplete_schedule:"Не все выплаты известны",missing_definition:"Нет условий выпуска",
+      invalid_quantity:"Проверьте количество",currency_mismatch:"Валюта позиции не совпадает с выпуском",invalid_terms:"Проверьте условия выпуска",matured_position:"Срок прошёл: проверьте, записано ли погашение"})[r.status]??"Статус неизвестен"
   ])));
   const months=new Map();
   for(const row of p.days){
@@ -34,13 +42,13 @@ function forecastView(result){
     r.coupon+=cents(row.known_coupon);r.principal+=cents(row.known_redemption);
     r.unknown||=Boolean(row.unknown_coupon_positions||row.unknown_redemption_positions);months.set(key,r);
   }
-  out.append(el("h3","Купонная лестница по месяцам"));
+  out.append(el("h3","Выплаты по месяцам"));
   if(months.size)out.append(table(["Месяц","Известные купоны","Известный номинал","Полнота"],
-    [...months.values()].map(r=>[r.month,minorText(r.coupon,r.currency),minorText(r.principal,r.currency),r.unknown?"Неполные данные":"Известны выплаты"])));
+    [...months.values()].map(r=>[r.month.split("-").reverse().join("."),minorText(r.coupon,r.currency),minorText(r.principal,r.currency),r.unknown?"Неполные данные":"Известны выплаты"])));
   else out.append(el("p","Нет событий на выбранном горизонте."));
   out.append(el("h3","Календарь выплат"));
-  if(p.days.length)out.append(table(["Дата","Купоны","Номинал","Неизвестные позиции"],p.days.map(r=>[
-    r.date,fmt(r.known_coupon),fmt(r.known_redemption),r.unknown_coupon_positions+" / "+r.unknown_redemption_positions
+  if(p.days.length)out.append(table(["Дата","Купоны","Возврат номинала","Неизвестные купоны","Неизвестные погашения"],p.days.map(r=>[
+    displayDay(r.date),fmt(r.known_coupon),fmt(r.known_redemption),r.unknown_coupon_positions,r.unknown_redemption_positions
   ])));
   out.append(el("h3","Свободные деньги на дату оценки"));
   for(const r of result.cash_accounts)out.append(el("p",r.broker_account+": "+fmt(r.balance)));
@@ -72,7 +80,12 @@ export function mountBondWorkspace(form,getPortfolio){
     finally{busy=false;body.disabled=false;}
   }
   function options(){
-    fields.issue.replaceChildren(new Option("Новый выпуск",""),...rows.map(r=>new Option(r.definition.name+(r.archived?" · Архив":"")+" · v"+r.revision,r.id)));
+    rememberInstruments(Object.fromEntries(rows.map(r=>[r.instrument,r.definition.name])));
+    rememberInstrumentDetails(Object.fromEntries(rows.map(r=>[r.instrument,{
+      code:r.definition.external_code,currency:r.definition.nominal.currency,maturity:r.definition.maturity,archived:r.archived
+    }])));
+    document.getElementById("portfolio-trade-editor")?.dispatchEvent(new Event("bond-names"));
+    fields.issue.replaceChildren(new Option("Новый выпуск",""),...rows.map(r=>new Option(instrumentOption(r.instrument,r.definition.name)+" · v"+r.revision,r.id)));
     fields.issue.value=selected?.id??"";
     more.hidden=!next;
   }
@@ -143,13 +156,13 @@ export function mountBondWorkspace(form,getPortfolio){
   }));
   definition.append(el("h3","Условия выпуска"),field("name","Название"),field("code","ISIN / код (необязательно)"),
     field("currency","Валюта","select","RUB",["RUB","BYN","KZT","USD","EUR"].map(c=>[c,c])),
-    field("nominal","Остаток номинала на бумагу"),field("nominal_on","Дата известного номинала","date"),
+    field("nominal","Сколько номинала осталось вернуть за одну облигацию"),field("nominal_on","На какую дату известен этот остаток","date"),
     field("maturity","Дата погашения","date"),field("lot","Бумаг в лоте"),
     field("mode","График","select","regular",[["regular","Регулярные купоны"],["manual","Ручной график"]]),
     field("coupon_mode","Вид купона","select","fixed_amount",[["fixed_amount","Сумма за выплату"],["annual_rate","Годовая ставка (%)"]]),
     field("coupon","Купон (сумма или ставка)"),field("per_year","Выплат в год для расчёта ставки"),
-    field("unit","Интервал","select","months",[["months","Месяцы"],["days","Дни"]]),field("interval","Длина интервала"),
-    field("last_coupon","Дата последнего купона (необязательно)","date"),field("accrual_start","Начало известного начисления НКД (необязательно)","date"),
+    field("unit","Единица интервала","select","months",[["months","Месяцы"],["days","Дни"]]),field("interval","Через сколько дней или месяцев платят купон"),
+    field("last_coupon","Дата последнего купона (необязательно)","date"),field("accrual_start","Начало начисления купонного дохода (необязательно)","date"),
     field("manual","Ручные выплаты: дата;купон;номинал. ? — неизвестно.","textarea"),
     field("overrides","Исправления: дата;купон;номинал или дата;удалить","textarea"));
   const archive=button("bond-archive","В архив",()=>run(()=>save(true,true)));
@@ -157,8 +170,8 @@ export function mountBondWorkspace(form,getPortfolio){
   const use=button("bond-use","Выбрать сохранённый выпуск в редакторе портфеля",()=>{
     if(!selected||selected.archived||form.elements.selected_tool.value!=="portfolio")return;
     const input=document.getElementById("portfolio-instrument"),ccy=document.getElementById("portfolio-trade-currency");
-    if(!input||!ccy)return;input.value=selected.instrument;ccy.value=selected.definition.nominal.currency;
-    input.dispatchEvent(new Event("input",{bubbles:true}));ccy.dispatchEvent(new Event("change",{bubbles:true}));
+    if(!input||!ccy)return;selectPortfolioIssue(input,selected.instrument);ccy.value=selected.definition.nominal.currency;
+    ccy.dispatchEvent(new Event("change",{bubbles:true}));
     document.getElementById("portfolio-trade-editor").scrollIntoView({block:"start"});input.focus({preventScroll:true});
   });
   definition.append(button("bond-save","Сохранить выпуск",()=>run(()=>save())),archive,restore,use);
@@ -182,7 +195,8 @@ export function mountBondWorkspace(form,getPortfolio){
     if(form.elements.selected_tool.value!=="portfolio")throw Error("Откройте редактор портфеля.");
     const account=document.getElementById("portfolio-account");
     if(!account?.value.trim())throw Error("Укажите брокерский счёт в редакторе портфеля.");
-    const values={instrument:issue.instrument,"trade-currency":order.purchase_cost.currency,kind:"buy_total",
+    selectPortfolioIssue(document.getElementById("portfolio-instrument"),issue.instrument);
+    const values={"trade-currency":order.purchase_cost.currency,kind:"buy_total",
       "trade-date":snapshot.settlement,quantity:String(order.quantity),price:order.consideration.amount,fee:order.commission.amount};
     for(const [key,value] of Object.entries(values)){
       const n=document.getElementById("portfolio-"+key);n.value=value;
@@ -197,7 +211,7 @@ export function mountBondWorkspace(form,getPortfolio){
   purchase.append(el("h3","Предварительный расчёт покупки"),field("settlement","Дата покупки","date"),
     field("order_mode","Как рассчитать покупку","select","quantity",[["quantity","По количеству"],["budget","На заданный бюджет"]]),
     field("quantity","Количество бумаг","text","1"),field("budget","Бюджет покупки","text","10000"),
-    field("clean","Чистая цена, %","text","100"),field("nkd","НКД на бумагу (пусто — по условиям)"),field("commission","Общая комиссия","text","0"),
+    field("clean","Цена без накопленного купона, % от номинала","text","100"),field("nkd","Накопленный купонный доход (НКД) за бумагу. Если пусто, рассчитаем."),field("commission","Общая комиссия","text","0"),
     button("bond-purchase-preview","Рассчитать покупку",()=>run(async()=>{
       purchaseOut.replaceChildren();
       const d=readDefinition(),snapshot={definition:d,settlement:day(fields.settlement.value),
@@ -244,7 +258,7 @@ export function mountBondWorkspace(form,getPortfolio){
         if(current?.id!==p.id||current?.revision!==p.revision)throw Error("Портфель изменился. Обновите прогноз.");
         await cabinet("/portfolios/"+encodeURIComponent(p.id)+"/cash-account",{revision:p.revision,broker_account:row.broker_account,
           currency:row.currency,cash_account_id:select.value});
-        await loadForecast();msg.textContent="Денежный счёт привязан. Проводки не созданы.";
+        await loadForecast();msg.textContent="Денежный счёт привязан. Записи в журнале не созданы.";
       }));
       attach.disabled=true;select.addEventListener("change",()=>{attach.disabled=!select.value;});bind.append(attach);
       if(!available.length)bind.append(el("p","Создайте отдельный денежный счёт в кабинете."));

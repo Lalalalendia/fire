@@ -94,12 +94,14 @@ jobs:
           node tests/object_dated_loans.mjs
           node tests/strategy_boundaries.mjs
           node tests/object_loan_ui.mjs
+          node tests/loan_section_save_ui.mjs
           node tests/object_strategy_ui.mjs
           node tests/design_system_ui.mjs
           node tests/cabinet_reference_ui.mjs
           node --check crates/fire-web/static/object-assets.js
           node tests/object_capital.mjs
           node tests/savings_ledger.mjs
+          node tests/savings_plan_ui.mjs
           node tests/savings_interest.mjs
           node tests/strategy_savings.mjs
           docker exec -i "$PG_CONTAINER" psql -U postgres -d fire_test -v ON_ERROR_STOP=1 < tests/report_currency_rates.sql
@@ -107,6 +109,8 @@ jobs:
           node tests/ledger_reconciliation.mjs
           node --check crates/fire-web/static/object-bills.js
           node tests/ledger_movement_ui.mjs
+          node tests/journal_history_ui.mjs
+          node tests/ledger_plans_ui.mjs
           node tests/import_confirmation_ui.mjs
           node tests/mapped_import_ui.mjs
           node tests/import_review_ui.mjs
@@ -120,12 +124,14 @@ jobs:
           node tests/portfolio_reconciliation.mjs
           node tests/portfolio_posting.mjs
           node tests/portfolio_editor_ui.mjs
+          node tests/portfolio_objects_ui.mjs
           node --check crates/fire-web/static/bond-workspace.js
           node tests/bond_workspace_ui.mjs
           node --check crates/fire-web/static/ofz-tools.js
           node tests/ofz_course_ui.mjs
           node --check crates/fire-web/static/calculator-ui.js
           node tests/calculators_ux.mjs
+          node tests/calculator_transfer_ui.mjs
           node tests/ui_release.mjs
           node tests/first_cabinet_ui.mjs
           node tests/product_workspace_ui.mjs

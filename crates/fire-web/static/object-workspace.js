@@ -90,7 +90,7 @@ function summary(object){
     if(d.area_m2)entries.push(["Площадь",d.area_m2+" м²"]);
     if(d.purchase_price)entries.push(["Цена покупки",formatMoney(d.purchase_price),"Справочно"]);
     const value=$("object-valuation-history")?.querySelector(".capital-value")?.textContent;
-    if(value)entries.push(["Сохранённая оценка",value,"По последней записи"]);
+    if(value)entries.push(["Сохранённая оценка",value,"По последней записи","product-overview-valuation"]);
   }else if(["credit_card","installment"].includes(object.kind)&&settings.type==="manual_debt"){
     if(settings.limit!=null)entries.push(["Лимит / исходная сумма",formatMoney({amount:settings.limit,currency:settings.currency})]);
     if(settings.minimum_payment!=null)entries.push(["Минимальный платёж",formatMoney({amount:settings.minimum_payment,currency:settings.currency}),settings.due_on]);
@@ -112,16 +112,17 @@ export function openProductSection(key,scroll=false){
   for(const id of nestedIds)toggleInactive(id,Boolean(current?.children&&!current.children.includes(id)));
   const form=$("object-form"),editor=$("loan-editor");
   form.dataset.productMode=current?.mode??"";
-  form.noValidate=current?.mode==="manage";
-  $("save-object").textContent=current?.mode==="manage"?"Сохранить название":loans.has(state.object.kind)?"Сохранить условия и досрочные платежи":"Сохранить условия";
+  const loan=loans.has(state.object.kind);
+  form.noValidate=current?.mode==="manage"||(loan&&["terms","prepayments"].includes(current?.mode));
+  $("save-object").textContent=({manage:"Сохранить название",prepayments:"Сохранить досрочные взносы"})[current?.mode]??"Сохранить условия";
   editor.querySelector("summary").textContent=current?.title??"Редактор продукта";
   editor.open=Boolean(current?.panels.includes("loan-editor"));
   // The fieldset remains part of the one canonical form; no second calculation state.
   const prepayments=$("loan-prepayments");
-  const unavailable=current?.key==="prepayments"&&(!prepayments||prepayments.disabled);
+  const unavailable=current?.key==="prepayments"&&(!state.object.settings||!prepayments||prepayments.disabled);
   if(unavailable){
     toggleInactive("loan-editor",true);
-    state.hint.hidden=false;state.hint.textContent="Досрочные платежи доступны при расчёте по фактическим дням. Проверьте условия договора.";
+    state.hint.hidden=false;state.hint.textContent=state.object.settings?"Досрочные платежи доступны при расчёте по фактическим дням. Проверьте условия договора.":"Сначала сохраните условия кредита.";
   }else{state.hint.hidden=true;state.hint.textContent="";}
   if(current?.key==="savings-terms"&&available("savings-editor"))$("savings-editor").open=true;
   if(current?.key==="savings-interest"&&available("savings-history"))$("savings-history").open=true;
@@ -151,9 +152,9 @@ export function renderProductWorkspace(object,api,report,reload){
       const key=a&&anchorSections[a.getAttribute("href").slice(1)];
       if(key&&state){openProductSection(key);if(key!=="prepayments"){event.preventDefault();$(a.getAttribute("href").slice(1))?.scrollIntoView({block:"start"});}}
     },true);
-    $("object-form").addEventListener("invalid",()=>{
+    $("object-form").addEventListener("invalid",event=>{
       if(!state)return;
-      const invalid=$("object-form").querySelector("input:invalid,select:invalid,textarea:invalid");
+      const invalid=event.target;
       if(invalid?.closest("#loan-prepayments"))openProductSection("prepayments");
       else if(invalid)openProductSection("terms");
     },true);

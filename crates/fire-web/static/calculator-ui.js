@@ -2,6 +2,21 @@
 const el=(tag,text="",className="")=>{
   const n=document.createElement(tag);n.textContent=text;if(className)n.className=className;return n;
 };
+export function displayDate(value){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value??"");
+  return m?m[3]+"."+m[2]+"."+m[1]:value;
+}
+function dateControl(input){
+  const shell=el("span","","calc-date-control"),label=el("span","","calc-date-display");
+  label.setAttribute("aria-hidden","true");
+  const refresh=()=>{
+    label.textContent=displayDate(input.value);
+    label.hidden=!input.value;
+  };
+  input.before(shell);shell.append(input,label);
+  input.addEventListener("input",refresh);input.addEventListener("change",refresh);refresh();
+  return refresh;
+}
 const button=(text,action,style="secondary")=>{
   const b=el("button",text,style);b.type="button";b.addEventListener("click",action);return b;
 };
@@ -78,7 +93,7 @@ const optNum=label=>col(label,"decimal","");
 const direction=choose("Движение",[["in","Поступление"],["out","Расход"]],"out");
 const editors={
   "loan-schedule":{
-    prepayments:["Досрочные взносы",[date("Дата"),num("Сумма"),choose("Что изменить",[["срок","Сократить срок"],["платёж","Уменьшить платёж"],["платеж","Уменьшить платеж (старый формат)"]],"срок")]],
+    prepayments:["Досрочные взносы",[date("Дата"),num("Сумма"),choose("Что изменить",[["срок","Сократить срок"],["платёж","Уменьшить платёж"]],"срок")]],
     rate_changes:["Изменения ставки",[date("Дата начала"),num("Новая ставка, %")]],
     day_changes:["Изменения дня платежа",[date("Дата вступления"),num("День месяца","1")]],
     holidays:["Нерабочие даты",[date("Дата")]],extra_working_days:["Дополнительные рабочие даты",[date("Дата")]],
@@ -136,7 +151,11 @@ function rowEditor(raw,spec){
       }return true;
     }).map(line=>line.split(";").map(s=>s.trim()));
     malformed=items.some(row=>row.length>columns.length);
-    items=items.map(row=>[...row,...Array(Math.max(0,columns.length-row.length)).fill("")]);
+    items=items.map(row=>{
+      const normalized=[...row,...Array(Math.max(0,columns.length-row.length)).fill("")];
+      if(raw.name==="prepayments"&&normalized[2]==="платеж")normalized[2]="платёж";
+      return normalized;
+    });
     page=0;draw();
   }
   function save(){
@@ -146,7 +165,8 @@ function rowEditor(raw,spec){
   }
   function draw(){
     list.replaceChildren();pages.replaceChildren();
-    count.textContent=items.length+" записей";
+    const n=items.length;
+    count.textContent=n+" "+({one:"запись",few:"записи",many:"записей",other:"записи"})[new Intl.PluralRules("ru").select(n)];
     message.textContent=malformed?"В пакетном вводе есть лишние столбцы. Исправьте их, чтобы продолжить редактирование.":items.length?"":"Пока нет записей. Добавьте нужные данные.";
     add.disabled=malformed;
     wrapper.toggleAttribute("data-invalid",malformed);
@@ -174,7 +194,7 @@ function rowEditor(raw,spec){
           }
           control.setCustomValidity("");row[j]=control.value;save();
         });
-        label.append(control);grid.append(label);
+        label.append(control);if(control.type==="date")dateControl(control);grid.append(label);
       });
       card.append(top,grid);list.append(card);
     });
@@ -237,6 +257,7 @@ export function arrangeCalculatorFields(name,fields,controls){
       }else grid.append(editor.wrapper);
     }else{
       if(control.type==="checkbox"||control.tagName==="TEXTAREA")label.classList.add("calc-wide");
+      if(control.type==="date")refreshers.push(dateControl(control));
       const range=quickRanges[name]?.[control.name];
       grid.append(range?addQuickRange(label,control,range):label);
     }
@@ -261,7 +282,10 @@ export function arrangeCalendar(name,settings,controls){
   for(const label of controls){
     const control=label.querySelector("input,select,textarea"),spec=editors[name]?.[control.name];
     if(spec){const editor=rowEditor(control,spec);settings.append(editor.wrapper);refreshers.push(editor.refresh);}
-    else settings.append(label);
+    else{
+      if(control.type==="date")refreshers.push(dateControl(control));
+      settings.append(label);
+    }
   }
   return ()=>refreshers.forEach(refresh=>refresh());
 }
@@ -299,7 +323,7 @@ function graph(title,series,format,currency,labels=[]){
     const caption=el("span",s.label);const swatch=svg("svg",{viewBox:"0 0 16 6",width:16,height:8,"aria-hidden":"true"});
     swatch.append(svg("path",{d:"M1 3H15",stroke:color,"stroke-width":3}));caption.prepend(swatch);legend.append(caption);
   });
-  const period=i=>labels[i]??("Месяц "+(i+1));
+  const period=i=>displayDate(labels[i])??("Месяц "+(i+1));
   for(const [x,text] of [[left,period(0)],[right,period(count-1)]]){
     const n=svg("text",{x,y:222,fill:"var(--muted)","font-size":13,"text-anchor":x===left?"start":"end"});n.textContent=text;chart.append(n);
   }
@@ -386,8 +410,8 @@ function portfolioOverview(r,format){
 export function calculatorOverview(name,result,format,input){
   if(name==="loan-schedule"&&result.payments.length){
     const first=result.payments[0],last=result.payments.at(-1),hero=el("section","","panel calc-hero");
-    hero.append(metric("Первый регулярный платёж",format(first.payment),first.date),
-      metric("Проценты за весь срок",format(result.total_interest)),metric("Последний платёж",last.date,"По рассчитанному графику"));
+    hero.append(metric("Первый регулярный платёж",format(first.payment),displayDate(first.date)),
+      metric("Проценты за весь срок",format(result.total_interest)),metric("Последний платёж",displayDate(last.date),"По рассчитанному графику"));
     return [hero,chartRows("Как уменьшается основной долг",result.payments,[["Остаток долга","remaining"]],format,first.payment.currency),chartRows("Состав регулярного платежа",result.payments,[["Основной долг","principal"],["Проценты","interest"]],format,first.payment.currency)].filter(Boolean);
   }
   if(name==="loan-payoff"){
@@ -426,7 +450,7 @@ export function calculatorOverview(name,result,format,input){
   const period=document.createElement("select");period.id="calc-comparison-month";
   for(let m=1;m<=commonEnd;m++){
     const row=result.paths[0].rows[m-1];
-    period.add(new Option(row.date?m+" мес. · "+row.date:m+" мес.",String(m)));
+    period.add(new Option(row.date?m+" мес. · "+displayDate(row.date):m+" мес.",String(m)));
   }
   period.value=String(commonEnd);periodLabel.append(period);comparison.append(periodLabel);
   const cards=el("div","","calc-strategy-cards");

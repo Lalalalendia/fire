@@ -144,14 +144,6 @@ for(const width of [375,1440]){
         });
         assert.deepEqual(await api("/export"),beforeHelp);
         await audit("04-mortgage-draft");
-        await tile("prepayments");
-        await run((on)=>{
-            document.querySelector("#loan-prepayments button").click();
-            const row=document.querySelector("#loan-prepayments .event-editor");
-            const [date,amount,mode,state]=row.querySelectorAll("input,select");
-            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
-            state.dispatchEvent(new Event("change",{bubbles:true}));
-        },date(-1,20));
         await tile("terms");
         await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
             balance_on:date(-2),first_payment:date(-2)});
@@ -160,6 +152,15 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-form').elements.principal.value"),"3000000");
         await submit("#object-form",{first_payment:date(-1)});
         await status("Объект сохранён");
+        await tile("prepayments");
+        await run((on)=>{
+            document.querySelector("#loan-prepayments button").click();
+            const row=document.querySelector("#loan-prepayments .event-editor");
+            const [date,amount,mode,state]=row.querySelectorAll("input,select");
+            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
+            state.dispatchEvent(new Event("change",{bubbles:true}));
+        },date(-1,20));
+        await submit("#object-form",{});await status("Объект сохранён");
         await audit("05-mortgage-overview");
         const saved=await api("/objects/"+loan);
         assert.equal(saved.settings.loan_origin,"original");
@@ -311,7 +312,9 @@ for(const width of [375,1440]){
         await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
         await tile("bills");await click(billPaymentLink);
         await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
-        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),0);
+        await click(planSelector+" button");
+        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" form button")).whiteSpace,planSelector),"nowrap");
         assert.ok(await run((selector,id)=>[...document.querySelector(selector+" select").options].some(option=>option.value===id
                 && option.textContent.startsWith("Частичная оплата электричества")),planSelector,payment.id));
         await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});
@@ -400,7 +403,8 @@ for(const width of [375,1440]){
         const recalculated=await api("/object-strategies",strategyInput);
         assert.equal(recalculated.opening.amount,stored.result.opening.amount);
         assert.notDeepEqual(recalculated.variants,stored.result.variants);
-        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),
+            {...stored,object_source_state:"changed"});
         await click("#object-strategy-history > summary");
         await b.wait("document.querySelector('#object-strategy-history-list button')!==null","List saved scenarios");
         await click("#object-strategy-history-list button");
@@ -521,14 +525,16 @@ for(const width of [375,1440]){
         await audit("23-logout");
         await submit("#object-access",{mode:"login",login,password});
         await b.wait(workspace+" && document.querySelector('#object-list').children.length>=10","Login again");
-        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),
+            {...stored,object_source_state:"changed"});
         assert.equal((await api("/accounts")).find(row=>row.id===cash).balance,"242206.99");
         await audit("24-returning-user");
         const loanPayment=(await api("/objects/"+expense+"/movements",{id:randomUUID(),account_id:cash,date:today,
             amount:"-0.01",kind:"actual",label:"Ранняя выплата по кредиту"})).ids[0];
         await api("/plans/"+installments[0].id+"/match",{operation_id:loanPayment,amount:"0.01"});
         await assert.rejects(api("/object-strategies",strategyInput),/HTTP 422 .*сопоставленные платежи/);
-        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),stored);
+        assert.deepEqual(await api("/object-strategies/saved/"+savedComparison.id),
+            {...stored,object_source_state:"changed"});
         const foreignCash=(await api("/accounts",{kind:"cash",label:"Резерв USD",currency:"USD"})).id;
         const foreignEquity=(await api("/accounts",{kind:"equity",label:"Начальный остаток USD",currency:"USD"})).id;
         await api("/operations",{id:randomUUID(),happened_on:today,label:"Доллары на отдельном счёте",entries:[
@@ -653,7 +659,7 @@ for(const width of [375,1440]){
         assert.equal(exportedGroup.snapshot.object_revisions.extra_loans[0].id,secondLoan);
         const beforeRename=await api("/objects/"+secondLoan);
         await api("/objects/"+secondLoan,{revision:beforeRename.revision,label:"Переименованный кредит",archived:false,settings:beforeRename.settings});
-        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),groupSnapshot);
+        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),{...groupSnapshot,object_source_state:"changed"});
         await b.navigate(origin+"/cabinet",workspace);
         await click('#cabinet-views [data-view="scenarios"]');
         await b.wait(visible("object-strategy-form"),"Reload saved group");
@@ -675,10 +681,10 @@ for(const width of [375,1440]){
         await click("#object-strategy-history > summary");
         await b.wait("[...document.querySelectorAll('#object-strategy-history-list button')].some(b=>b.textContent.includes('Сравнение двух кредитов и вкладов'))","Archived group history");
         await run(()=>[...document.querySelectorAll("#object-strategy-history-list button")].find(b=>b.textContent.includes("Сравнение двух кредитов и вкладов")).click());
-        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('выберите набор заново')","Incomplete historical selection warning");
+        await b.wait("document.querySelector('#object-strategy-message').textContent.includes('Выберите набор заново')","Incomplete historical selection warning");
         assert.ok(await b.evaluate("!document.querySelector('#object-strategy-form').checkValidity()"));
         assert.equal(await b.evaluate("document.querySelector('#object-strategy-rows').rows.length"),7);
-        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),groupSnapshot);
+        assert.deepEqual(await api("/object-strategies/saved/"+groupSaved.id),{...groupSnapshot,object_source_state:"unavailable"});
         await audit("28-group-archived-history");
         // A solvent aggregate must not hide an insolvent payment account.
         const funding=(await api("/accounts",{kind:"cash",label:"Источник решения",currency:"RUB"})).id;

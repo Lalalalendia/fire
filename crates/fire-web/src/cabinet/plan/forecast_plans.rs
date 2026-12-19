@@ -7,9 +7,11 @@ use super::ApiError;
 
 #[derive(sqlx::FromRow)]
 pub(in crate::cabinet) struct ForecastPlan {
+    pub id: Uuid,
     pub due_on: NaiveDate,
     pub account_id: Uuid,
     pub label: String,
+    pub savings_interest_for: Option<Uuid>,
     pub currency: String,
     pub amount: Decimal,
     pub remaining: Decimal,
@@ -24,7 +26,7 @@ pub(in crate::cabinet) async fn forecast_plans(
     accounts: Option<&[Uuid]>,
 ) -> Result<Vec<ForecastPlan>, ApiError> {
     let rows = sqlx::query_as(
-        "SELECT p.due_on,p.account_id,p.label,a.currency,p.amount,
+        "SELECT p.id,p.due_on,p.account_id,p.label,a.currency,p.amount,p.savings_interest_for,
             abs(p.amount) - coalesce(sum(m.amount) FILTER (WHERE o.happened_on <= $2),0) AS remaining
          FROM planned_movements p JOIN ledger_accounts a ON a.profile_id=p.profile_id AND a.id=p.account_id
          LEFT JOIN plan_matches m ON m.profile_id=p.profile_id AND m.plan_id=p.id

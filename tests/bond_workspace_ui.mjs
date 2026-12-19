@@ -46,8 +46,14 @@ for(const width of [375,1440]){
     await input("portfolio-",{account:"Брокер"});
     await click("bond-transfer");
     await b.wait("document.getElementById('bond-workspace-status').textContent.includes('добавлена в черновик')","Purchase transferred");
-    assert.equal(await b.evaluate("document.getElementById('portfolio-instrument').value"),saved.instrument);
+    assert.equal(await b.evaluate("document.getElementById('portfolio-instrument').value"),saved.definition.name);
+    assert.ok(await b.evaluate("document.querySelector('[name=trades]').value.includes("+JSON.stringify(saved.instrument)+")"));
     assert.equal(await b.evaluate("document.getElementById('portfolio-kind').value"),"buy_total");
+    await input("portfolio-",{instrument:"Бумага без выпуска",kind:"redemption",quantity:"1",price:"1000"});
+    await click("portfolio-add-trade");
+    assert.match(await b.evaluate("document.getElementById('portfolio-editor-status').textContent"),/выберите выпуск из справочника/);
+    await input("portfolio-",{kind:"buy",quantity:"2",price:"1000"});
+    await click("portfolio-add-trade");
     await run(()=>document.getElementById("tool-form").requestSubmit());
     await b.wait("!document.querySelector('#portfolio-save-form').hidden && document.querySelector('#tool-output').textContent.includes('Позиции по счетам')","Position calculated");
     await run(()=>document.querySelector("#portfolio-save-form").requestSubmit());
@@ -55,10 +61,18 @@ for(const width of [375,1440]){
     const cash=await api("/accounts",{kind:"cash",label:"Денежный счёт",currency:"RUB"});
     await input("bond-",{through:"2028-01-01"});
     await click("bond-forecast");
-    await b.wait("document.getElementById('bond-forecast-output').textContent.includes('Купонная лестница')","Forecast and ladder");
+    await b.wait("document.getElementById('bond-forecast-output').textContent.includes('Выплаты по месяцам')","Forecast and ladder");
     const text=await b.evaluate("document.getElementById('bond-forecast-output').textContent");
     assert.match(text,/Возврат номинала: 10000/);
     assert.match(text,/Купоны: 1000/);
+    assert.match(text,/Прогноз неполный/);
+    assert.match(text,/Не вошли в прогноз: 1/);
+    assert.match(text,/Бумага без выпуска/);
+    assert.match(text,/Тестовый выпуск/);
+    assert.doesNotMatch(text,/bond:/);
+    if(width===375)assert.equal(await b.evaluate("Array.from(document.querySelectorAll('#bond-forecast-output .scroll')).every(node=>node.scrollWidth<=node.clientWidth+1)"),true);
+    await b.capture(join(folder,width+"-bond-forecast.png"),"#bond-forecast-output");
+    assert.doesNotMatch(await b.evaluate("document.querySelector('#tool-output').textContent"),/bond:/);
     await b.wait("document.getElementById('bond-cash-account-0')","Cash account selection");
     await input("bond-",{"cash-account-0":cash.id});
     await click("bond-cash-bind-0");
@@ -73,7 +87,15 @@ for(const width of [375,1440]){
     await click("bond-archive");
     await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Архив')","Archived");
     const archived=(await api("/bonds")).bonds[0];assert.equal(archived.revision,3);assert.equal(archived.archived,true);
-    assert.equal((await api("/portfolios/"+id)).input.trades.length,1);
+    const mixed=await api("/portfolios/"+id);
+    assert.equal(mixed.input.trades.length,2);
+    // The mortgage tool requires a portfolio of bonds only, so restore that fixture.
+    await api("/portfolios",{id,revision:mixed.revision,label:mixed.label,
+      input:{...mixed.input,trades:mixed.input.trades.filter(row=>row.instrument===saved.instrument)}});
+    await b.navigate(origin+"/tools?portfolio="+id);
+    await b.wait("!document.querySelector('#portfolio-save-form').hidden","Bond-only portfolio reloaded");
+    await run(()=>document.getElementById("bond-workspace").open=true);
+    await b.wait("document.getElementById('bond-workspace-status').textContent.includes('Список выпусков обновлён')","Library reloaded");
     const mortgageId=randomUUID();
     await api("/objects",{id:mortgageId,kind:"mortgage",label:"Тестовая ипотека"});
     await api("/objects/"+mortgageId,{revision:1,label:"Тестовая ипотека",archived:false,settings:{type:"dated_loan",balance_on:as_of,
@@ -143,6 +165,41 @@ for(const width of [375,1440]){
     await b.capture(join(folder,width+"-bond-target-result.png"),"#bond-target-result");
     await b.capture(join(folder,width+"-bond-mortgage.png"),"#bond-mortgage");
     assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
+    // Same name is intentional; the three controls must surface stable discriminators.
+    const dollarId=randomUUID(),rubleId=randomUUID();
+    for(const [id,code,currency] of [[dollarId,"QA-USD-01","USD"],[rubleId,"QA-RUB-02","RUB"]]){
+      await api("/bonds",{id,definition:{name:"Один эмитент",external_code:code,
+        nominal:{amount:"1000",currency},nominal_on:as_of,maturity:"2028-01-01",lot_size:1,
+        terms:{kind:"regular",coupon:{kind:"fixed_amount",amount:{amount:"50",currency}},interval:{unit:"months",count:6}}
+      }});
+    }
+    await click("bond-load");
+    await b.wait("document.querySelector('#portfolio-mark-bond-choice').textContent.includes('QA-USD-01')","Updated picker");
+    for(const field of ["bond-issue","portfolio-bond-choice","portfolio-mark-bond-choice"]){
+      const labels=await run(field=>[...document.getElementById(field).options].map(o=>o.textContent),field);
+      assert.ok(labels.some(label=>label.includes("QA-USD-01")&&label.includes("USD")));
+      assert.ok(labels.some(label=>label.includes("QA-RUB-02")&&label.includes("RUB")));
+    }
+    await input("portfolio-",{"bond-choice":"bond:"+dollarId,"mark-bond-choice":"bond:"+dollarId});
+    assert.equal(await b.evaluate("document.getElementById('portfolio-trade-currency').value"),"USD");
+    assert.equal(await b.evaluate("document.getElementById('portfolio-mark-currency').value"),"USD");
+    await input("portfolio-",{account:"Доллары",kind:"buy",quantity:"2",price:"99","mark-price":"101","trade-currency":"RUB","mark-currency":"RUB"});
+    await click("portfolio-add-trade");await click("portfolio-add-mark");
+    assert.match(await b.evaluate("document.getElementById('portfolio-editor-status').textContent"),/валют.*USD/i);
+    assert.match(await b.evaluate("document.getElementById('portfolio-mark-status').textContent"),/валют.*USD/i);
+    await input("portfolio-",{"trade-currency":"USD","mark-currency":"USD"});
+    await click("portfolio-add-trade");await click("portfolio-add-mark");
+    await run(()=>document.getElementById("tool-form").requestSubmit());
+    await b.wait("!document.querySelector('#portfolio-save-form').hidden","Valid mixed-currency calculation");
+    await run(()=>document.querySelector("#portfolio-save-form").requestSubmit());
+    await b.wait("document.querySelector('#tool-status').textContent.includes('Портфель сохранён')","Saved USD position");
+    const updated=await api("/portfolios/"+id);
+    const dollarPosition=updated.result.positions.find(p=>p.instrument==="bond:"+dollarId);
+    assert.equal(dollarPosition.cost.currency,"USD");assert.equal(Number(dollarPosition.cost.amount),198);
+    assert.equal(dollarPosition.market_value.currency,"USD");assert.equal(Number(dollarPosition.market_value.amount),202);
+    const mixedProjection=await api("/portfolios/"+id+"/bond-income?through=2028-01-01");
+    assert.equal(Number(mixedProjection.projection.known_coupon_by_currency.USD.amount),200);
+    assert.equal(Number(mixedProjection.projection.known_redemption_by_currency.USD.amount),2000);
     const exported=await api("/export");assert.equal(exported.operations.length,0);
     assert.deepEqual(b.errors,[]);
   }finally{await b.close();}

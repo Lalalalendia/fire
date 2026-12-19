@@ -117,6 +117,30 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             }),
         )
         .route(
+            "/ledger-plans.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/ledger-plans.js"),
+                )
+            }),
+        )
+        .route(
+            "/journal-operations.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/journal-operations.js"),
+                )
+            }),
+        )
+        .route(
             "/session-controls.js",
             get(|| async {
                 (
@@ -177,6 +201,7 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             "/api/v1/cabinet/operations",
             get(ledger::operations).post(ledger::post_operation),
         )
+        .merge(ledger::reversal_routes())
         .route(
             "/api/v1/cabinet/comparisons",
             get(list_comparisons).post(save_comparison),
@@ -389,6 +414,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text) ORDER BY v.object_id,v.valued_on), '[]') FROM financial_object_valuations v WHERE profile_id = $1),
             'property_bills', (SELECT coalesce(jsonb_agg((to_jsonb(b) - 'profile_id' - 'request') || jsonb_build_object('amount',amount::text,'computed_amount',computed_amount::text) ORDER BY b.id), '[]') FROM financial_property_bills b WHERE profile_id = $1)
         ) || jsonb_build_object(
+            'object_archive_days', (SELECT coalesce(jsonb_agg(to_jsonb(d) - 'profile_id' ORDER BY d.object_id,d.effective_on), '[]') FROM financial_object_archive_days d WHERE profile_id = $1),
+            'manual_journal_reversals', (SELECT coalesce(jsonb_agg(to_jsonb(r) - 'profile_id' ORDER BY r.operation_id), '[]') FROM manual_journal_reversals r WHERE profile_id=$1),
             'bond_definitions', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.id,b.revision), '[]') FROM private_bond_definitions b WHERE profile_id=$1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;

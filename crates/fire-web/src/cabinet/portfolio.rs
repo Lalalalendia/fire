@@ -4,11 +4,14 @@ mod mortgage;
 mod posting;
 mod reconciliation;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use axum::Router;
-use axum::extract::{Json, Path, State};
+use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
-use fire_core::{PortfolioInput, calculate_portfolio};
+use chrono::{DateTime, Utc};
+use fire_core::{Currency, PortfolioInput, calculate_portfolio_draft};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction, types::Json as DbJson};
@@ -21,6 +24,7 @@ pub(super) fn routes() -> Router<Cabinet> {
         .merge(bonds::routes())
         .merge(mortgage::routes())
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
+        .route("/api/v1/cabinet/portfolios/standalone", get(standalone))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(
             "/api/v1/cabinet/portfolios/{id}/cash-account",
@@ -59,8 +63,9 @@ pub(super) async fn save(
     let owner = auth::profile(&cabinet, &headers).await?;
     let label = label(&request.label)?;
     let input = DbJson(request.input);
-    let result =
-        DbJson(calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?);
+    let result = DbJson(
+        calculate_portfolio_draft(&input).map_err(|error| ApiError::Bad(error.to_string()))?,
+    );
     let id = request.id;
     let mut tx = cabinet.pool.begin().await?;
     // Account labels are the current portfolio account keys. Until a
@@ -70,6 +75,7 @@ pub(super) async fn save(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    validate_bond_currencies(&mut tx, owner, &input).await?;
     protect_margin_accounts(&mut tx, owner, id, &input).await?;
     reconciliation::protect_trades(&mut tx, owner, id, &input).await?;
     posting::check_edit(&mut tx, owner, id, &input).await?;
@@ -107,6 +113,53 @@ pub(super) async fn save(
     Ok(Json(json!({"id":id,"revision":revision})))
 }
 
+async fn validate_bond_currencies(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    input: &PortfolioInput,
+) -> Result<(), ApiError> {
+    let entries: Vec<_> = input
+        .trades
+        .iter()
+        .map(|r| (r.instrument.as_str(), r.price.currency))
+        .chain(
+            input
+                .marks
+                .iter()
+                .map(|r| (r.instrument.as_str(), r.price.currency)),
+        )
+        .filter_map(|(key, currency)| Some((bond_id(key)?, currency)))
+        .collect();
+    let ids = entries.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let currencies: BTreeMap<Uuid, DbJson<Currency>> = sqlx::query_as(
+        "SELECT DISTINCT ON (id) id,definition->'nominal'->'currency'
+         FROM private_bond_definitions WHERE profile_id=$1 AND id=ANY($2)
+         ORDER BY id,revision DESC",
+    )
+    .bind(owner)
+    .bind(ids.into_iter().collect::<Vec<_>>())
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    if entries
+        .iter()
+        .any(|(id, currency)| currencies.get(id).is_some_and(|known| known.0 != *currency))
+    {
+        return Err(ApiError::Bad(
+            "Валюта операции или котировки должна совпадать с валютой выбранного выпуска.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn bond_id(instrument: &str) -> Option<Uuid> {
+    Uuid::parse_str(instrument.strip_prefix("bond:")?).ok()
+}
+
 pub(super) async fn list(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
@@ -122,13 +175,55 @@ pub(super) async fn list(
     Ok(Json(json!(rows)))
 }
 
+#[derive(Deserialize)]
+struct PortfolioPage {
+    after_time: Option<DateTime<Utc>>,
+    after_id: Option<Uuid>,
+}
+
+async fn standalone(
+    State(cabinet): State<Cabinet>,
+    headers: HeaderMap,
+    Query(page): Query<PortfolioPage>,
+) -> Result<Json<Value>, ApiError> {
+    let owner = auth::profile(&cabinet, &headers).await?;
+    if page.after_time.is_some() != page.after_id.is_some() {
+        return Err(ApiError::Bad(
+            "Неполная ссылка на страницу портфелей.".into(),
+        ));
+    }
+    let mut rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',p.id,'label',p.label,'updated_at',p.updated_at)
+         FROM private_portfolios p
+         WHERE p.profile_id=$1 AND NOT EXISTS (
+           SELECT 1 FROM financial_portfolio_objects o
+           WHERE o.profile_id=p.profile_id AND o.portfolio_id=p.id
+         )
+         AND ($2::timestamptz IS NULL OR p.updated_at<$2 OR (p.updated_at=$2 AND p.id>$3::uuid))
+         ORDER BY p.updated_at DESC,p.id LIMIT 25",
+    )
+    .bind(owner)
+    .bind(page.after_time)
+    .bind(page.after_id)
+    .fetch_all(&cabinet.pool)
+    .await?;
+    let next = if rows.len() > 24 {
+        rows.pop();
+        rows.last()
+            .map(|r| json!({"time":r["updated_at"],"id":r["id"]}))
+    } else {
+        None
+    };
+    Ok(Json(json!({"portfolios":rows,"next":next})))
+}
+
 pub(super) async fn load(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
-    let row: Value = sqlx::query_scalar(
+    let mut row: Value = sqlx::query_scalar(
         "SELECT to_jsonb(p)-'profile_id' FROM private_portfolios p WHERE profile_id=$1 AND id=$2",
     )
     .bind(owner)
@@ -136,7 +231,44 @@ pub(super) async fn load(
     .fetch_optional(&cabinet.pool)
     .await?
     .ok_or(ApiError::NotFound)?;
+    add_instrument_names(&cabinet, owner, &mut row).await?;
     Ok(Json(row))
+}
+
+pub(super) async fn add_instrument_names(
+    cabinet: &Cabinet,
+    owner: Uuid,
+    row: &mut Value,
+) -> Result<(), ApiError> {
+    let ids: BTreeSet<_> = ["trades", "marks"]
+        .into_iter()
+        .filter_map(|field| row["input"][field].as_array())
+        .flatten()
+        .filter_map(|entry| bond_id(entry["instrument"].as_str()?))
+        .collect();
+    let mut names = BTreeMap::new();
+    let mut details = BTreeMap::new();
+    if !ids.is_empty() {
+        let instruments: Vec<(Uuid, String, Value)> = sqlx::query_as(
+            "SELECT DISTINCT ON (id) id,definition->>'name',
+                jsonb_build_object('code',definition->'external_code',
+                    'currency',definition->'nominal'->'currency','maturity',definition->'maturity')
+             FROM private_bond_definitions
+             WHERE profile_id=$1 AND id=ANY($2) ORDER BY id,revision DESC",
+        )
+        .bind(owner)
+        .bind(ids.into_iter().collect::<Vec<_>>())
+        .fetch_all(&cabinet.pool)
+        .await?;
+        for (id, name, data) in instruments {
+            let key = format!("bond:{id}");
+            names.insert(key.clone(), name);
+            details.insert(key, data);
+        }
+    }
+    row["instrument_names"] = json!(names);
+    row["instrument_details"] = json!(details);
+    Ok(())
 }
 
 pub(super) async fn active_object(

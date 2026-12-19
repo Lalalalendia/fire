@@ -34,6 +34,11 @@
         <label>Код<input id="recovery-code" readonly></label>
         <button type="button" class="secondary" id="hide-code">Я сохранил код</button>
       </div>
+      <nav id="journal-shortcuts" class="panel parameters panel-heading" aria-label="Быстрые действия журнала">
+        <a class="primary" href="#operation-form">Записать операцию</a>
+        <a class="secondary" href="#plan-heading">Ближайшие платежи</a>
+        <a class="secondary" href="#money-calendar">Календарь денег</a>
+      </nav>
       <div class="workspace">
         <div class="stack">
           <form method="post" id="account-form" class="panel parameters">
@@ -55,10 +60,16 @@
               <a id="movement-return">Вернуться к карточке счёта</a>
             </div>
             <fieldset class="stack">
+              <label id="operation-kind-label">Вид операции<select name="kind">
+                <option value="expense">Расход</option><option value="income">Доход</option>
+                <option value="transfer">Перевод между счетами</option><option value="advanced">Два счёта вручную</option>
+              </select></label>
               <label>Название<input name="label" required maxlength="120"></label>
               <label>Дата<input name="happened_on" type="date" required></label>
               <label>Списать со счёта<select name="credit" required></select></label>
               <label>Зачислить на счёт<select name="debit" required></select></label>
+              <label id="operation-category-label" hidden>Название новой категории<input name="category_label" maxlength="120" disabled></label>
+              <p id="operation-kind-help" class="muted-copy"></p>
               <label>Сумма<input name="amount" inputmode="decimal" required></label>
               <button type="submit" class="primary">Записать</button>
             </fieldset>
@@ -82,24 +93,54 @@
             <h2>Счета</h2>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Тип</th><th>Валюта</th><th>Баланс</th></tr></thead><tbody id="account-rows"></tbody></table></div>
           </section>
-          <section class="panel table-panel">
-            <h2>Операции</h2>
-            <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
+          <section class="panel table-panel" id="journal-plans">
+            <div class="panel-heading" id="plan-heading" tabindex="-1"><h2>План и исполнение</h2></div>
+            <div class="parameters stack">
+              <p id="plan-scope" hidden></p>
+              <div class="panel-heading">
+                <label>Показать платежи<select id="plan-view">
+                  <option value="soon">Просроченные и ближайшие 30 дней</option>
+                  <option value="all">Весь график</option>
+                  <option value="one" hidden>Платёж по ссылке</option>
+                </select></label>
+                <a id="plan-show-all-objects" class="secondary" href="/cabinet/ledger#plan-heading" hidden>Все объекты</a>
+              </div>
+              <p id="plan-result" class="muted-copy" role="status"></p>
+            </div>
+            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Исполнение</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+            <div class="parameters"><button id="plan-more" type="button" class="secondary" hidden>Показать ещё платежи</button></div>
           </section>
-          <section class="panel table-panel">
-            <div class="panel-heading" id="plan-heading"><h2>План и исполнение</h2></div>
-            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Привязать к факту</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
-          </section>
-          <section class="panel table-panel">
+          <section class="panel table-panel" id="money-calendar">
             <h2>Календарь денег</h2>
             <p id="agenda-status" class="parameters" role="status"></p>
             <ul id="reminders" class="stack" aria-label="Напоминания о платежах"></ul>
             <form method="post" id="calendar-form" class="parameters grid">
-              <label>Дата остатка<input name="as_of" type="date" required></label>
-              <label>Горизонт<input name="through" type="date" required></label>
+              <label>Остаток на дату<input name="as_of" type="date" required></label>
+              <label>Прогноз до<input name="through" type="date" required></label>
               <button type="submit" class="secondary span">Обновить прогноз</button>
             </form>
+            <p id="calendar-status" class="parameters" role="status" data-error></p>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <h2>Операции</h2>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
+            <div class="parameters">
+              <button id="operation-more" type="button" class="secondary" hidden>Показать более ранние операции</button>
+              <p id="operation-list-status" role="status"></p>
+            </div>
+            <dialog id="operation-reverse" aria-labelledby="operation-reverse-title">
+              <div class="stack">
+                <h3 id="operation-reverse-title">Отменить операцию?</h3>
+                <strong id="operation-reverse-label"></strong>
+                <p>Баланс будет пересчитан с даты исходной операции. Исходная запись и её отмена останутся в истории.</p>
+                <p id="operation-reverse-status" role="status" data-error></p>
+                <div class="actions">
+                  <button id="operation-reverse-cancel" type="button" class="secondary" autofocus>Не отменять</button>
+                  <button id="operation-reverse-submit" type="button">Подтвердить отмену</button>
+                </div>
+              </div>
+            </dialog>
           </section>
           <section class="panel table-panel">
             <h2>Валюты и оценка капитала</h2>
@@ -208,7 +249,7 @@
             </div>
           </details>
           <section class="panel table-panel">
-            <div class="panel-heading parameters"><h2>Портфели</h2><a href="/tools?tool=portfolio">Добавить портфель</a></div>
+            <div class="panel-heading parameters"><h2>Портфели</h2><a href="/tools?tool=portfolio&amp;new=1">Добавить портфель</a></div>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Обновлён</th><th>Портфель</th></tr></thead><tbody id="portfolio-rows"></tbody></table></div>
           </section>
           <section class="panel table-panel">

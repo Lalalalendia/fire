@@ -57,4 +57,23 @@ function cents(m){
 }
 function minorText(n,currency){return String(n/100n)+"."+String(n%100n).padStart(2,"0")+" "+currency;}
 
-export {el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};
+const instrumentNames=new Map(), instrumentDetails=new Map();
+const rememberInstrumentDetails=details=>{
+  for(const [key,data] of Object.entries(details??{}))instrumentDetails.set(key,{...instrumentDetails.get(key),...data});
+};
+const instrumentOption=(key,name)=>{
+  const data=instrumentDetails.get(key);
+  return [name,data?.code,data?.currency,data?.maturity?displayDay(data.maturity):null,data?.archived?"Архив":null].filter(Boolean).join(" · ");
+};
+const instrumentLabel=(key,names=instrumentNames)=>{
+  if(!key?.startsWith("bond:"))return key;
+  return (names instanceof Map?names.get(key):names?.[key])??"Выпуск без названия из справочника";
+};
+const rememberInstruments=names=>{
+  for(const [key,name] of Object.entries(names??{}))instrumentNames.set(key,name);
+};
+const ledgerLabel=label=>(label??"").replace(/ · (bond:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i,
+  (_,key)=>" · "+instrumentLabel(key));
+const displayDay=date=>date?.split("-").reverse().join(".")??"—";
+
+export {instrumentNames,instrumentDetails,instrumentLabel,instrumentOption,rememberInstruments,rememberInstrumentDetails,displayDay,ledgerLabel,el,button,money,fmt,decimal,integer,day,today,nextYear,cabinet,tool,table,cents,minorText};

@@ -49,7 +49,7 @@ function drawGraph(groups,focus,names,labels,onFocus,compact){
   const center=compact?34:height/2,focusX=compact?58:20,targetX=compact?58:428;
   const graphic=svg("svg",{viewBox:"0 0 "+width+" "+height,width,height,role:"group",
     "data-graph-layout":compact?"compact":"wide",
-    "aria-label":"Направленный граф ближайших связей","data-situation-graph":""});
+    "aria-label":"Схема ближайших связей","data-situation-graph":""});
   const defs=svg("defs"),marker=svg("marker",{id:"situation-graph-arrow",viewBox:"0 0 10 10",
     refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto-start-reverse"});
   marker.append(svg("path",{d:"M0 0 L10 5 L0 10 Z",fill:"var(--muted)"}));
@@ -107,22 +107,25 @@ export function graphPanel(parent,snapshot,relations,sourceName){
     degree.set(edge.to,degree.get(edge.to)+1);
   }
   const first=[...degree.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0][0];
-  const focus=field(controls,"graph_focus","Запись в центре",{value:first,
+  const focus=field(controls,"graph_focus","Чьи связи показать",{value:first,
     options:[...names].map(([id,label])=>[id,label])});
   focus.id="situation-graph-focus";
   const filter=field(controls,"graph_relation","Вид связи",{value:"all",
-    options:[["all","Все связи"],...Object.entries(relations),["structural","Привязки источников (актуальные)"]]});
+    options:[["all","Все связи"],...Object.entries(relations),["structural","Связи с текущими карточками"]]});
   filter.id="situation-graph-filter";
   const hint=node("p");hint.setAttribute("role","status");
   const frame=node("div",undefined,"scroll");frame.id="situation-graph-frame";
   const pages=node("div",undefined,"panel-heading"),detail=node("div",undefined,"stack");
+  const previous=button("Предыдущие",()=>{page--;show(next);});
+  const next=button("Следующие",()=>{page++;show(previous);});
+  const pageLabel=node("p");pages.append(previous,pageLabel,next);
   const all=node("details");all.append(node("summary","Все активные экономические связи ("+edges.length+")"));
   if(edges.length)table(all,["Источник","Связь","Получатель","Период"],edges.map(row=>[
     names.get(row.from),labels[row.kind],names.get(row.to),row.valid_from+" — "+(row.valid_until??"без окончания")
   ]));else all.append(node("p","Связи на эту дату отсутствуют."));
   panel.append(hint,frame,pages,detail,all);
   let page=0,compact=frame.clientWidth<600;
-  function show(){
+  function show(fallback){
     const id=focus.value;
     if(!byKey.has(id))return;
     const candidates=filter.value==="structural"?structural:filter.value==="all"?[...edges,...structural]:
@@ -134,28 +137,35 @@ export function graphPanel(parent,snapshot,relations,sourceName){
     page=Math.min(page,last);
     hint.textContent="Выбрано: "+names.get(id)+" · входящих: "+matching.filter(row=>row.to===id).length+
       " · исходящих: "+matching.filter(row=>row.from===id).length;
-    frame.replaceChildren();pages.replaceChildren();detail.replaceChildren();
+    frame.replaceChildren();detail.replaceChildren();pages.hidden=!last;
     if(!groups.length){frame.append(node("p","Связей по выбранному фильтру нет."));return;}
-    frame.append(drawGraph(groups.slice(page*pageSize,(page+1)*pageSize),id,names,labels,next=>{
+    const current=groups.slice(page*pageSize,(page+1)*pageSize);
+    frame.append(drawGraph(current,id,names,labels,next=>{
       focus.value=next;page=0;show();focus.focus();
     },compact));
     if(last){
-      const previous=button("Предыдущие",()=>{page--;show();});
-      const next=button("Следующие",()=>{page++;show();});
       previous.disabled=page===0;next.disabled=page===last;
-      pages.append(previous,node("p","Страница "+(page+1)+" из "+(last+1)),next);
+      pageLabel.textContent="Страница "+(page+1)+" из "+(last+1);
+      if(fallback&&!fallback.disabled&&(fallback===next?previous.disabled:next.disabled))fallback.focus({preventScroll:true});
     }
-    table(detail,["Источник","Связь","Получатель","Основание"],matching.map(row=>[
+    const visible=new Set(current.flatMap(group=>group.edges));
+    detail.append(node("h4","Связи на этой странице"));
+    table(detail,["Источник","Связь","Получатель","Основание"],matching.filter(row=>visible.has(row)).map(row=>[
       names.get(row.from),labels[row.kind],names.get(row.to),row.structural?"Текущая привязка источника":
         row.valid_from+" — "+(row.valid_until??"без окончания")+(row.note?" · "+row.note:"")
     ]));
   }
   focus.addEventListener("change",()=>{page=0;show();});
   filter.addEventListener("change",()=>{page=0;show();});
+  function resize(){
+    if(!frame.clientWidth)return;
+    const narrow=frame.clientWidth<600;
+    if(narrow!==compact){compact=narrow;page=0;show();}
+  }
+  parent.addEventListener("section-shown",resize);
   const observer=new ResizeObserver(()=>{
     if(!frame.isConnected){observer.disconnect();return;}
-    const next=frame.clientWidth<600;
-    if(next!==compact){compact=next;page=0;show();}
+    resize();
   });
   observer.observe(frame);
   show();

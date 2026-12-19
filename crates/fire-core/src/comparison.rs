@@ -70,8 +70,11 @@ pub fn compare(input: &ComparisonInput) -> Result<Comparison, CalculationError> 
     input.reserve.checked(currency, "резерв")?;
     let principal = input.loan.principal.checked(currency, "остаток кредита")?;
     let allocation = input.allocation.checked(currency, "сумма для сравнения")?;
-    if allocation > opening || allocation > principal {
-        return Err(CalculationError::InvalidAmount("сумма для сравнения"));
+    if allocation > opening {
+        return Err(CalculationError::AllocationExceeds("свободные деньги"));
+    }
+    if allocation > principal {
+        return Err(CalculationError::AllocationExceeds("остаток кредита"));
     }
     check_horizon(input.start, input.horizon)?;
     if !(1..=31).contains(&(input.loan.first_payment - input.start).num_days()) {

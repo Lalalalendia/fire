@@ -1,3 +1,4 @@
+import {instrumentLabel,displayDay} from "./bond-ui-common.js";
 import {formatMoney, metricGrid} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
@@ -14,7 +15,7 @@ async function showMargins(object,portfolio,api,report) {
     if(!positions.length)section.append(el("p","Нет открытых позиций на дату оценки."));
     for(const position of positions){
       const value=position.market_value;
-      section.append(el("p",position.instrument+" · "+(value?formatMoney(value):"Нет котировки")));
+      section.append(el("p",instrumentLabel(position.instrument,portfolio.instrument_names)+" · "+(value?formatMoney(value):"Нет котировки")));
     }
     for(const margin of margins.filter(m=>m.broker_account===name)){
       const link=el("a",margin.label+(margin.archived?" · Архив":""));
@@ -109,7 +110,7 @@ function showReconciliation(object,portfolio) {
     if(request!==seq||!controls.isConnected)return;
     if(snapshot.revision!==portfolio.revision)throw new Error("Портфель изменился. Откройте карточку заново.");
     rows=snapshot.trades;bindings=snapshot.cash_bindings??[];accounts=accountRows;
-    tradeSelect.replaceChildren(...rows.map(r=>new Option([r.trade.date,r.trade.account,r.trade.instrument,
+    tradeSelect.replaceChildren(...rows.map(r=>new Option([displayDay(r.trade.date),r.trade.account,instrumentLabel(r.trade.instrument,portfolio.instrument_names),
       kinds[r.trade.kind],formatMoney(r.cash_change),r.linked?"сверено":"не сверено"].join(" · "),String(r.trade_index))));
     if(rows.some(r=>String(r.trade_index)===previous))tradeSelect.value=previous;
     tradeSelect.disabled=!rows.length;
@@ -178,10 +179,11 @@ export async function showPortfolio(object,api,report,reload) {
   if(portfolio) {
     link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
     const overview=$("object-portfolio-value");
-    overview.replaceChildren(el("p","Расчёт портфеля на "+portfolio.input.as_of));
+    overview.replaceChildren(el("p","Расчёт портфеля на "+displayDay(portfolio.input.as_of)));
     const metrics=[];
     for(const money of Object.values(portfolio.result.valued_market_by_currency??{}))
-      metrics.push([portfolio.result.missing_marks?"Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
+      metrics.push([portfolio.result.positions.some(p=>p.currency===money.currency&&Number(p.quantity)!==0&&!p.mark_date)?
+        "Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
     for(const money of Object.values(portfolio.result.realized_by_currency??{}))
       metrics.push(["Реализованный результат",formatMoney(money),money.currency]);
     if(metrics.length)metricGrid(overview,metrics);
@@ -198,7 +200,7 @@ export async function showPortfolio(object,api,report,reload) {
       const body=el("tbody","");
       for(const p of positions){
         const row=el("tr","");
-        for(const value of [p.instrument+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date??"Нет котировки"])row.append(el("td",value));
+        for(const value of [instrumentLabel(p.instrument,portfolio.instrument_names)+" · "+p.account,p.quantity,formatMoney(p.cost),formatMoney(p.market_value),formatMoney(p.unrealized),p.mark_date?displayDay(p.mark_date):"Нет котировки"])row.append(el("td",value));
         body.append(row);
       }
       table.append(body);scroll.append(table);section.append(scroll);overview.append(section);
@@ -223,4 +225,47 @@ export async function showPortfolio(object,api,report,reload) {
     };
   }
   return false;
+}
+
+export function createPortfolioShelf(updateEmpty) {
+  const panel=$("saved-portfolio-shelf"), list=$("saved-portfolio-list"), status=$("saved-portfolio-status"), more=$("saved-portfolio-more");
+  let generation=0, cursor=null;
+  function clear(){
+    generation++;cursor=null;list.replaceChildren();more.hidden=true;more.disabled=false;more.onclick=null;
+    status.textContent="";
+  }
+  async function load(api,alive,append=false){
+    if(!append){clear();status.textContent="Загружаем портфели…";}
+    const current=generation, active=()=>current===generation&&alive();
+    const params=new URLSearchParams();
+    if(append&&cursor){params.set("after_time",cursor.time);params.set("after_id",cursor.id);}
+    more.disabled=true;
+    try{
+      const data=await api("/portfolios/standalone?"+params.toString());
+      if(!active())return;
+      for(const saved of data.portfolios){
+        const card=el("a","");card.className="panel parameters object-card";
+        card.href="/tools?portfolio="+encodeURIComponent(saved.id);
+        const heading=el("div","");heading.className="object-card-header";
+        const type=el("span","Инвестиционный портфель");type.className="object-card-type";
+        const action=el("span","Открыть портфель");action.className="muted-copy";
+        heading.append(type,action);
+        card.append(heading,el("strong",saved.label),el("small","Обновлён "+displayDay(saved.updated_at.slice(0,10))));
+        list.append(card);
+      }
+      cursor=data.next;
+      more.textContent="Показать ещё портфели";more.hidden=!cursor;
+      more.onclick=()=>load(api,alive,true);
+      status.textContent=list.children.length?"":"Здесь появятся портфели, сохранённые в расчётах. Подключённые портфели уже видны в списке объектов.";
+      updateEmpty();
+    }catch(error){
+      if(!active()||error.unauthorized||error.stale)return;
+      status.textContent="Не удалось загрузить сохранённые портфели.";
+      more.textContent="Повторить загрузку";more.hidden=false;
+      more.onclick=()=>load(api,alive,append);
+    }finally{
+      if(active())more.disabled=false;
+    }
+  }
+  return {clear,load,hasSaved:()=>!panel.hidden&&list.children.length>0};
 }

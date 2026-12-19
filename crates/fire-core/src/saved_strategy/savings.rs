@@ -16,6 +16,7 @@ pub struct SavedSavingsInput {
     pub account: usize,
     pub payout_account: usize,
     pub history: SavingsInput,
+    pub manual_interest_dates: BTreeSet<NaiveDate>,
 }
 
 #[derive(Serialize)]
@@ -84,7 +85,6 @@ pub(super) fn validate(
 pub(super) fn apply(
     sources: &[SavedSavingsInput],
     as_of: NaiveDate,
-    plans: &[&[CashEvent]],
     events: &mut [Vec<CashEvent>],
     pooled: &mut Vec<CashEvent>,
 ) -> Vec<SavedSavingsProjection> {
@@ -93,15 +93,7 @@ pub(super) fn apply(
         let mut input = source.history.clone();
         let currency = input.opening.currency;
         let money = |amount| Money::new(amount, currency);
-        // Keep the manual-plan rule of the calendar. Do not mistake a new
-        // deposit redemption or an explicit transfer for an interest plan.
-        let manual_dates = plans[source.payout_account]
-            .iter()
-            .filter(|event| {
-                event.date > as_of && event.direction == Flow::In && !event.amount.amount.is_zero()
-            })
-            .map(|event| event.date)
-            .collect::<BTreeSet<_>>();
+        let manual_dates = &source.manual_interest_dates;
         let mut daily = BTreeMap::<NaiveDate, Decimal>::new();
         for event in events[source.account]
             .iter()
@@ -137,7 +129,7 @@ pub(super) fn apply(
             credits: Vec::new(),
             error: None,
         };
-        match calculate_savings_with_plans(&input, as_of, &manual_dates) {
+        match calculate_savings_with_plans(&input, as_of, manual_dates) {
             Ok(projected) => {
                 result.pending_interest = Some(projected.pending_interest);
                 for credit in projected.credits.into_iter().filter(|row| row.date > as_of) {

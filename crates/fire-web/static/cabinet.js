@@ -1,3 +1,6 @@
+import {createJournalOperations} from "./journal-operations.js";
+import {createLedgerPlans} from "./ledger-plans.js";
+import {ledgerLabel} from "./bond-ui-common.js";
 import {createMovementContext} from "./ledger-movement.js";
 import {createSessionActivity} from "./session-controls.js";
 import {createStatementImport} from "./statement-import.js";
@@ -18,7 +21,8 @@ const exchangeForm = document.querySelector("#exchange-form");
 let pendingExchange;
 const goalForm = document.querySelector("#goal-form");
 let pendingOperation;
-let openedPlan;
+let operationAccounts = [];
+const newCategory = "new-category";
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
 const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
@@ -71,13 +75,82 @@ function showCode(code) {
 function choices(select, accounts) {
   const previous = select.value;
   select.replaceChildren(new Option("Выбрать счёт", ""), ...accounts.map(a =>
-    new Option(a.label + " · " + a.currency, a.id)));
+    new Option(ledgerLabel(a.label) + " · " + a.currency, a.id)));
   if (accounts.some(a => a.id === previous)) select.value = previous;
+}
+
+function updateOperationChoices() {
+  const contextual = workspace.classList.contains("movement-context");
+  const mode = operation.elements.kind;
+  mode.disabled = contextual;
+  mode.parentElement.hidden = contextual;
+  const help = document.querySelector("#operation-kind-help");
+  const category = operation.elements.category_label;
+  const categoryMode = !contextual && ["expense", "income"].includes(mode.value);
+  const cashSource = mode.value === "expense";
+  const cash = cashSource ? credit : debit;
+  const counterpart = cashSource ? debit : credit;
+  if (!contextual) {
+    const first = mode.value === "income" ? debit.parentElement : credit.parentElement;
+    const second = mode.value === "income" ? credit.parentElement : debit.parentElement;
+    if (first.nextElementSibling !== second) second.before(first);
+    credit.parentElement.firstChild.textContent = mode.value === "income" ? "Категория дохода" : "Списать со счёта";
+    debit.parentElement.firstChild.textContent = mode.value === "expense" ? "Категория расхода" : "Зачислить на счёт";
+    if (mode.value === "advanced") {
+      choices(credit, operationAccounts);
+      choices(debit, operationAccounts);
+    } else {
+      const cashAccounts = operationAccounts.filter(a => a.kind === "cash");
+      if (categoryMode) {
+        choices(cash, cashAccounts);
+        const selected = cashAccounts.find(a => a.id === cash.value);
+        const previous = counterpart.value;
+        choices(counterpart, selected ? operationAccounts.filter(a => a.kind === mode.value && a.currency === selected.currency) : []);
+        counterpart.options[0].textContent = selected ? "Выбрать категорию" : "Сначала выберите денежный счёт";
+        if (selected) {
+          counterpart.append(new Option("Создать категорию…", newCategory));
+          if (previous === newCategory) counterpart.value = newCategory;
+        }
+      } else {
+        choices(credit, cashAccounts);
+        const selected = cashAccounts.find(a => a.id === credit.value);
+        choices(debit, selected ? cashAccounts.filter(a => a.id !== selected.id && a.currency === selected.currency) : []);
+      }
+    }
+  }
+  const adding = categoryMode && counterpart.value === newCategory;
+  category.parentElement.hidden = !adding;
+  category.disabled = !adding;
+  category.required = adding;
+  help.hidden = !categoryMode;
+  help.textContent = adding ? "При записи операции FIRE сначала добавит эту категорию."
+    : "Выберите денежный счёт и существующую категорию или создайте новую.";
+}
+
+operation.elements.kind.addEventListener("change", updateOperationChoices);
+credit.addEventListener("change", updateOperationChoices);
+debit.addEventListener("change", updateOperationChoices);
+
+async function operationCategory(fields) {
+  const source = fields.kind === "expense" ? "credit" : "debit";
+  const target = source === "credit" ? "debit" : "credit";
+  if (fields[target] !== newCategory) return;
+  const account = operationAccounts.find(a => a.id === fields[source] && a.kind === "cash");
+  const label = fields.category_label?.trim();
+  if (!account || !label || !["expense", "income"].includes(fields.kind)) {
+    throw new Error("Выберите счёт и укажите название категории.");
+  }
+  const known = (await api("/accounts")).find(a =>
+    a.kind === fields.kind && a.currency === account.currency && a.label.toLowerCase() === label.toLowerCase());
+  const category = known ?? await api("/accounts", {kind:fields.kind, label, currency:account.currency});
+  fields[target] = category.id;
 }
 
 const statementImport=createStatementImport({api,row,refresh});
 const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
+const journalOperations=createJournalOperations({api,row,refresh});
+const journalPlans=createLedgerPlans({api,row,refresh,report,handleSubmit,normalizedAmount});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
 async function refresh() {
@@ -89,24 +162,24 @@ async function refresh() {
     workspace.hidden = false;
     activity.activate();
     document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
-      a.label, names[a.kind], a.currency, a.balance,
+      ledgerLabel(a.label), names[a.kind], a.currency, a.balance,
     ])));
-    choices(credit, accounts);
-    choices(debit, accounts);
+    operationAccounts = accounts;
+    if (workspace.classList.contains("movement-context")) {
+      choices(credit, accounts);
+      choices(debit, accounts);
+    }
     const cashAccounts = accounts.filter(account => account.kind === "cash");
     choices(planForm.elements.account_id, cashAccounts);
     choices(exchangeForm.elements.pay_from, cashAccounts);
     choices(exchangeForm.elements.receive_to, cashAccounts);
-    renderPlans(plans, operations);
+    const planRequest=journalPlans.load(operations);
     followUps(plans);
     showReminders(reminders);
     document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
       goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
     ])));
-    await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
-    document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
-      o.happened_on, o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
-    ])));
+    journalOperations.replace(operations);
     document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
       const link=document.createElement("a");
       link.href="/tools?portfolio="+encodeURIComponent(portfolio.id);
@@ -119,17 +192,17 @@ async function refresh() {
       link.href = "/?saved=" + encodeURIComponent(c.id);
       return row([c.label, c.calculation_version, link]);
     }));
-    const anchor = location.hash.slice(1);
-    if (anchor.startsWith("plan-") && anchor !== openedPlan) {
-      const target = document.getElementById(anchor) ?? document.getElementById("plan-heading");
-      target.tabIndex = -1;
-      target.focus({preventScroll:true});
-      target.scrollIntoView({block:"start"});
-      openedPlan = anchor;
-    }
     movementContext.apply(accounts);
+    updateOperationChoices();
     statementImport.applyAccounts(accounts);
     statementReview.applyAccounts(accounts);
+    const results = await Promise.allSettled([
+      showCalendar(Object.fromEntries(new FormData(calendarForm))),showValuation(),planRequest,
+    ]);
+    const failure = results.slice(1).find(result => result.status === "rejected");
+    if (failure?.reason?.unauthorized || results[0].reason?.unauthorized)
+      throw failure?.reason?.unauthorized ? failure.reason : results[0].reason;
+    if (failure) report(failure.reason.message, true);
   } catch (error) {
     if (!error.unauthorized) throw error;
     activity.stop();
@@ -137,7 +210,11 @@ async function refresh() {
     access.hidden = false;
     pendingOperation = undefined;
     pendingExchange = undefined;
+    operationAccounts = [];
+    journalPlans.clear();
+    journalOperations.clear();
     movementContext.clear();
+    updateOperationChoices();
     operation.elements.happened_on.value = date.format(new Date());
     statementImport.reset();
     statementReview.reset();
@@ -188,6 +265,12 @@ handleSubmit(operation, async fields => {
     throw new Error("Укажите положительную сумму и два разных счёта.");
   }
   movementContext.validate(fields);
+  if (fields.credit === newCategory || fields.debit === newCategory) {
+    if (!fields.label.trim()) throw new Error("Укажите название операции.");
+    if (fields.happened_on > date.format(new Date())) throw new Error("Для фактической операции укажите прошедшую или сегодняшнюю дату.");
+    if (Number(amount) > 1_000_000_000_000) throw new Error("Сумма операции превышает допустимый предел.");
+    await operationCategory(fields);
+  }
   const input = {
     label:fields.label, happened_on:fields.happened_on,
     entries:[{account_id:fields.credit, amount:"-" + amount},{account_id:fields.debit, amount}],
@@ -196,7 +279,9 @@ handleSubmit(operation, async fields => {
   if (pendingOperation?.key !== key) pendingOperation = {key, id:crypto.randomUUID()};
   await api("/operations", {id:pendingOperation.id, ...input});
   pendingOperation = undefined;
+  const kind = operation.elements.kind.value;
   operation.reset();
+  operation.elements.kind.value = kind;
   operation.elements.happened_on.value = date.format(new Date());
   try {
     await refresh();
@@ -218,51 +303,18 @@ function normalizedAmount(value) {
   return clean;
 }
 
-function renderPlans(plans, operations) {
-  document.querySelector("#plan-rows").replaceChildren(...plans.map(plan => {
-    const candidates = operations.filter(o => !o.reversed && o.entries.some(e => e.account_id === plan.account_id
-      && (e.amount.startsWith("-") === plan.amount.startsWith("-"))));
-    let match = "Исполнено";
-    if (Number(plan.remaining) > 0) {
-      match = candidates.length ? makeMatchForm(plan, candidates) : "Проведите операцию по этому счёту";
-    }
-    const item = row([plan.due_on + " · " + plan.label + " · " + plan.amount + " " + plan.currency,
-      plan.remaining + " " + plan.currency, match]);
-    item.id = "plan-" + plan.id;
-    return item;
-  }));
-}
-
-function makeMatchForm(plan, candidates) {
-  const edit = document.createElement("form");
-  edit.className = "plan-match";
-  const selector = document.createElement("select");
-  selector.name = "operation_id";
-  selector.setAttribute("aria-label", "Фактическая операция");
-  selector.replaceChildren(...candidates.map(o => new Option(o.label + " · " + o.happened_on, o.id)));
-  const amount = document.createElement("input");
-  amount.name = "amount";
-  amount.setAttribute("aria-label", "Сумма исполнения");
-  amount.inputMode = "decimal";
-  amount.value = plan.remaining;
-  amount.required = true;
-  const button = document.createElement("button");
-  button.type = "submit";
-  button.className = "secondary";
-  button.textContent = "Связать";
-  edit.append(selector, amount, button);
-  handleSubmit(edit, async fields => {
-    await api("/plans/" + encodeURIComponent(plan.id) + "/match", {...fields, amount:normalizedAmount(fields.amount)});
-    await refresh();
-    report("Операция связана с планом.");
-  });
-  return edit;
-}
-
 async function showCalendar(fields) {
-  const {forecast} = await api("/calendar?" + new URLSearchParams(fields));
-  document.querySelector("#calendar-rows").replaceChildren(...forecast.days.map(day =>
-    row([day.date, day.currency, day.lowest.amount, day.closing.amount])));
+  const note = document.querySelector("#calendar-status");
+  try {
+    const {forecast} = await api("/calendar?" + new URLSearchParams(fields));
+    document.querySelector("#calendar-rows").replaceChildren(...forecast.days.map(day =>
+      row([day.date, day.currency, day.lowest.amount, day.closing.amount])));
+    note.textContent = "";
+  } catch (error) {
+    document.querySelector("#calendar-rows").replaceChildren();
+    note.textContent = "Календарь недоступен: " + error.message;
+    if (error.unauthorized) throw error;
+  }
 }
 
 handleSubmit(planForm, async ({direction, ...fields}) => {

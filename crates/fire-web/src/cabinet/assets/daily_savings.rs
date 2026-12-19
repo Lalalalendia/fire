@@ -2,7 +2,9 @@ mod projection;
 mod reconciliation;
 mod strategy;
 
-pub(in crate::cabinet) use projection::calendar_interest;
+pub(in crate::cabinet) use projection::{
+    calendar_interest, historical_interest_notes, validate_interest_plan,
+};
 pub(super) use strategy::strategy_sources;
 
 use axum::Router;

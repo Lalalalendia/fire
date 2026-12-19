@@ -48,6 +48,8 @@ for(const width of [375,1440]){
         assert.equal(await run(()=>document.querySelector(".calc-hero-metric strong").textContent),original);
         const previous=await run(()=>document.querySelector(".calc-hero-metric strong").textContent);
         assert.ok(previous.includes("₽"));
+        assert.equal(await run(()=>document.querySelector('[name=issued_on]').parentElement.querySelector('.calc-date-display').textContent),"01.01.2027");
+        assert.ok(await run(()=>document.querySelector('.calc-hero-metric small').textContent.includes("01.02.2027")));
         assert.ok(await run(()=>document.querySelector(".calc-graph > svg")!==null));
         assert.ok(await run(()=>document.querySelector('textarea[name=prepayments]').closest("details").open===false));
         await b.capture(join(folder,width+"-calculator-mortgage-input.png"),"#tool-form");
@@ -62,6 +64,10 @@ for(const width of [375,1440]){
             }
         });
         assert.equal(await run(()=>document.querySelector("#tool-form").elements.prepayments.value),"2027-03-01;100000;срок");
+        assert.deepEqual(await run(()=>[...document.querySelectorAll('[data-row-editor=prepayments] select option')].map(e=>e.value)),["срок","платёж"]);
+        await set({prepayments:"2027-03-01;100000;платеж"});
+        await waitResult();
+        assert.equal(await run(()=>document.querySelector('[data-row-editor=prepayments] select').value),"платёж","Historic spelling remains supported");
         await waitResult();
         assert.match(await run(()=>document.querySelector("#tool-output").textContent),/Досрочные взносы/);
         await run(()=>document.querySelector('[data-row-editor=prepayments] .calc-row-card button').click());

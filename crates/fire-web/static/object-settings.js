@@ -1,4 +1,4 @@
-import {loanTools} from "./loan-tools.js";
+import {loanTools,parseLoanPrepayment} from "./loan-tools.js";
 import {formatMoney as loanMoney, metricGrid as loanMetrics} from "./object-cards.js";
 import {renderLoanCurve} from "./object-loan-chart.js";
 
@@ -46,6 +46,7 @@ const rows=value=>value.split("\n").map(line=>line.trim()).filter(Boolean).map(l
 // definitions and input parser. Example defaults are never copied here.
 const datedEditor=loanTools({money,decimal,rows})["loan-schedule"];
 // Use ordinary date/amount/select controls instead of requiring a text format.
+const eventDrafts=new WeakMap();
 function eventRows(container,name,title,buttonText,columns,values) {
   const section=element("div");section.className="span stack";
   section.append(element("h3",title));
@@ -72,6 +73,11 @@ function eventRows(container,name,title,buttonText,columns,values) {
     });
     sync();if(focus)inputs[0].focus();
   }
+  eventDrafts.set(hidden,raw=>{
+    items.length=0;list.replaceChildren();
+    for(const text of raw.split("\n").filter(Boolean))append(text.split(";"));
+    sync();
+  });
   for(const value of values)append(value);
   add.addEventListener("click",()=>append([],true));
 }
@@ -246,6 +252,42 @@ export function renderFields(container, object) {
   }
 }
 
+// Keep the other panel's draft in the current page; never send it as part of this save.
+export function loanDraft(form,mode){
+  return Object.fromEntries([...new FormData(form)].filter(([name])=>mode==="terms"?name==="prepayments":name!=="prepayments"));
+}
+export function restoreLoanDraft(form,draft){
+  for(const [name,value] of Object.entries(draft)){
+    const input=form.elements.namedItem(name);
+    if(!input)continue;
+    const restore=eventDrafts.get(input);
+    if(restore)restore(value);
+    else if(input.value!==value){
+      input.value=value;
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+  }
+}
+export function validateLoanSection(form,mode) {
+  for(const input of form.querySelectorAll("input,select,textarea")){
+    const prepayment=Boolean(input.closest("#loan-prepayments"));
+    if(prepayment===(mode==="prepayments")&&input.willValidate&&!input.reportValidity())return false;
+  }
+  return true;
+}
+export function readLoanSection(object,fields,mode) {
+  if(mode==="prepayments"){
+    if(object.settings?.type!=="dated_loan")throw Error("Сначала сохраните условия кредита.");
+    const terms=object.settings.terms,amount=terms.principal.currency;
+    const prepayments=rows(fields.prepayments??"").map(([date,sum,method,status])=>({
+      ...parseLoanPrepayment([date,sum,method],amount,money),status:status??"planned"
+    }));
+    return {...object.settings,terms:{...terms,prepayments}};
+  }
+  const settings=readSettings(object,{...fields,prepayments:""});
+  if(settings.type==="dated_loan")settings.terms.prepayments=object.settings?.terms.prepayments??[];
+  return settings;
+}
 export function readSettings(object, fields) {
   if(object.kind==="savings"&&(!object.settings||object.settings.type==="daily_savings"))return object.settings??null;
   if(["loan","mortgage"].includes(object.kind)) {

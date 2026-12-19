@@ -77,7 +77,7 @@ impl Trade {
         if matches!(self.kind, TradeKind::Redemption | TradeKind::Amortization)
             && !self.instrument.starts_with("bond:")
         {
-            return Err(CalculationError::InvalidTerms("погашение облигации"));
+            return Err(CalculationError::BondIssueRequired);
         }
         let change = match self.kind {
             TradeKind::Buy if quantity > Decimal::ZERO => -consideration(quantity, price) - fee,
@@ -146,6 +146,24 @@ pub struct PortfolioValue {
     pub missing_marks: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown_realized_currencies: Vec<Currency>,
+}
+
+impl PortfolioValue {
+    /// Oldest available quote and count of missing quotes, separately by currency.
+    /// Closed positions never make a currency stale or incomplete.
+    pub fn market_coverage(&self) -> BTreeMap<Currency, (Option<NaiveDate>, usize)> {
+        let mut coverage = BTreeMap::new();
+        for p in self.positions.iter().filter(|p| !p.quantity.is_zero()) {
+            let (oldest, missing): &mut (Option<NaiveDate>, usize) =
+                coverage.entry(p.currency).or_default();
+            if let Some(date) = p.mark_date {
+                *oldest = Some(oldest.map_or(date, |old| old.min(date)));
+            } else {
+                *missing += 1;
+            }
+        }
+        coverage
+    }
 }
 
 #[derive(Default)]
@@ -261,6 +279,25 @@ pub fn portfolio_trade_accounting(
     input: &PortfolioInput,
 ) -> Result<BTreeMap<usize, TradeAccounting>, CalculationError> {
     account_trades(input).map(|(_, trades)| trades)
+}
+
+/// Validate stored/draft future rows, without including them in the valuation snapshot.
+pub fn calculate_portfolio_draft(
+    input: &PortfolioInput,
+) -> Result<PortfolioValue, CalculationError> {
+    let through = input
+        .trades
+        .iter()
+        .map(|trade| trade.date)
+        .chain(input.marks.iter().map(|mark| mark.date))
+        .max()
+        .unwrap_or(input.as_of);
+    if through > input.as_of {
+        let mut all = input.clone();
+        all.as_of = through;
+        calculate_portfolio(&all)?;
+    }
+    calculate_portfolio(input)
 }
 
 pub fn calculate_portfolio(input: &PortfolioInput) -> Result<PortfolioValue, CalculationError> {

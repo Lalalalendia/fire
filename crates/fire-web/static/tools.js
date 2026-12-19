@@ -1,5 +1,6 @@
 import {loanTools} from "./loan-tools.js";
-import {mountPortfolioEditor} from "./portfolio-editor.js";
+import {rememberInstruments,rememberInstrumentDetails,instrumentLabel} from "./bond-ui-common.js";
+import {mountPortfolioEditor,issueRequired,checkPortfolioIssueCurrency} from "./portfolio-editor.js";
 import {mountBondWorkspace} from "./bond-workspace.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
 import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview} from "./calculator-ui.js";
@@ -9,11 +10,12 @@ const fields = document.querySelector("#tool-fields");
 const summary = document.querySelector("#tool-output");
 const status = document.querySelector("#tool-status");
 const kind = form.elements.selected_tool;
+const namedPortfolio=result=>({...result,positions:result.positions.map(p=>({...p,instrument:instrumentLabel(p.instrument)}))});
 const portfolioSave=document.querySelector("#portfolio-save-form");
 let signedIn=false;
-let portfolioDraft;
+let portfolioDraft,newPortfolioId;
 let portfolioReady;
-let refreshPortfolioEditor;
+let portfolioEditor,portfolioEditorDraft;
 let refreshBondWorkspace=()=>{};
 let inputRevision=0;
 const calculatorDrafts=new Map();let activeTool;
@@ -22,9 +24,15 @@ let recalcTimer,requestController,requestSequence=0;
 const autoTools=new Set(["loan-schedule","loan-payoff","monthly-strategies","bond"]);
 function queueCalculation(){
   clearTimeout(recalcTimer);
-  if(autoTools.has(kind.value))recalcTimer=setTimeout(()=>{
-    if(form.checkValidity())form.requestSubmit();
-  },420);
+  if(!autoTools.has(kind.value))return;
+  if(!form.checkValidity()){
+    const field=form.querySelector("[name]:invalid");
+    const label=field?.labels?.[0]?.firstChild?.textContent?.trim();
+    status.dataset.error="";
+    status.textContent=label?"Проверьте поле «"+label+"».":"Проверьте обязательные поля.";
+    return;
+  }
+  recalcTimer=setTimeout(()=>form.requestSubmit(),420);
 }
 const currencies = ["RUB","BYN","KZT","USD","EUR"];
 const money = (amount, currency) => ({amount:decimal(amount),currency});
@@ -53,7 +61,7 @@ const tools = {
         cash_events:rows(v.events).map(([date,direction,amount,label])=>({date,direction,amount:money(amount,c),label})),
       };
     },
-    render(r,c) {
+    render(r,c,input) {
       const first = r.forecast.first_shortfall[c];
       return [
         figures([["Комиссии",format(r.fees)],["Максимальный долг по карте",format(r.largest_card_balance)],
@@ -64,7 +72,7 @@ const tools = {
         table("Основной долг по датам",["Дата","Рассрочка","Карта","Общий долг"],r.debt.map(d=>[
           d.date,format(d.installment_debt),format(d.card_debt),format(d.combined_debt)])),
         table("Свободные деньги",["Дата","Минимум дня","Остаток"],r.forecast.days.map(d=>[d.date,format(d.lowest),format(d.closing)])),
-        transfer(r.forecast.days.flatMap(d=>d.events).filter(e=>e.label!=="Дата покупки")),
+        transfer(input,r.forecast.days.flatMap(d=>d.events)),
       ];
     },
   },
@@ -149,16 +157,22 @@ const tools = {
       ["marks","Оценки · бумага;дата;цена;валюта (необязательно)","textarea","OFZ;2026-12-03;980",true],
     ],
     input(v,c) {
-      return {as_of:v.as_of,trades:rows(v.trades).map(([date,account,instrument,kind,quantity,price,fee,ccy])=>({
-        date,account,instrument,kind,quantity:decimal(quantity),price:money(price,ccy||c),fee:money(fee,ccy||c),
-      })),marks:rows(v.marks).map(([instrument,date,price,ccy])=>({instrument,date,price:money(price,ccy||c)}))};
+      return {as_of:v.as_of,trades:rows(v.trades).map(([date,account,instrument,kind,quantity,price,fee,ccy],index)=>{
+        if(["redemption","amortization"].includes(kind)&&!instrument?.startsWith("bond:"))
+          throw Error("Строка "+(index+1)+": "+issueRequired);
+        checkPortfolioIssueCurrency(instrument,ccy||c);
+        return {date,account,instrument,kind,quantity:decimal(quantity),price:money(price,ccy||c),fee:money(fee,ccy||c)};
+      }),marks:rows(v.marks).map(([instrument,date,price,ccy])=>{
+        checkPortfolioIssueCurrency(instrument,ccy||c);
+        return {instrument,date,price:money(price,ccy||c)};
+      })};
     },
     render(r) {
       const totals=balances=>Object.values(balances).map(format).join(" · ")||"—";
       return [
         figures([["Реализованный результат",totals(r.realized_by_currency)],
           ["Оценка позиций с ценой",totals(r.valued_market_by_currency)],["Позиций без оценки",String(r.missing_marks)]]),
-        notice("Себестоимость списывается по средней цене. Для дохода и расхода укажите количество 0 и общую денежную сумму. Начальная позиция: opening — общая себестоимость, opening_unknown — неизвестная себестоимость (цена и комиссия 0). Buy_total — количество и общая стоимость бумаг с НКД, комиссия отдельно. Redemption — количество списанных облигаций и выплата на бумагу; amortization — доля оставшегося номинала (0–1) и общая выплата номинала без купона."),
+        notice("При продаже используется средняя цена покупки. Котировки нужны для оценки открытых позиций; они не меняют остаток денег."),
         ...(r.unknown_realized_currencies?.length?[notice("Реализованный результат не определён: "+r.unknown_realized_currencies.join(", "))]:[]),
         table("Позиции по счетам",["Счёт","Бумага","Количество","Себестоимость","Оценка","Дата оценки","Переоценка","Реализовано"],
           r.positions.map(p=>[p.account,p.instrument,p.quantity,format(p.cost),format(p.market_value),p.mark_date??"—",format(p.unrealized),format(p.net_realized)])),
@@ -241,7 +255,7 @@ function renderFields() {
   requestController?.abort();
   clearTimeout(recalcTimer);
   form.querySelector('button[type="submit"]').disabled=false;
-  refreshPortfolioEditor=undefined;
+  portfolioEditor=undefined;
   refreshCalendar=()=>{};
   refreshCatalog();
   const tool=tools[kind.value];
@@ -260,7 +274,7 @@ function renderFields() {
     return label;
   };
   refreshFields=arrangeCalculatorFields(kind.value,fields,inputs.map(renderField));
-  if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
+  if(kind.value==="portfolio")portfolioEditor=mountPortfolioEditor(form,fields);
   refreshBondWorkspace();
   if(kind.value==="ofz-strategies")mountOfzImport(form,fields,{node,getRevision:()=>inputRevision,isCurrent:()=>kind.value==="ofz-strategies"});
   if(tool.calendarFields) {
@@ -319,48 +333,82 @@ function table(title,columns,values) {
   return panel;
 }
 
-function compareBond(input, result) {
-  const button=node("button","Сравнить облигации с кредитом и вкладом","secondary tool-transfer");
+function transferButton(label, kind, payload, failure) {
+  const button=node("button",label,"secondary tool-transfer");
   button.type="button";
   button.addEventListener("click",()=>{
-    try {
-      sessionStorage.setItem("fire-bond",JSON.stringify({input,cost:result.purchase_cost}));
-      location.assign("/?bond=1");
-    } catch { status.textContent="Не удалось перенести облигацию в этом браузере."; }
-  });
-  return button;
-}
-
-function transfer(events) {
-  if(!events.length) return null;
-  const button=node("button","Перенести потоки в сравнение","secondary tool-transfer");
-  button.type="button";
-  button.addEventListener("click",()=>{
-    if(events.length>512) {
+    if(payload.events?.length>512) {
       status.dataset.error="";
       status.textContent="В одном сравнении можно использовать до 512 движений.";
       return;
     }
     try {
-      sessionStorage.setItem("fire-cash-events",JSON.stringify(events));
-      location.assign("/?flows=1");
-    } catch { status.textContent="Не удалось перенести потоки в этом браузере."; }
+      // Only the latest handoff of each kind is kept in this tab, not in the account.
+      const id=crypto.randomUUID();
+      sessionStorage.setItem("fire-transfer-"+kind,JSON.stringify({id,payload}));
+      location.assign("/?"+kind+"="+id);
+    } catch {
+      status.dataset.error="";
+      status.textContent=failure;
+    }
   });
   return button;
 }
 
+function compareBond(input,result) {
+  return transferButton("Сравнить облигации с кредитом и вкладом","bond",
+    {input,cost:result.purchase_cost},"Не удалось перенести облигацию в этом браузере.");
+}
+
+function transfer({purchase_on,opening,reserve},events) {
+  // The calculator appends one zero-value opening marker after the user events.
+  // Forecast preserves order between incoming events on this date.
+  const marker=events.findLastIndex(e=>e.date===purchase_on&&e.direction==="in"&&
+    e.label==="Дата покупки"&&Number(e.amount.amount)===0);
+  const transferable=events.filter((_,index)=>index!==marker);
+  if(!transferable.length)return null;
+  return transferButton("Перенести потоки в сравнение","flows",
+    {purchase_on,opening,reserve,events:transferable},"Не удалось перенести потоки в этом браузере.");
+}
+
+async function fetchCalculation(name,payload,signal) {
+  let response;
+  try {
+    response=await fetch("/api/v1/tools/"+name,{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal});
+  } catch(error) {
+    if(error.name==="AbortError")throw error;
+    throw new Error("Связь с сервером прервалась. Проверьте подключение и повторите расчёт.");
+  }
+  if(response.status>=500||response.status===408)
+    throw new Error("Сервер временно недоступен. Повторите расчёт.");
+  if(response.status===429)throw new Error("Слишком много запросов. Попробуйте позже.");
+  let result;
+  try {
+    if(!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type")??""))throw new Error();
+    result=await response.json();
+  } catch(error) {
+    if(error.name==="AbortError")throw error;
+    throw new Error("Получен некорректный ответ сервера. Повторите расчёт.");
+  }
+  if(!response.ok)throw new Error(typeof result?.error==="string"?result.error:"Не удалось выполнить расчёт.");
+  return result;
+}
+
 kind.addEventListener("change",()=>{
   // Keep the canonical form values during tool switches; not saved to browser storage.
-  if(activeTool&&activeTool!=="portfolio"){
+  if(activeTool){
     const values=[...fields.querySelectorAll("[name]")].filter(f=>f.type!=="file").map(f=>[f.name,f.type==="checkbox"?f.checked:f.value]);
     calculatorDrafts.set(activeTool,values);
+    if(activeTool==="portfolio")portfolioEditorDraft={
+      fields:portfolioEditor?.snapshot(),ready:portfolioReady,
+      summary:portfolioReady?[...summary.childNodes]:[],status:portfolioReady?status.textContent:""
+    };
   }
   const url=new URL(location.href);url.searchParams.set("tool",kind.value);
-  if(kind.value!=="portfolio")url.searchParams.delete("portfolio");
   history.replaceState(null,"",url);
   renderFields();
-  if (kind.value==="portfolio" && portfolioDraft) fillPortfolio(portfolioDraft.input);
-  else if(calculatorDrafts.has(kind.value)){
+  if(calculatorDrafts.has(kind.value)){
     for(const [name,value] of calculatorDrafts.get(kind.value)){
       const control=form.elements.namedItem(name);
       if(!control)continue;
@@ -368,6 +416,19 @@ kind.addEventListener("change",()=>{
       else control.value=value;
       control.dispatchEvent(new Event("input",{bubbles:true}));
     }
+    if(kind.value==="portfolio"&&portfolioEditorDraft){
+      if(portfolioEditorDraft.fields)portfolioEditor?.restore(portfolioEditorDraft.fields);
+      if(portfolioEditorDraft.ready){
+        portfolioReady=portfolioEditorDraft.ready;
+        status.textContent=portfolioEditorDraft.status;
+        summary.replaceChildren(...portfolioEditorDraft.summary);showSave();
+      }
+    }
+  }else if(kind.value==="portfolio"&&portfolioDraft){
+    showSavedPortfolio();
+  }else if(kind.value==="portfolio"&&toolQuery.get("new")==="1"){
+    fillPortfolio({as_of:new Date().toISOString().slice(0,10),trades:[],marks:[]});
+    refreshBondWorkspace();
   }
 });
 
@@ -403,14 +464,12 @@ form.addEventListener("submit",async event=>{
     if(invalidEditor)throw new Error("Исправьте лишние столбцы в редакторе записей.");
     try { payload=tool.input(values,values.currency); }
     catch (error) { throw new Error(error instanceof TypeError ? "Проверьте заполнение параметров." : error.message); }
-    const response=await fetch("/api/v1/tools/"+name,{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
-    const result=await response.json();
-    if(!response.ok) throw new Error(result.error??"Не удалось выполнить расчёт.");
+    const result=await fetchCalculation(name,payload,controller.signal);
     if(kind.value===name&&inputRevision===revision&&sequence===requestSequence) {
       status.textContent="";
-      const overview=calculatorOverview(name,result,format,payload);
-      summary.replaceChildren(...overview,...tool.render(result,values.currency,payload).filter(Boolean));
+      const visible=name==="portfolio"?namedPortfolio(result):result;
+      const overview=calculatorOverview(name,visible,format,payload);
+      summary.replaceChildren(...overview,...tool.render(visible,values.currency,payload).filter(Boolean));
       if(event.submitter&&matchMedia("(max-width: 900px)").matches)
         document.querySelector("#tool-heading").scrollIntoView({block:"start"});
       if (name==="portfolio") {
@@ -427,12 +486,16 @@ form.addEventListener("submit",async event=>{
     if(sequence===requestSequence)submit.disabled=false;
   }
 });
-const requestedTool=new URLSearchParams(location.search).get("tool");
+const toolQuery=new URLSearchParams(location.search),requestedTool=toolQuery.get("tool");
 if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
-if (new URLSearchParams(location.search).has("portfolio")) kind.value="portfolio";
+else if (toolQuery.has("portfolio")) kind.value="portfolio";
 refreshCatalog=mountCalculatorCatalog(form);
 refreshBondWorkspace=mountBondWorkspace(form,()=>portfolioDraft);
 renderFields();
+if(kind.value==="portfolio"&&toolQuery.get("new")==="1"&&!toolQuery.has("portfolio")){
+  fillPortfolio({as_of:new Date().toISOString().slice(0,10),trades:[],marks:[]});
+  refreshBondWorkspace();
+}
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
   signedIn=response.ok;
@@ -444,22 +507,27 @@ if (portfolioId) {
   fetch("/api/v1/cabinet/portfolios/"+encodeURIComponent(portfolioId)).then(async response=>{
     if (!response.ok) throw new Error("Портфель недоступен. Проверьте вход в кабинет.");
     portfolioDraft=await response.json();
-    kind.value="portfolio";
-    renderFields();
-    fillPortfolio(portfolioDraft.input);
-    portfolioSave.elements.label.value=portfolioDraft.label;
-    summary.replaceChildren(...calculatorOverview("portfolio",portfolioDraft.result,format,portfolioDraft.input),...tools.portfolio.render(portfolioDraft.result));
-    portfolioReady=portfolioDraft.input;
-    refreshBondWorkspace();
-    showSave();
-  }).catch(error=>{status.dataset.error="";status.textContent=error.message;});
+    rememberInstruments(portfolioDraft.instrument_names);
+    rememberInstrumentDetails(portfolioDraft.instrument_details);
+    if(kind.value==="portfolio"&&!calculatorDrafts.has("portfolio"))showSavedPortfolio();
+  }).catch(error=>{if(kind.value==="portfolio"){status.dataset.error="";status.textContent=error.message;}});
+}
+
+function showSavedPortfolio() {
+  fillPortfolio(portfolioDraft.input);
+  portfolioSave.elements.label.value=portfolioDraft.label;
+  const visible=namedPortfolio(portfolioDraft.result);
+  summary.replaceChildren(...calculatorOverview("portfolio",visible,format,portfolioDraft.input),...tools.portfolio.render(visible));
+  portfolioReady=portfolioDraft.input;
+  refreshBondWorkspace();
+  showSave();
 }
 
 function fillPortfolio(input) {
   form.elements.as_of.value=input.as_of;
   form.elements.trades.value=input.trades.map(t=>[t.date,t.account,t.instrument,t.kind,t.quantity,t.price.amount,t.fee.amount,t.price.currency].join(";")).join("\n");
   form.elements.marks.value=input.marks.map(m=>[m.instrument,m.date,m.price.amount,m.price.currency].join(";")).join("\n");
-  refreshPortfolioEditor?.();
+  portfolioEditor?.reset();
 }
 
 portfolioSave.addEventListener("submit",async event=>{
@@ -468,17 +536,21 @@ portfolioSave.addEventListener("submit",async event=>{
   const button=portfolioSave.querySelector("button");
   button.disabled=true;
   try {
-    const request={input:portfolioReady,label:portfolioSave.elements.label.value,id:portfolioDraft?.id??crypto.randomUUID(),
+    const request={input:portfolioReady,label:portfolioSave.elements.label.value,id:portfolioDraft?.id??(newPortfolioId??=crypto.randomUUID()),
       revision:portfolioDraft?.revision};
-    if (!portfolioDraft) portfolioDraft={id:request.id,input:request.input};
+
     const response=await fetch("/api/v1/cabinet/portfolios",
       {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
     const result=await response.json();
     if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
     if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
-    portfolioDraft={...request,revision:result.revision};
+    portfolioDraft={...request,revision:result.revision};newPortfolioId=undefined;
+    const url=new URL(location.href);
+    if(kind.value!=="portfolio")url.searchParams.set("tool",kind.value);
+    url.searchParams.delete("new");url.searchParams.set("portfolio",portfolioDraft.id);
+    history.replaceState(null,"",url);
     refreshBondWorkspace();
-    status.textContent="Портфель сохранён в кабинете.";
+    if(kind.value==="portfolio")status.textContent="Портфель сохранён в кабинете.";
   } catch(error) {status.dataset.error="";status.textContent=error.message;}
   finally {button.disabled=false;}
 });

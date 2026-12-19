@@ -72,6 +72,9 @@ for(const width of [375,1440]){
         await click("#property-valuation-editor > summary");
         await submit("#object-valuation-form",{valued_on:today,amount:"7000000",currency:"RUB"});
         await status("Оценка сохранена");
+        assert.equal(await b.evaluate("document.querySelector('#product-overview-valuation').textContent"),
+            await b.evaluate("document.querySelector('#object-valuation-history .capital-value').textContent"),
+            "The overview updates with the valuation history immediately, without reloading");
         assert.equal((await api("/objects/"+linked.id)).property_details.area_m2,"54.25");
         assert.equal((await api("/objects/"+loan)).linked_property.valuation.value.amount,"7000000.00");
         await open("bills");assert.ok(await b.evaluate(visible("#property-bills")));

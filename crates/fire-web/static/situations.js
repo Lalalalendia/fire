@@ -1,10 +1,11 @@
 import {node,field,button,form,fields,table,pages,today} from "./distributed-loan-controls.js";
+import {instrumentLabel} from "./bond-ui-common.js";
 import {formatMoney} from "./object-cards.js";
 import {scenarioPanel} from "./situation-scenarios.js";
 import {graphPanel} from "./situation-graph.js";
 import {fundingPanel} from "./situation-funding.js";
 import {stressPanel} from "./situation-scenario-editors.js";
-import {situationWorkspace,objectHref,uuid,productName} from "./situation-workspace.js";
+import {situationWorkspace,objectHref,uuid,productName,situationLocation,readSituationLocation} from "./situation-workspace.js";
 
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
@@ -14,6 +15,7 @@ const root=()=>document.getElementById("cabinet-view-situations");
 const base="/situations",path=id=>base+"/"+encodeURIComponent(id);
 let session=null;
 export function clearSituations(){
+  if(session?.snapshot)situationLocation();
   session=null;
   const panel=root();panel?.replaceChildren();panel?.removeAttribute("aria-busy");
 }
@@ -69,10 +71,9 @@ export async function showSituations(api,report,alive){
     else render(state);
   };
   await state.reload();
-  const query=new URLSearchParams(location.search),requested=query.get("situation");
-  if(uuid(requested)&&state.list.some(row=>row.id===requested)&&state.active()){
-    state.section=query.get("section");await state.load(requested);
-    query.delete("situation");query.delete("section");history.replaceState(history.state,"",location.pathname+(query.size?"?"+query:"")+location.hash);
+  const route=readSituationLocation();
+  if(uuid(route.id)&&state.list.some(row=>row.id===route.id)&&state.active()){
+    state.section=route.section;await state.load(route.id,route.on,route.revision);
   }
 }
 function render(state){
@@ -94,7 +95,7 @@ function overview(parent,state){
   if(!state.list.length)parent.append(node("p","Ситуаций пока нет."));
   editor(parent,state,null);
 }
-const relations={collateral:"Обеспечивает залогом",finances:"Финансирует",allocates_to:"Распределён между участниками: доля",
+const relations={collateral:"Имущество в залоге по кредиту",finances:"Деньги направлены на объект",allocates_to:"Доля участника",
   repays:"Направляет средства на погашение",transfer:"Перевод средств",refinances:"Рефинансирует"};
 const key=(kind,id)=>kind+":"+id;
 function linkEditor(parent,members,initial,defaultStart,report){
@@ -179,38 +180,48 @@ function editor(parent,state,snapshot){
   const draftId=snapshot?.id??crypto.randomUUID();
   const el=form(parent,"situation-edit",snapshot?"Редактировать состав":"Новая ситуация",el=>state.run(async()=>{
     const v=fields(el);
-    const members=readMembers().map(({name,...row})=>row);
+    const members=snapshot?readMembers().map(({name,...row})=>row):[];
     if(members.some(row=>!row.id||row.valid_from<v.starts_on||
       (row.valid_until&&row.valid_until<=row.valid_from)))throw Error("Проверьте участников и периоды.");
     if(new Set(members.map(row=>row.kind+":"+row.id)).size!==members.length)
       throw Error("Один объект или человек указан несколько раз.");
     const definition={label:v.label.trim(),description:v.description.trim(),starts_on:v.starts_on,
-      archived:Boolean(el.elements.archived?.checked),members,links:linkFields.read()};
+      archived:Boolean(el.elements.archived?.checked),members,links:snapshot?linkFields.read():[]};
     const id=draftId;
     try{
       if(snapshot)await state.api(path(id),{revision:snapshot.revision,definition});
       else await state.api(base,{id,definition});
       if(!state.active())return;
       await state.load(id,snapshot?.on??v.starts_on);
-      if(state.active())state.report("Ситуация сохранена.");
+      if(state.active()){
+        state.report("Ситуация сохранена.");
+        if(!snapshot)root().querySelector("#situation-quick-actions button")?.focus();
+      }
     }catch(error){
       if(state.active()&&error.status===409)throw Error("Ситуация уже изменена или создана. Обновите список перед сохранением.");
       throw error;
     }
   }));
   field(el,"label","Название",{value:snapshot?.label??""}).maxLength=120;
-  const description=node("label","Описание"),text=node("textarea");
-  text.name="description";text.maxLength=2000;text.rows=3;text.value=snapshot?.description??"";
-  description.append(text);el.append(description);
   const start=field(el,"starts_on","Начало ситуации",{type:"date",value:snapshot?.starts_on??today()});
-  if(snapshot){
-    const label=node("label","Архивировать ситуацию","inline-field"),check=node("input");
-    check.name="archived";check.type="checkbox";check.checked=snapshot.archived;
-    label.prepend(check);el.append(label);
+  const optional=node("details"),description=node("label","Описание"),text=node("textarea");
+  text.name="description";text.maxLength=2000;text.rows=3;text.value=snapshot?.description??"";
+  description.append(text);optional.append(node("summary","Описание (необязательно)"),description);el.append(optional);
+  if(!snapshot){
+    el.append(button("Создать ситуацию",null,"submit"),
+      node("p","Имущество, кредиты и людей можно добавить после создания.","muted-copy"));
+    return;
   }
-  el.append(node("h4","Состав ситуации"),
-    node("p","Добавляйте существующие записи. Люди из справочника не обязаны иметь аккаунт FIRE. Дата исключения — первый день, когда запись уже не входит в ситуацию.","muted-copy"));
-  const rows=node("div",undefined,"stack");rows.id="situation-member-rows";el.append(rows);
+  const label=node("label","Архивировать ситуацию","inline-field"),check=node("input");
+  check.name="archived";check.type="checkbox";check.checked=snapshot.archived;
+  label.prepend(check);el.append(label);
+  const advanced=node("details");advanced.id="situation-advanced";
+  const content=node("div",undefined,"stack");
+  advanced.append(node("summary","Дополнительно: даты участия и связи"),content);el.append(advanced);
+  advanced.addEventListener("invalid",()=>{advanced.open=true;},true);
+  content.append(node("h4","Состав ситуации"),
+    node("p","Людям не нужен аккаунт FIRE. Дата исключения — первый день, когда запись уже не входит в ситуацию.","muted-copy"));
+  const rows=node("div",undefined,"stack");rows.id="situation-member-rows";content.append(rows);
   const readMembers=()=>[...rows.children].map(row=>{
     const target=row.querySelector("[data-member-id]");
     return {kind:row.querySelector("[data-member-kind]").value,id:target.value,
@@ -243,11 +254,10 @@ function editor(parent,state,snapshot){
     row.append(button("Убрать из состава",()=>{row.remove();refreshLinks();}));rows.append(row);refreshLinks();
   };
   for(const member of snapshot?.members??[])add(member);
-  el.append(button("+ Добавить продукт или человека",()=>add()));
-  const linkFields=linkEditor(el,readMembers,snapshot?.links??[],()=>start.value,state.report);
+  content.append(button("+ Добавить продукт или человека",()=>add()));
+  const linkFields=linkEditor(content,readMembers,snapshot.links??[],()=>start.value,state.report);
   refreshLinks=linkFields.refresh;
-  el.append(node("p",snapshot?"Для новых продуктов и людей используйте плитки ситуации. Здесь можно уточнять периоды и связи.":"Достаточно указать название и дату. Людей, имущество и кредиты можно добавить после создания.","muted-copy"),
-    button(snapshot?"Сохранить новую версию":"Создать ситуацию",null,"submit"));
+  el.append(button("Сохранить новую версию",null,"submit"));
 }
 function memberRows(parent,snapshot){
   const active=snapshot.members.filter(member=>member.active_on_date);
@@ -280,7 +290,7 @@ function timelineSummary(row,names){
     const cash=d.entries.filter(entry=>entry.account_kind==="cash");
     return cash.length?cash.map(entry=>entry.label+": "+formatMoney(entry)).join("; "):"Без денежного счёта";
   }
-  if(row.kind==="member_added"||row.kind==="member_removed")return names.get(key(d.kind,d.id))??d.id;
+  if(row.kind==="member_added"||row.kind==="member_removed")return names.get(key(d.kind,d.id))??"Запись больше недоступна";
   if(row.kind==="link_started"||row.kind==="link_ended")return [
     names.get(key(d.from_kind,d.from_id)),relations[d.kind],names.get(key(d.to_kind,d.to_id))].join(" · ");
   if(row.kind==="bank_payment")return "Тело: "+formatMoney(d.bank_principal)+"; проценты: "+formatMoney(d.bank_interest);
@@ -289,10 +299,14 @@ function timelineSummary(row,names){
   if(row.kind==="owner_reimbursement")return "Тело: "+formatMoney(d.principal)+"; проценты: "+formatMoney(d.interest);
   if(row.kind==="refinance")return "Новый долг: "+formatMoney(d.quoted_payoff)+"; комиссия: "+formatMoney(d.owner_cash_fee);
   if(row.kind==="portfolio_trade"){
-    const t=d.trade;return ({buy:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход"})[t.kind]+
-      " "+t.instrument+" · "+t.quantity+" · "+formatMoney(t.price)+" · комиссия "+formatMoney(t.fee);
+    const t=d.trade, name=d.instrument_name??instrumentLabel(t.instrument);
+    const action=({buy:"Покупка",buy_total:"Покупка",sell:"Продажа",income:"Доход",expense:"Расход",
+      opening:"Начальная позиция",opening_unknown:"Начальная позиция без себестоимости",
+      redemption:"Погашение облигации",amortization:"Частичный возврат номинала"})[t.kind]??"Операция портфеля";
+    const count=t.kind==="amortization"?"Доля номинала: "+t.quantity:["income","expense"].includes(t.kind)?null:"Бумаг: "+t.quantity;
+    return [action+" · "+name,count,t.kind==="opening_unknown"?null:formatMoney(t.price),Number(t.fee.amount)?"Комиссия: "+formatMoney(t.fee):null].filter(Boolean).join(" · ");
   }
-  if(row.kind==="portfolio_mark")return d.mark.instrument+" · "+formatMoney(d.mark.price);
+  if(row.kind==="portfolio_mark")return (d.instrument_name??instrumentLabel(d.mark.instrument))+" · "+formatMoney(d.mark.price);
   if(row.kind==="rate_change")return String(d.annual_percent)+"%";
   if(d.value?.currency)return formatMoney(d.value);
   if(d.debt?.currency)return formatMoney(d.debt);
@@ -357,7 +371,7 @@ const balanceBases={ledger_balance:"Остаток журнала",portfolio_mar
 const balanceWarnings={before_opening:"Нет исходного остатка на дату",stale_distributed_balance:"Распределённый кредит не обновлён на выбранную дату",
   held_cash_unreconciled:"Средства участников удерживаются, но их денежный счёт не сверён с распределённым кредитом",
   distributed_cash_unreconciled:"Есть несверенные денежные операции распределённого кредита",
-  distributed_cash_outside_scope:"Сверенные операции кредита относятся к счетам вне доступного денежного контура",
+  distributed_cash_outside_scope:"Сверенные операции кредита относятся к счетам вне доступного выбранных счетов",
   participant_cash_not_reconciled:"Сверка подтверждает счёт заёмщика, а не движение денег на счетах участника",
   missing_ownership:"Нет распределения собственности на дату",missing_portfolio_marks:"Нет части котировок портфеля",
   portfolio_cash_not_linked:"Нет связанного брокерского денежного счёта",stale_portfolio_valuation:"Оценка портфеля ранее выбранной даты",
@@ -441,7 +455,7 @@ function balancePanel(parent,state,snapshot){
 const liquidityWarnings={
   no_eligible_cash_accounts:"Нет денежных счетов, доступных выбранному участнику",
   shared_or_other_accounts_excluded:"Общие и чужие счета не считаются свободными деньгами",
-  plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего денежного контура",
+  plans_outside_cash_scope:"Есть платежи по продуктам на счетах вне текущего выбранных счетов",
   contract_payments_require_explicit_plans:"Банковские обязательства требуют явных планов платежей",
   distributed_plans_require_explicit_account_plans:"Будущие взносы и банковские платежи требуют явных планов на денежных счетах",
   future_membership_not_applied:"Изменения состава после даты факта не меняют выбранный набор счетов",
@@ -469,8 +483,8 @@ function liquidityPanel(parent,state,snapshot){
         table(box,["Показатель","С поступлениями","Без поступлений"],[
           ["Остаток к концу",money(e.closing),money(d.closing)],
           ["Минимальный остаток",money(e.minimum),money(d.minimum)],
-          ["Первый кассовый разрыв",date(e.first_shortfall),date(d.first_shortfall)],
-          ["Первый уход ниже резерва",date(e.first_below_reserve),date(d.first_below_reserve)]
+          ["Когда впервые не хватит денег",date(e.first_shortfall),date(d.first_shortfall)],
+          ["Когда денег впервые станет меньше резерва",date(e.first_below_reserve),date(d.first_below_reserve)]
         ]);box.append(node("p","Резерв под деньги участников: "+money(e.reserve)));output.append(box);
       }
       if(!data.projection.currencies.length)output.append(node("p","Нет данных о доступных денежных остатках."));
@@ -516,10 +530,10 @@ function liquidityPanel(parent,state,snapshot){
       }
     }catch(error){if(state.active()&&panel.isConnected)output.replaceChildren(node("p","Не удалось рассчитать ликвидность."));throw error;}
   }));
-  panel.prepend(node("h3","Денежные потоки и ликвидность"),node("p","Фиксированный набор денежных счетов на дату факта. История — движения этих счетов, прогноз — оставшиеся явные планы. Долги и ценные бумаги не становятся деньгами автоматически; расходы проверяются раньше поступлений в тот же день. Счета и валюты не покрывают друг друга без реального перевода.","muted-copy"));
+  panel.prepend(node("h3","Денежные потоки и ликвидность"),node("p","Фиксированный набор денежных счетов с остатками на выбранную дату. История — движения этих счетов, прогноз — оставшиеся запланированные платежи. Долги и ценные бумаги не становятся деньгами автоматически; расходы проверяются раньше поступлений в тот же день. Счета и валюты не покрывают друг друга без реального перевода.","muted-copy"));
   const asOf=snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on>today()?today():snapshot.on;
   const shift=(day,delta)=>{const d=new Date(day+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);};
-  const date=field(el,"as_of","Дата факта",{type:"date",value:asOf});date.min=snapshot.starts_on;date.max=today();
+  const date=field(el,"as_of","Дата исходных остатков",{type:"date",value:asOf});date.min=snapshot.starts_on;date.max=today();
   const from=field(el,"from","История с",{type:"date",value:[snapshot.starts_on,shift(asOf,-30)].sort().at(-1)});
   from.min=snapshot.starts_on;
   const through=field(el,"through","Прогноз по",{type:"date",value:shift(asOf,90)});
@@ -542,11 +556,13 @@ function liquidityPanel(parent,state,snapshot){
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
-  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;await state.reload();})));
+  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;situationLocation();await state.reload();})));
   parent.append(heading,node("p","Версия "+snapshot.revision+(readonly?" · историческая":" · текущая")+
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));
-  const selectDate=form(parent,"situation-date","Состав на выбранную дату",el=>state.run(async()=>{
+  const dates=node("details");dates.id="situation-date-tools";
+  dates.append(node("summary","Состав на "+snapshot.on.split("-").reverse().join(".")+" · сменить дату"));parent.append(dates);
+  const selectDate=form(dates,"situation-date","Выбрать дату",el=>state.run(async()=>{
     await state.load(snapshot.id,fields(el).on,snapshot.revision);
   }));
   field(selectDate,"on","Дата",{type:"date",value:snapshot.on});

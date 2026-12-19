@@ -124,18 +124,21 @@ fn portfolio(
     if !cash_objects.contains(&row.id) && !input.trades.is_empty() {
         report.warn(source, "portfolio_cash_not_linked");
     }
-    let date = result
-        .positions
-        .iter()
-        .filter(|position| !position.quantity.is_zero())
-        .filter_map(|position| position.mark_date)
-        .min()
-        .unwrap_or(input.as_of)
-        .min(input.as_of);
-    if date < report.scope.date {
+    let coverage = result.market_coverage();
+    if result.valued_market_by_currency.keys().any(|currency| {
+        coverage
+            .get(currency)
+            .and_then(|(date, _)| *date)
+            .unwrap_or(input.as_of)
+            < report.scope.date
+    }) {
         report.warn(source, "stale_portfolio_valuation");
     }
     for value in result.valued_market_by_currency.into_values() {
+        let date = coverage
+            .get(&value.currency)
+            .and_then(|(date, _)| *date)
+            .unwrap_or(input.as_of);
         add_value(report, row, source, date, value, "portfolio_marks")?;
     }
     Ok(())

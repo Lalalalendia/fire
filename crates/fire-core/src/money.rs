@@ -28,12 +28,18 @@ pub struct Money {
 pub enum CalculationError {
     #[error("Проверьте поле «{0}»: сумма или точность вне допустимого диапазона.")]
     InvalidAmount(&'static str),
+    #[error("Сумма для сравнения не может быть больше, чем {0}.")]
+    AllocationExceeds(&'static str),
     #[error("Проверьте поле «{0}»: дата или период вне допустимого диапазона.")]
     InvalidDate(&'static str),
     #[error("Проверьте поле «{0}»: значение вне допустимого диапазона.")]
     InvalidTerms(&'static str),
     #[error("Валюта суммы должна совпадать с валютой инструмента.")]
     CurrencyMismatch,
+    #[error(
+        "Для погашения или частичного возврата номинала выберите выпуск из справочника облигаций."
+    )]
+    BondIssueRequired,
     #[error("Слишком много событий для одного расчёта.")]
     TooManyEvents,
 }

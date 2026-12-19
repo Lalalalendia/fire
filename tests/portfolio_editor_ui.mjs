@@ -63,6 +63,20 @@ for(const width of [375,1440]){
         await input({"mark-instrument":"ABC","mark-price":"101,23"});
         await click("portfolio-add-mark");
         assert.match(await b.evaluate("document.getElementById('portfolio-draft-count').textContent"),/Операций: 4 · Котировок: 2/);
+        await input({quantity:"2,5",price:"91,02","mark-price":"103,70"});
+        const switchTo=tool=>run(tool=>{
+            document.getElementById("calculator-catalogue").open=true;
+            document.querySelector('[data-calculator="'+tool+'"]').click();
+        },tool);
+        await switchTo("loan-payoff");
+        assert.match(await b.evaluate("location.search"),new RegExp("portfolio="+id));
+        assert.match(await b.evaluate("location.search"),/tool=loan-payoff/);
+        await switchTo("portfolio");
+        assert.equal(await b.evaluate("document.querySelector('#portfolio-draft-count').textContent"),"Операций: 4 · Котировок: 2");
+        assert.equal(await b.evaluate("document.getElementById('portfolio-quantity').value"),"2,5");
+        assert.equal(await b.evaluate("document.getElementById('portfolio-price').value"),"91,02");
+        assert.equal(await b.evaluate("document.getElementById('portfolio-mark-price').value"),"103,70");
+        assert.equal(await b.evaluate("document.getElementById('portfolio-quote-editor').open"),true);
         assert.deepEqual(await api("/export"),before);
         assert.deepEqual(await api("/portfolios/"+id),saved);
         await run(()=>document.getElementById("tool-form").requestSubmit());
@@ -84,6 +98,36 @@ for(const width of [375,1440]){
         assert.deepEqual(after.entries,before.entries);
         await b.navigate(origin+"/tools?portfolio="+id);
         await b.wait("document.querySelector('#portfolio-draft-count')?.textContent.includes('Операций: 4 · Котировок: 2')","Saved draft reopened");
+        await b.navigate(origin+"/tools?tool=loan-payoff&portfolio="+id);
+        await b.wait("document.querySelector('#tool-form h2').textContent.includes('Полное погашение')","Reload selected calculator");
+        await switchTo("portfolio");
+        await b.wait("document.querySelector('#portfolio-draft-count').textContent.includes('Операций: 4 · Котировок: 2')","Saved draft recovered after reload");
+        const fxId=randomUUID(),fxObject=randomUUID(),older="2026-11-24";
+        const mark=(instrument,date,price)=>({instrument,date,price});
+        const held=(instrument,currency)=>({instrument,account:"Брокер",date:older,kind:"opening",quantity:"1",
+            price:money("1",currency),fee:money("0",currency)});
+        await api("/portfolios",{id:fxId,label:"Валюта и дата оценки",input:{as_of:day,
+            trades:[held("QA-RUB","RUB"),held("QA-USD","USD"),held("QA-NO-USD","USD"),held("QA-NO-EUR","EUR")],
+            marks:[mark("QA-RUB",day,money("1100")),mark("QA-USD",older,money("12","USD"))]}});
+        await api("/objects",{id:fxObject,kind:"portfolio",label:"Валюта и дата оценки"});
+        await api("/objects/"+fxObject+"/portfolio",{portfolio_id:fxId});
+        const report=await api("/summary?date="+day),reportRows=report.details.filter(row=>row.id===fxObject);
+        assert.equal(reportRows.length,3);
+        assert.deepEqual(reportRows.map(row=>[row.value?.currency??row.currency,row.valued_on,row.partial]).sort(),
+            [["EUR",null,true],["RUB",day,false],["USD",older,true]]);
+        assert.ok(!report.totals.some(row=>row.currency==="EUR"),"Missing EUR price is not a zero valuation");
+        await b.navigate(origin+"/cabinet");
+        await b.wait("Boolean(document.querySelector('[data-view=summary]')?.getClientRects().length)","Cabinet active");
+        await run(()=>document.querySelector('[data-view=summary]').click());
+        await b.wait("Boolean(document.querySelector('#object-summary-form [name=date]')?.value)","Report panel active");
+        await run(day=>{
+            const f=document.getElementById("object-summary-form");f.elements.date.value=day;f.requestSubmit();
+        },day);
+        await b.wait("document.querySelector('#object-capital-rows')?.textContent.includes('Валюта и дата оценки')","Mixed currency shown");
+        const visibleRows=await run(()=>[...document.querySelectorAll("#object-capital-rows tr")].filter(r=>r.textContent.includes("Валюта и дата оценки")).map(r=>r.textContent));
+        assert.ok(visibleRows.some(line=>line.includes(day)&&!line.includes("без оценки")));
+        assert.ok(visibleRows.some(line=>line.includes(older)&&line.includes("часть позиций без оценки")));
+        assert.ok(visibleRows.some(line=>line.includes("Нет котировок · EUR")));
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}
 }

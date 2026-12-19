@@ -53,7 +53,7 @@
         <section id="cabinet-view-today" class="cabinet-view stack" hidden></section>
         <section id="cabinet-view-objects" class="cabinet-view stack">
           <div id="object-list-heading" class="panel-heading view-heading">
-            <h2>Мои объекты</h2>
+            <h2>Мои объекты</h2><a class="secondary action-button" href="#saved-portfolio-shelf">К портфелям</a>
             <button class="primary action-button" id="new-object" type="button">+ Добавить объект</button>
           </div>
           <section id="empty-objects" class="panel parameters stack" aria-labelledby="starter-title">
@@ -70,10 +70,10 @@
           <details id="cabinet-help" class="explanation" hidden>
             <summary>Как пользоваться кабинетом</summary>
             <p>Откройте карточку, чтобы внести условия или операции. <a href="#summary">Сводка</a> показывает известные активы и долги; <a href="#calendar">календарь</a> — будущие платежи, а <a href="#scenarios">сценарии</a> помогают сравнить решения без изменения фактических данных.</p>
-            <p><a href="#settings" data-help-link>Справка и финансовые термины — в настройках</a></p>
-          </details>
-          <div id="object-list" class="object-grid"></div>
+            <p><a href="#settings" data-help-link>Справка и финансовые термины — в настройках</a></p></details><div id="object-list" class="object-grid"></div>
           <button type="button" class="secondary action-button" id="more-objects" hidden>Показать ещё</button>
+          <section id="saved-portfolio-shelf" class="stack" aria-labelledby="saved-portfolio-title"><div class="panel-heading view-heading"><h3 id="saved-portfolio-title">Сохранённые портфели</h3><a class="secondary action-button" id="new-saved-portfolio" href="/tools?tool=portfolio&amp;new=1">Создать новый портфель</a></div>
+          <p id="saved-portfolio-status" class="muted-copy" role="status"></p><div id="saved-portfolio-list" class="object-grid"></div><button id="saved-portfolio-more" class="secondary action-button" type="button" hidden>Показать ещё портфели</button></section>
         </section>
         <section id="cabinet-view-summary" class="cabinet-view stack" hidden>
           <div class="view-heading"><h2>Финансовая сводка</h2></div>
@@ -99,11 +99,11 @@
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
           <p class="muted-copy">Когда ожидаются поступления и платежи и может ли не хватить денег. Прогноз не списывает деньги со счетов.</p>
           <div class="panel parameters stack">
-            <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза">
+            <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза" aria-describedby="calendar-presets-hint">
               <button type="button" class="secondary" data-calendar-months="1" aria-pressed="false">До конца месяца</button>
               <button type="button" class="secondary" data-calendar-months="3" aria-pressed="false">3 месяца</button>
               <button type="button" class="secondary" data-calendar-months="12" aria-pressed="false">12 месяцев</button>
-            </div>
+            </div><p id="calendar-presets-hint" class="muted-copy">Периоды считаются по календарным месяцам, включая текущий.</p>
             <details class="calendar-filters">
               <summary>Настроить прогноз</summary>
               <form method="post" id="object-calendar-form" class="compact-filters">
@@ -448,7 +448,7 @@
               <button type="submit" class="secondary span">Создать счёт</button>
             </form>
           </details>
-          <a href="/cabinet/ledger">Операции и сопоставление исполнения</a>
+          <a id="schedule-ledger-link" href="/cabinet/ledger#plan-heading">Платежи по этому объекту</a>
         </section>
         <section id="property-bills" class="panel parameters stack" hidden>
           <div class="panel-heading"><h2>Квитанции и ЖКХ</h2><button id="bill-add" type="button" class="secondary">+ Квитанция</button></div>

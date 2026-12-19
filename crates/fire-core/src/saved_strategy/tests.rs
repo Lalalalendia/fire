@@ -422,6 +422,7 @@ fn existing_savings_reacts_to_each_decision_without_double_counting_cash() {
     };
     let mut scope = SavedAccountScope {
         savings: vec![SavedSavingsInput {
+            manual_interest_dates: Default::default(),
             account: 0,
             payout_account: 0,
             history: history.clone(),
@@ -474,6 +475,16 @@ fn existing_savings_reacts_to_each_decision_without_double_counting_cash() {
         amount: money(2_001),
         label: "Ручной план процентов".into(),
     });
+    // A positive plan with any label does not stand in for interest.
+    let unlinked = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
+    assert!(!unlinked.variants[0].savings[0].credits[0].manual_plan);
+    assert_eq!(
+        unlinked.variants[0].savings[0].added_interest,
+        money(31_000)
+    );
+    scope.savings[0]
+        .manual_interest_dates
+        .insert(date("2024-01-31"));
     let planned = compare_saved_accounts(&input, &[], &[], &scope).unwrap();
     assert!(planned.variants[0].savings[0].credits[0].manual_plan);
     assert_eq!(planned.variants[0].savings[0].added_interest, money(29_000));
@@ -482,6 +493,7 @@ fn existing_savings_reacts_to_each_decision_without_double_counting_cash() {
         money(31_001)
     );
     scope.extra_accounts[0].other_plans.clear();
+    scope.savings[0].manual_interest_dates.clear();
 
     // A transfer is not a manual interest plan, even when its incoming leg
     // lands on the scheduled interest date.

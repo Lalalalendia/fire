@@ -6,8 +6,8 @@ use axum::{Extension, Router};
 use fire_core::{
     AllocationSearch, BondInput, CalculationError, CashLadder, CreditChainInput, DatedLoanTerms,
     LoanPayoffTerms, MarginInput, PortfolioInput, calculate_bond, calculate_credit_chain,
-    calculate_loan_payoff, calculate_margin, calculate_portfolio, cash_ladder, dated_loan_schedule,
-    search_allocations,
+    calculate_loan_payoff, calculate_margin, calculate_portfolio_draft, cash_ladder,
+    dated_loan_schedule, search_allocations,
 };
 use fire_core::{BondCoverageInput, solve_bond_coverage};
 use fire_core::{BondIncomeInput, project_bond_income};
@@ -230,7 +230,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/portfolio",
             post(
                 |input: Result<Json<PortfolioInput>, JsonRejection>| async move {
-                    calculation(input, |input| calculate_portfolio(&input))
+                    calculation(input, |input| calculate_portfolio_draft(&input))
                 },
             ),
         )

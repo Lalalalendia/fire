@@ -78,11 +78,92 @@ pub(super) async fn payment_account(
     Ok(None)
 }
 
+pub(in crate::cabinet) async fn validate_interest_plan(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    source: Uuid,
+    destination: Uuid,
+) -> Result<(), ApiError> {
+    let settings = sqlx::query_scalar(
+        "SELECT o.settings FROM financial_objects o
+         JOIN financial_cash_objects c ON c.profile_id=o.profile_id AND c.object_id=o.id
+         WHERE o.profile_id=$1 AND c.account_id=$2 AND NOT o.archived
+           AND o.settings->>'type'='daily_savings' FOR SHARE OF o",
+    )
+    .bind(owner)
+    .bind(source)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let terms = settings_terms(settings)?;
+    let source = account(conn, owner, source).await?;
+    if !source.eligible
+        || !terms.include_interest_in_calendar
+        || payment_account(conn, owner, &source, &terms).await? != Some(destination)
+    {
+        return Err(ApiError::Bad(
+            "Проверьте счёт выплаты в настройках процентов.".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(in crate::cabinet) async fn historical_interest_notes(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    person: Option<Uuid>,
+) -> Result<Vec<String>, ApiError> {
+    let enabled: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM financial_objects o
+         JOIN financial_cash_objects c ON c.profile_id=o.profile_id AND c.object_id=o.id
+         JOIN ledger_accounts a ON a.profile_id=c.profile_id AND a.id=c.account_id
+         WHERE o.profile_id=$1 AND NOT o.archived AND o.settings->>'type'='daily_savings'
+           AND o.settings->'terms'->>'include_interest_in_calendar'='true'
+           AND ($2::uuid IS NULL OR coalesce(a.person_id,a.profile_id)=$2))",
+    )
+    .bind(owner)
+    .bind(person)
+    .fetch_one(conn)
+    .await?;
+    Ok(if enabled {
+        vec!["Автоматические проценты не добавлены: для прошедшей даты нельзя подтвердить, какие условия действовали. Для прогноза процентов выберите сегодня как дату факта.".into()]
+    } else {
+        Vec::new()
+    })
+}
+
+pub(super) fn linked_interest_dates(
+    source: Uuid,
+    payout: Option<Uuid>,
+    today: NaiveDate,
+    plans: &[ForecastPlan],
+) -> BTreeSet<NaiveDate> {
+    plans
+        .iter()
+        .filter(|plan| {
+            plan.due_on > today
+                && Some(plan.account_id) == payout
+                && plan.savings_interest_for == Some(source)
+                && plan.amount > Decimal::ZERO
+        })
+        .map(|plan| plan.due_on)
+        .collect()
+}
+
 #[derive(Serialize)]
 struct ProjectedCredit {
     #[serde(flatten)]
     credit: SavingsCredit,
     manual_plan: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    existing_plans: Vec<ExistingPlan>,
+}
+
+#[derive(Serialize)]
+struct ExistingPlan {
+    id: Uuid,
+    label: String,
+    amount: Money,
 }
 
 #[derive(Serialize)]
@@ -103,15 +184,12 @@ fn project(
     plans: &[ForecastPlan],
 ) -> Result<Projection, ApiError> {
     let mut movements = BTreeMap::<NaiveDate, Decimal>::new();
-    let mut manual_dates = BTreeSet::new();
+    let manual_dates = linked_interest_dates(source, payout, today, plans);
     let mut excludes_overdue_plans = false;
     for plan in plans {
         if plan.due_on <= today {
             excludes_overdue_plans |= plan.account_id == source && plan.remaining > Decimal::ZERO;
             continue;
-        }
-        if Some(plan.account_id) == payout && plan.amount > Decimal::ZERO {
-            manual_dates.insert(plan.due_on);
         }
         if plan.account_id == source {
             let signed = if plan.amount.is_sign_negative() {
@@ -151,6 +229,21 @@ fn project(
             .filter(|row| row.date > today)
             .map(|credit| ProjectedCredit {
                 manual_plan: manual_dates.contains(&credit.date),
+                existing_plans: plans
+                    .iter()
+                    .filter(|plan| {
+                        plan.due_on == credit.date
+                            && Some(plan.account_id) == payout
+                            && plan.savings_interest_for.is_none()
+                            && plan.remaining > Decimal::ZERO
+                            && plan.amount > Decimal::ZERO
+                    })
+                    .map(|plan| ExistingPlan {
+                        id: plan.id,
+                        label: plan.label.clone(),
+                        amount: Money::new(plan.amount, currency),
+                    })
+                    .collect(),
                 credit,
             })
             .collect(),
@@ -249,8 +342,19 @@ pub(in crate::cabinet) async fn calendar_interest(
                 continue;
             }
             if projected.manual_plan {
-                notes.push(format!("{}: {} в календаре есть ручное поступление. Расчётные проценты за эту дату не добавлены.", row.label, credit.date));
+                notes.push(format!("{}: {} в календаре уже есть связанный план процентов. Второе поступление не добавлено.", row.label, credit.date));
                 continue;
+            }
+            if plans.iter().any(|plan| {
+                plan.account_id == payout
+                    && plan.due_on == credit.date
+                    && plan.amount > Decimal::ZERO
+                    && plan.savings_interest_for.is_none()
+            }) {
+                notes.push(format!(
+                    "{}: {} другое поступление не заменяет проценты. Если это выплата банка, свяжите её с накопительным счётом в его прогнозе.",
+                    row.label, credit.date
+                ));
             }
             let label = match &payout_label {
                 Some(target) => format!("Выплата процентов (прогноз) · {target} ← {}", row.label),

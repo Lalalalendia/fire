@@ -139,11 +139,13 @@ try {
     const rows=$("object-calendar-rows");
     check(rows.children.length===3,"Three month sections including empty February");
     check(rows.children[0].open&&!rows.children[1].open,"Only first month expanded initially");
-    check(rows.children[0].textContent.includes("2024-01-31"),"Daily deficit date");
+    check(document.getElementById("calendar-presets-hint").textContent.includes("включая текущий"),"Shortcut period semantics are visible");
+    check(rows.children[0].querySelector("summary").textContent.includes("3 движения"),"Russian event plural");
+    check(rows.children[0].textContent.includes("31.01.2024"),"Daily deficit date");
     check(rows.children[0].textContent.includes("Риск дефицита"),"Intraday deficit despite positive ending");
     check(rows.children[0].textContent.includes("100,01 ₽"),"Unmatched overdue amount");
     check(rows.children[1].textContent.includes("Нет неисполненных движений"),"Empty month preserves balances");
-    check(rows.children[2].textContent.includes("2024-03-03"),"Currency-specific deficit");
+    check(rows.children[2].textContent.includes("03.03.2024"),"Currency-specific deficit");
     check(!rows.textContent.includes("Остаток на дату факта"),"Synthetic opening excluded from events");
     const rubForecast=document.querySelector('.calendar-forecast[data-currency="RUB"]');
     const next=rubForecast.querySelector(".calendar-next-payment").textContent;
@@ -173,6 +175,8 @@ try {
     check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,"Account warnings fit viewport");
     renderCalendar({...fixture,months:[],forecast:{days:[],closing:{},minimum:{},first_shortfall:{}}});
     check($("object-calendar-table").hidden,"Empty forecast hides month list");
+    renderCalendar({...fixture,months:fixture.months.map((month,index)=>({...month,event_count:index===0?1:0}))});
+    check(/^1 движение ·/.test(rows.children[0].querySelector("summary .muted-copy").textContent),"Singular Russian event count");
     clearCalendar();
     check(!$("object-calendar-totals").children.length&&!rows.children.length,"Clear private calendar state");
     document.body.dataset.result="passed";

@@ -78,6 +78,8 @@ for (const variant of result.variants) {
 }
 assert.equal(deposit.deposit_interest.amount, "338.80");
 assert.ok((await compare({...input, allocation:money(-1)}, 422)).error);
+assert.match((await compare({...input, allocation:money(1200000)}, 422)).error, /свободные деньги/);
+assert.match((await compare({...input, opening:money(400000), allocation:money(300001)}, 422)).error, /остаток кредита/);
 assert.ok((await compare({...input, allocation:{amount:"100000", currency:"USD"}}, 422)).error);
 
 const payoff = {

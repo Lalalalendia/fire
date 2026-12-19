@@ -116,9 +116,60 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#operation-form [name=debit]').value"),"");
         await b.navigate(origin+"/cabinet/ledger#operation-form","!document.querySelector('#workspace').hidden");
         await b.wait("document.querySelector('#operation-form [name=credit]').options.length>1","Full journal loaded");
+        assert.equal(await b.evaluate("document.querySelector('#operation-form [name=kind]').value"),"expense");
+        assert.equal(await b.evaluate("document.querySelector('#operation-form [name=debit]').parentElement.firstChild.textContent"),"Категория расхода");
+        assert.deepEqual((await options("debit")).filter(Boolean),[]);
+        await run(source=>{
+            const form=document.querySelector("#operation-form");
+            form.elements.credit.value=source;
+            form.elements.credit.dispatchEvent(new Event("change",{bubbles:true}));
+        },source);
+        assert.ok((await options("debit")).includes(expense)&&!(await options("debit")).includes(debt));
+        await run(()=>{
+            const mode=document.querySelector("#operation-form [name=kind]");
+            mode.value="advanced";
+            mode.dispatchEvent(new Event("change",{bubbles:true}));
+        });
         assert.ok((await options("credit")).includes(usd)&&(await options("debit")).includes(debt));
         assert.equal(await b.evaluate("document.querySelector('#operation-context').hidden"),true);
         assert.equal((await api("/export")).operations.length,before.operations.length+2);
+        await update({kind:"expense",label:"Продукты",credit:source,debit:"new-category",category_label:"Еда",amount:"25,50"});
+        await status("Операция записана.");
+        const category=(await api("/accounts")).find(a=>a.label==="Еда"&&a.kind==="expense");
+        assert.equal(category.balance,"25.50");
+        const posted=(await api("/operations")).find(o=>o.label==="Продукты");
+        assert.equal(posted.entries.find(e=>e.account_id===source).unmatched_amount,"25.50");
+        const transfer=(await api("/operations")).find(o=>o.entries.some(e=>e.account_id===source&&e.amount==="-20.01"));
+        const planInput={due_on:day,account_id:source,amount:"-50",occurrences:1};
+        await api("/plans",{...planInput,label:"План на продукты"});
+        await api("/plans",{...planInput,label:"Другой план"});
+        const plans=await api("/plans");
+        const plan=plans.find(p=>p.label==="План на продукты"), other=plans.find(p=>p.label==="Другой план");
+        await b.navigate(origin+"/cabinet/ledger","Boolean(document.querySelector('#plan-"+plan.id+" button'))");
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),0);
+        const openMatch=which=>run(which=>document.querySelector("#plan-"+which+" button[aria-expanded=false]").click(),which);
+        await openMatch(plan.id);
+        assert.match(await b.evaluate("document.querySelector('#operation-rows tr td').textContent"),/^\d{2}\.\d{2}\.\d{4}$/);
+        const changeFact=(which,id)=>run((which,id)=>{
+            const form=document.querySelector("#plan-"+which+" form");
+            form.elements.operation_id.value=id;
+            form.elements.operation_id.dispatchEvent(new Event("change",{bubbles:true}));
+            return form.elements.amount.value;
+        },which,id);
+        assert.equal(await changeFact(plan.id,transfer.id),"20.01","Choosing another fact recalculates the safe amount");
+        assert.equal(await changeFact(plan.id,posted.id),"25.50","A 50 ₽ plan gets no more than the 25.50 ₽ fact");
+        await run(id=>document.querySelector("#plan-"+id+" form").requestSubmit(),plan.id);
+        await status("Операция связана с планом.");
+        const factAfter=(await api("/operations")).find(o=>o.id===posted.id).entries.find(e=>e.account_id===source);
+        assert.equal(Number(factAfter.unmatched_amount),0);
+        assert.deepEqual(factAfter.matched_plan_ids,[plan.id]);
+        const stillOffered=(which,id)=>run((which,id)=>[...document.querySelector("#plan-"+which+" select").options].some(o=>o.value===id),which,id);
+        await openMatch(plan.id);
+        assert.equal(await stillOffered(plan.id,posted.id),false);
+        await openMatch(other.id);
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),1);
+        assert.equal(await stillOffered(other.id,posted.id),false,"An exhausted fact is not available even to another plan");
+        assert.equal((await api("/plans")).find(p=>p.id===plan.id).remaining,"24.50");
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}
 }

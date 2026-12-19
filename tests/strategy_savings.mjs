@@ -101,7 +101,7 @@ const saved=await send(path,{...selection,include_savings_interest:true,save_id,
 const historical=await get(path+"/saved/"+save_id);
 assert.deepEqual(historical.result.variants,saved.variants);
 await get(path+"/saved/"+save_id,404,other);
-await send(savingsPath,{revision:2,account_id:account,terms:{...terms,payment:"monthly_payout",payout_account_id:payout}});
+await send(savingsPath,{revision:2,account_id:account,terms:{...terms,payment:"monthly_payout",payout_account_id:payout,include_interest_in_calendar:true}});
 await send(path,{...selection,include_savings_interest:true},422);
 const external={...selection,extra_accounts:[payout]};
 const manual={date:firstMonth,from_account:account,to_account:payout,amount:"3650"};
@@ -115,7 +115,11 @@ for(let i=0;i<withInterest.variants.length;i++){
     assert.equal(cents(row.account_forecasts[1].closing.RUB),cents(noInterest.variants[i].account_forecasts[1].closing.RUB)+cents(row.savings[0].added_interest));
     assert.equal(row.savings[0].credits[0].manual_plan,false);
 }
-await send("/plans",{account_id:payout,due_on:firstMonth,label:"Ручная выплата процентов",amount:"20.01"});
+await send("/plans",{account_id:payout,due_on:firstMonth,label:"Зарплата",amount:"1000"});
+const salaryWithout=await send(path,transfers);
+const salaryWith=await send(path,{...transfers,include_savings_interest:true});
+verify(salaryWith,salaryWithout,false);
+await send("/plans",{account_id:payout,due_on:firstMonth,label:"Ручная выплата процентов",amount:"20.01",savings_interest_for:account});
 const manualBefore=await get("/export");
 const manualWithout=await send(path,transfers);
 const manualWith=await send(path,{...transfers,include_savings_interest:true});

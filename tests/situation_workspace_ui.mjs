@@ -61,7 +61,7 @@ for(const width of [375,1440]){
         await api("/register",{login,password},201);
         const me=(await api("/people")).find(row=>row.is_self).id;
         await b.navigate(origin+"/cabinet?workspace-test=1#situations",visible("#situation-edit"));
-        await submit("#situation-edit",{label:"Квартиры через залог",description:"",starts_on:date});
+        await submit("#situation-edit",{label:"Квартиры через залог",starts_on:date});
         await wait(visible("#situation-tiles"),"Created empty situation");
         const id=(await api("/situations")).situations[0].id,path="/situations/"+id;
         assert.equal((await api(path)).members.length,0);

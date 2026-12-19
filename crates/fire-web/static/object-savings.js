@@ -132,10 +132,54 @@ export async function showSavings(object,people,api,report,reload) {
       note.hidden=false;note.textContent="Движения со сроком сегодня или раньше учитываются в начислении после фактического исполнения.";
     }
     const target=payoutNames.get(model.forecast.payout_account_id);
-    $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>row([
-      credit.date,formatMoney(credit.interest),
-      credit.manual_plan?"В календаре есть ручное поступление":credit.capitalized?"Капитализация":target?"Выплата на "+target:"Отдельная выплата"
-    ])));
+    $("savings-future-rows").replaceChildren(...model.forecast.credits.map(credit=>{
+      const line=row([credit.date,formatMoney(credit.interest),
+        credit.manual_plan?"Учтён отдельный план процентов":credit.capitalized?"Капитализация":target?"Выплата на "+target:"Отдельная выплата"]);
+      if(!object.archived&&model.terms.include_interest_in_calendar&&model.forecast.payout_account_id
+        &&!credit.manual_plan&&Number(credit.interest.amount)>0){
+        const details=document.createElement("details"), summary=document.createElement("summary");
+        summary.textContent="Указать сумму банка";
+        const edit=document.createElement("form"), label=document.createElement("label"), amount=document.createElement("input");
+        edit.className="stack";
+        label.textContent="Сумма из банка";amount.required=true;amount.inputMode="decimal";amount.value=credit.interest.amount;
+        label.append(amount);
+        const submit=document.createElement("button");submit.type="submit";submit.className="secondary";
+        submit.textContent="Заменить прогноз";
+        edit.append(label,submit);
+        edit.onsubmit=async event=>{
+          event.preventDefault();submit.disabled=true;
+          try{
+            await api("/plans",{account_id:model.forecast.payout_account_id,due_on:credit.date,
+              label:"Проценты по плану · "+object.label.slice(0,120),amount:decimal(amount.value),
+              savings_interest_for:model.account.id});
+            data=await api(path+"?through="+encodeURIComponent(model.through));
+            if(active()){render(data);report("Сумма процентов в прогнозе обновлена. Фактический остаток не изменён.");}
+          }catch(error){if(active())report(error.message,true);}
+          finally{submit.disabled=false;}
+        };
+        details.append(summary,edit);
+        if(credit.existing_plans?.length){
+          const existing=document.createElement("form"), choice=document.createElement("label"), pick=document.createElement("select"), link=document.createElement("button");
+          existing.className="stack";choice.textContent="Проценты уже внесены в план?";
+          pick.required=true;pick.append(new Option("Выбрать поступление",""),...credit.existing_plans.map(plan=>
+            new Option(plan.label+" · "+formatMoney(plan.amount),plan.id)));
+          choice.append(pick);link.type="submit";link.className="secondary";link.textContent="Использовать существующий план";
+          existing.append(choice,link);
+          existing.onsubmit=async event=>{
+            event.preventDefault();link.disabled=true;
+            try{
+              await api("/plans/"+encodeURIComponent(pick.value)+"/savings-interest",{savings_interest_for:model.account.id});
+              data=await api(path+"?through="+encodeURIComponent(model.through));
+              if(active()){render(data);report("Проценты связаны с существующим планом. Второе поступление не добавлено.");}
+            }catch(error){if(active())report(error.message,true);}
+            finally{link.disabled=false;}
+          };
+          details.append(existing);
+        }
+        line.lastElementChild.append(details);
+      }
+      return line;
+    }));
   }
   render(data);
   form.onsubmit=async event=>{

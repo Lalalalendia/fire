@@ -1,5 +1,6 @@
 import {loanTools} from "./loan-tools.js";
 import {mountPortfolioEditor} from "./portfolio-editor.js";
+import {mountBondWorkspace} from "./bond-workspace.js";
 import {ofzTools, mountOfzImport} from "./ofz-tools.js";
 import {mountCalculatorCatalog, arrangeCalculatorFields, arrangeCalendar, calculatorOverview} from "./calculator-ui.js";
 
@@ -13,6 +14,7 @@ let signedIn=false;
 let portfolioDraft;
 let portfolioReady;
 let refreshPortfolioEditor;
+let refreshBondWorkspace=()=>{};
 let inputRevision=0;
 const calculatorDrafts=new Map();let activeTool;
 let refreshCatalog=()=>{},refreshFields=()=>{},refreshCalendar=()=>{};
@@ -142,7 +144,7 @@ const tools = {
   portfolio: {
     fields:[
       ["as_of","Дата оценки","date","2026-12-03"],
-      ["trades","Операции · дата;счёт;бумага;buy/sell/income/expense;количество;цена или сумма;комиссия;валюта (необязательно)",
+      ["trades","Операции · дата;счёт;бумага;buy/buy_total/sell/income/expense/opening/opening_unknown/redemption/amortization;количество или доля;цена или сумма;комиссия;валюта (необязательно)",
        "textarea","2026-12-01;Основной;OFZ;buy;10;960;30\n2026-12-02;Основной;OFZ;income;0;135;0\n2026-12-03;Другой;OFZ;buy;1;965;2"],
       ["marks","Оценки · бумага;дата;цена;валюта (необязательно)","textarea","OFZ;2026-12-03;980",true],
     ],
@@ -156,7 +158,8 @@ const tools = {
       return [
         figures([["Реализованный результат",totals(r.realized_by_currency)],
           ["Оценка позиций с ценой",totals(r.valued_market_by_currency)],["Позиций без оценки",String(r.missing_marks)]]),
-        notice("Себестоимость списывается по средней цене. Для дохода и расхода укажите количество 0 и общую денежную сумму."),
+        notice("Себестоимость списывается по средней цене. Для дохода и расхода укажите количество 0 и общую денежную сумму. Начальная позиция: opening — общая себестоимость, opening_unknown — неизвестная себестоимость (цена и комиссия 0). Buy_total — количество и общая стоимость бумаг с НКД, комиссия отдельно. Redemption — количество списанных облигаций и выплата на бумагу; amortization — доля оставшегося номинала (0–1) и общая выплата номинала без купона."),
+        ...(r.unknown_realized_currencies?.length?[notice("Реализованный результат не определён: "+r.unknown_realized_currencies.join(", "))]:[]),
         table("Позиции по счетам",["Счёт","Бумага","Количество","Себестоимость","Оценка","Дата оценки","Переоценка","Реализовано"],
           r.positions.map(p=>[p.account,p.instrument,p.quantity,format(p.cost),format(p.market_value),p.mark_date??"—",format(p.unrealized),format(p.net_realized)])),
       ];
@@ -258,6 +261,7 @@ function renderFields() {
   };
   refreshFields=arrangeCalculatorFields(kind.value,fields,inputs.map(renderField));
   if(kind.value==="portfolio")refreshPortfolioEditor=mountPortfolioEditor(form,fields);
+  refreshBondWorkspace();
   if(kind.value==="ofz-strategies")mountOfzImport(form,fields,{node,getRevision:()=>inputRevision,isCurrent:()=>kind.value==="ofz-strategies"});
   if(tool.calendarFields) {
     const calendar=node("details","");
@@ -427,6 +431,7 @@ const requestedTool=new URLSearchParams(location.search).get("tool");
 if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
 if (new URLSearchParams(location.search).has("portfolio")) kind.value="portfolio";
 refreshCatalog=mountCalculatorCatalog(form);
+refreshBondWorkspace=mountBondWorkspace(form,()=>portfolioDraft);
 renderFields();
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
@@ -445,6 +450,7 @@ if (portfolioId) {
     portfolioSave.elements.label.value=portfolioDraft.label;
     summary.replaceChildren(...calculatorOverview("portfolio",portfolioDraft.result,format,portfolioDraft.input),...tools.portfolio.render(portfolioDraft.result));
     portfolioReady=portfolioDraft.input;
+    refreshBondWorkspace();
     showSave();
   }).catch(error=>{status.dataset.error="";status.textContent=error.message;});
 }
@@ -471,6 +477,7 @@ portfolioSave.addEventListener("submit",async event=>{
     if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
     if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
     portfolioDraft={...request,revision:result.revision};
+    refreshBondWorkspace();
     status.textContent="Портфель сохранён в кабинете.";
   } catch(error) {status.dataset.error="";status.textContent=error.message;}
   finally {button.disabled=false;}

@@ -1,4 +1,6 @@
+mod bonds;
 mod cash_binding;
+mod mortgage;
 mod posting;
 mod reconciliation;
 
@@ -16,8 +18,14 @@ use super::{ApiError, Cabinet, auth, label};
 
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
+        .merge(bonds::routes())
+        .merge(mortgage::routes())
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/cash-account",
+            axum::routing::post(cash_binding::attach),
+        )
         .route(
             "/api/v1/cabinet/portfolios/{id}/ledger",
             get(reconciliation::list),

@@ -6,9 +6,13 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::loan::annuity;
+use crate::loan_calendar::PaymentDates;
 use crate::money::{check_amount, check_rate, round_money};
-use crate::ofz_inventory::{Inventory, Issue, prepare_issues};
-use crate::{CalculationError, Currency, Money, OfzHolding, OfzIssue, OfzReceipt, OfzTrade};
+use crate::mortgage_loan::DatedMortgage;
+use crate::ofz_inventory::{Inventory, Issue, OpeningHolding, prepare_issues};
+use crate::{
+    CalculationError, Currency, DatedLoanTerms, Money, OfzHolding, OfzIssue, OfzReceipt, OfzTrade,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OfzStrategyInput {
@@ -84,6 +88,10 @@ pub struct OfzStrategyResult {
     pub calculation_version: &'static str,
     pub scheduled_payment: Money,
     pub normal_budget: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_principal: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_accrued_interest: Option<Money>,
     pub paths: Vec<OfzStrategyPath>,
 }
 
@@ -97,6 +105,10 @@ struct Prepared {
     dates: Vec<NaiveDate>,
     changes: BTreeMap<u32, Decimal>,
     issues: Vec<Issue>,
+    loan_dates: Option<Vec<PaymentDates>>,
+    opening_cash: Decimal,
+    opening_loan: Option<(Decimal, Money)>,
+    opening: Vec<OpeningHolding>,
 }
 
 fn invalid(field: &'static str) -> CalculationError {
@@ -104,7 +116,12 @@ fn invalid(field: &'static str) -> CalculationError {
 }
 
 impl Prepared {
-    fn new(input: &OfzStrategyInput) -> Result<Self, CalculationError> {
+    fn new(
+        input: &OfzStrategyInput,
+        loan: Option<&DatedLoanTerms>,
+        opening_cash: Money,
+        opening: &[OpeningHolding],
+    ) -> Result<Self, CalculationError> {
         let c = input.principal.currency;
         if c != Currency::Rub
             || !(1..=600).contains(&input.loan_months)
@@ -118,20 +135,55 @@ impl Prepared {
         let reserve = input.reserve.checked(c, "резерв")?;
         check_rate(input.annual_percent, 200, "ставка кредита")?;
         let rate = input.annual_percent / Decimal::from(1200);
-        let payment = annuity(
-            principal,
-            std::iter::repeat_n(rate, input.loan_months as usize),
-        );
+        let (payment, dates, loan_dates, opening_loan) = if let Some(loan) = loan {
+            let contract = loan.calendar.dates(
+                loan.issued_on,
+                loan.first_payment,
+                loan.payment_day,
+                loan.months,
+            )?;
+            let offset = contract.partition_point(|date| date.debit <= input.start);
+            if offset == contract.len() {
+                return Err(invalid("сценарий после окончания договорного срока"));
+            }
+            let count = loan.months.max(offset as u32 + input.horizon_months);
+            if count > 600 {
+                return Err(invalid("общий календарь кредита до 600 месяцев"));
+            }
+            let all_dates =
+                loan.calendar
+                    .dates(loan.issued_on, loan.first_payment, loan.payment_day, count)?;
+            if all_dates.iter().any(|d| d.debit != d.accrual_through) {
+                return Err(invalid("раздельные даты начисления и списания"));
+            }
+            let dates = all_dates
+                .iter()
+                .skip(offset)
+                .take(input.horizon_months as usize)
+                .map(|date| date.debit)
+                .collect();
+            let mut state = DatedMortgage::new(loan, &contract)?;
+            let opening_loan = Some((state.balance().0, state.opening_interest()));
+            let payment = state.prepare(0)?.0;
+            (payment, dates, Some(contract), opening_loan)
+        } else {
+            let payment = annuity(
+                principal,
+                std::iter::repeat_n(rate, input.loan_months as usize),
+            );
+            let dates = (1..=input.horizon_months)
+                .map(|month| {
+                    input
+                        .start
+                        .checked_add_months(Months::new(month))
+                        .ok_or_else(|| invalid("дата платежа"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            (payment, dates, None, None)
+        };
         let budget = payment + extra;
         check_amount(budget, "месячный бюджет")?;
-        let dates = (1..=input.horizon_months)
-            .map(|month| {
-                input
-                    .start
-                    .checked_add_months(Months::new(month))
-                    .ok_or_else(|| invalid("дата платежа"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let opening_cash = opening_cash.checked(c, "начальные свободные деньги")?;
         let issues = prepare_issues(&input.issues, c, &dates, input.start)?;
         let mut changes = BTreeMap::new();
         if input.budget_changes.len() > dates.len() {
@@ -156,6 +208,10 @@ impl Prepared {
             dates,
             changes,
             issues,
+            loan_dates,
+            opening_cash,
+            opening_loan,
+            opening: opening.to_vec(),
         })
     }
 
@@ -167,7 +223,21 @@ impl Prepared {
 pub fn compare_ofz_strategies(
     input: &OfzStrategyInput,
 ) -> Result<OfzStrategyResult, CalculationError> {
-    let p = Prepared::new(input)?;
+    compare_with_opening(
+        input,
+        None,
+        Money::new(Decimal::ZERO, input.principal.currency),
+        &[],
+    )
+}
+
+pub(crate) fn compare_with_opening(
+    input: &OfzStrategyInput,
+    loan: Option<&DatedLoanTerms>,
+    opening_cash: Money,
+    opening: &[OpeningHolding],
+) -> Result<OfzStrategyResult, CalculationError> {
+    let p = Prepared::new(input, loan, opening_cash, opening)?;
     let paths = [
         OfzStrategyKind::Prepay,
         OfzStrategyKind::Invest,
@@ -175,14 +245,30 @@ pub fn compare_ofz_strategies(
         OfzStrategyKind::Mixed,
     ]
     .into_iter()
-    .map(|kind| simulate(input, &p, kind))
+    .map(|kind| simulate(input, &p, loan, kind))
     .collect::<Result<Vec<_>, _>>()?;
     Ok(OfzStrategyResult {
-        calculation_version: "ofz-dated-v1",
+        calculation_version: if loan.is_some() {
+            "bond-mortgage-dated-v1"
+        } else {
+            "ofz-dated-v1"
+        },
         scheduled_payment: p.money(p.payment),
         normal_budget: p.money(p.budget),
+        opening_principal: p.opening_loan.map(|(principal, _)| p.money(principal)),
+        opening_accrued_interest: p.opening_loan.map(|(_, interest)| interest),
         paths,
     })
+}
+
+pub(crate) fn project_invest_with_opening(
+    input: &OfzStrategyInput,
+    loan: &DatedLoanTerms,
+    opening_cash: Money,
+    opening: &[OpeningHolding],
+) -> Result<OfzStrategyPath, CalculationError> {
+    let p = Prepared::new(input, Some(loan), opening_cash, opening)?;
+    simulate(input, &p, Some(loan), OfzStrategyKind::Invest)
 }
 
 fn credit_receipts(
@@ -205,6 +291,7 @@ fn credit_receipts(
 fn simulate(
     input: &OfzStrategyInput,
     p: &Prepared,
+    loan: Option<&DatedLoanTerms>,
     kind: OfzStrategyKind,
 ) -> Result<OfzStrategyPath, CalculationError> {
     let zero = Decimal::ZERO;
@@ -217,12 +304,18 @@ fn simulate(
         kind,
         OfzStrategyKind::AccumulateAndClose | OfzStrategyKind::Mixed
     );
-    let mut inventory = Inventory::new(&p.issues, p.c);
-    let mut debt = p.principal;
-    let mut cash = zero;
+    let mut inventory = Inventory::new(&p.issues, p.c, &p.opening)?;
+    let mut dated = match (loan, p.loan_dates.as_deref()) {
+        (Some(terms), Some(dates)) => Some(DatedMortgage::new(terms, dates)?),
+        _ => None,
+    };
+    let (mut debt, mut carried_interest) = dated
+        .as_ref()
+        .map_or((p.principal, zero), DatedMortgage::balance);
+    let mut cash = p.opening_cash;
     let mut reserve = p.reserve;
     let mut previous = input.start;
-    let mut closed_month = debt.is_zero().then_some(0);
+    let mut closed_month = (debt + carried_interest).is_zero().then_some(0);
     let mut first_shortfall = None;
     let mut rows = Vec::with_capacity(p.dates.len());
     for (index, &date) in p.dates.iter().enumerate() {
@@ -231,12 +324,17 @@ fn simulate(
         let budget = p.changes.get(&month).copied().unwrap_or(p.budget);
         let mut receipts = inventory.receipts(previous, date, false);
         let coupons_before = credit_receipts(&mut cash, &receipts)?;
-        let interest = round_money(debt * p.rate);
-        let obligation = debt + interest;
-        let due = if month >= input.loan_months {
-            obligation
+        let (due, interest) = if let Some(state) = dated.as_mut() {
+            state.prepare(index)?
         } else {
-            p.payment.min(obligation)
+            let interest = round_money(debt * p.rate);
+            let obligation = debt + interest;
+            let due = if month >= input.loan_months {
+                obligation
+            } else {
+                p.payment.min(obligation)
+            };
+            (due, interest)
         };
         let from_budget = budget.min(due);
         let need = due - from_budget;
@@ -252,8 +350,13 @@ fn simulate(
         cash -= from_cash;
         let paid = from_budget + from_cash;
         let shortfall = due - paid;
-        let unpaid_interest = (interest - paid).max(zero);
-        debt -= (paid - interest).max(zero);
+        if let Some(state) = dated.as_mut() {
+            state.settle(paid)?;
+            (debt, carried_interest) = state.balance();
+        } else {
+            carried_interest = (interest - paid).max(zero);
+            debt -= (paid - interest).max(zero);
+        }
         let mut extra = zero;
         let mut coupon_prepayment = zero;
         let mut payoff = zero;
@@ -263,27 +366,60 @@ fn simulate(
             let coupons_after = credit_receipts(&mut cash, &same_day)?;
             receipts.extend(same_day);
             let available = budget - from_budget;
-            extra = debt.min(round_money(available * share));
-            debt -= extra;
+            let balance = debt
+                + if dated.is_some() {
+                    carried_interest
+                } else {
+                    zero
+                };
+            extra = balance.min(round_money(available * share));
+            if let Some(state) = dated.as_mut() {
+                state.prepay(index, date, extra)?;
+                (debt, carried_interest) = state.balance();
+            } else {
+                debt -= extra;
+            }
             cash += available - extra;
             if kind == OfzStrategyKind::Mixed && input.mixed_coupons_to_loan {
                 // Never use new external budget in place of already spent coupon cash.
                 let coupon_cash = (coupons_before - from_cash).max(zero) + coupons_after;
-                coupon_prepayment = debt.min(cash).min(coupon_cash);
+                let balance = debt
+                    + if dated.is_some() {
+                        carried_interest
+                    } else {
+                        zero
+                    };
+                coupon_prepayment = balance.min(cash).min(coupon_cash);
                 cash -= coupon_prepayment;
-                debt -= coupon_prepayment;
+                if let Some(state) = dated.as_mut() {
+                    state.prepay(index, date, coupon_prepayment)?;
+                    (debt, carried_interest) = state.balance();
+                } else {
+                    debt -= coupon_prepayment;
+                }
             }
+            let balance = debt
+                + if dated.is_some() {
+                    carried_interest
+                } else {
+                    zero
+                };
             if auto_close
-                && debt > zero
-                && cash + inventory.available_sale(month, date, false) >= debt
+                && balance > zero
+                && cash + inventory.available_sale(month, date, false) >= balance
             {
-                let need = (debt - cash).max(zero);
+                payoff = balance;
+                let need = (payoff - cash).max(zero);
                 trades.extend(inventory.sell(month, date, false, need, &mut cash));
-                payoff = debt;
                 cash -= payoff;
-                debt = zero;
+                if let Some(state) = dated.as_mut() {
+                    state.prepay(index, date, payoff)?;
+                    (debt, carried_interest) = state.balance();
+                } else {
+                    debt = zero;
+                }
             }
-            if debt.is_zero() {
+            if debt.is_zero() && (dated.is_none() || carried_interest.is_zero()) {
                 closed_month.get_or_insert(month);
             }
             trades.extend(inventory.buy(month, date, &mut cash));
@@ -295,9 +431,10 @@ fn simulate(
             .iter()
             .try_fold(zero, |sum, h| h.market_value.map(|m| sum + m.amount));
         let liquid = cash + inventory.available_sale(month, date, shortfall > zero);
-        let net = market.map(|v| v + cash + reserve - debt - unpaid_interest);
+        let net = market.map(|v| v + cash + reserve - debt - carried_interest);
         for amount in [
             debt,
+            carried_interest,
             interest,
             cash,
             reserve,
@@ -325,7 +462,7 @@ fn simulate(
             payoff: p.money(payoff),
             reserve_draw: p.money(reserve_draw),
             debt: p.money(debt),
-            unpaid_interest: p.money(unpaid_interest),
+            unpaid_interest: p.money(carried_interest),
             cash: p.money(cash),
             reserve: p.money(reserve),
             shortfall: p.money(shortfall),

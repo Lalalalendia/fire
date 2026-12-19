@@ -1,6 +1,12 @@
 #![forbid(unsafe_code)]
 
 mod bond;
+mod bond_coverage;
+mod bond_definition;
+mod bond_income;
+mod bond_mortgage;
+mod bond_order;
+mod bond_target;
 mod cashflow;
 mod combined_financing;
 mod comparison;
@@ -28,6 +34,7 @@ mod margin;
 mod margin_scenario;
 mod money;
 mod monthly_strategy;
+mod mortgage_loan;
 mod ofz_inventory;
 mod ofz_strategy;
 mod portfolio;
@@ -38,6 +45,26 @@ mod statement_debt;
 mod utility;
 
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
+pub use bond_coverage::{
+    BondCoverageCandidate, BondCoverageComparison, BondCoverageGoal, BondCoverageInput,
+    BondCoveragePrice, BondCoverageResult, compare_bond_coverage,
+    compare_bond_coverage_with_ratios, solve_bond_coverage,
+};
+pub use bond_definition::{
+    BondCoupon, BondCouponInterval, BondDefinition, BondPayment, BondPaymentAmounts,
+    BondPaymentOverride, BondPaymentSource, BondPurchaseInput, BondPurchasePreview, BondSchedule,
+    BondScheduleRequest, BondScheduleTerms, BondScheduledPayment, build_bond_schedule,
+    preview_bond_purchase,
+};
+pub use bond_income::{
+    BondIncomeDay, BondIncomeDefinition, BondIncomeHolding, BondIncomeInput, BondIncomePosition,
+    BondIncomeProjection, BondIncomeStatus, project_bond_income,
+};
+pub use bond_mortgage::{
+    BondMortgageInput, BondMortgageIssue, BondMortgageWithholding, compare_bond_mortgage,
+};
+pub use bond_order::{BondOrder, BondOrderInput, BondOrderSize, calculate_bond_order};
+pub use bond_target::{BondTargetInput, BondTargetResult, solve_bond_target};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,

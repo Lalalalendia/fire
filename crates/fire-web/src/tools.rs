@@ -9,10 +9,21 @@ use fire_core::{
     calculate_loan_payoff, calculate_margin, calculate_portfolio, cash_ladder, dated_loan_schedule,
     search_allocations,
 };
+use fire_core::{BondCoverageInput, solve_bond_coverage};
+use fire_core::{BondIncomeInput, project_bond_income};
+use fire_core::{BondMortgageInput, compare_bond_mortgage};
+use fire_core::{BondOrderInput, calculate_bond_order};
+use fire_core::{
+    BondPurchaseInput, BondScheduleRequest, build_bond_schedule, preview_bond_purchase,
+};
+use fire_core::{BondTargetInput, solve_bond_target};
 use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
 use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;
 use serde_json::json;
+use tokio::sync::Semaphore;
+
+pub(crate) static BOND_SCENARIO_SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) fn routes() -> Router {
     Router::new()
@@ -32,6 +43,33 @@ pub(crate) fn routes() -> Router {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
                     include_str!("../static/portfolio-editor.js"),
+                )
+            }),
+        )
+        .route(
+            "/bond-workspace.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-workspace.js"),
+                )
+            }),
+        )
+        .route(
+            "/bond-ui-common.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-ui-common.js"),
+                )
+            }),
+        )
+        .route(
+            "/bond-mortgage-ui.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-mortgage-ui.js"),
                 )
             }),
         )
@@ -101,6 +139,62 @@ pub(crate) fn routes() -> Router {
             }),
         )
         .route(
+            "/api/v1/tools/bond-schedule",
+            post(
+                |input: Result<Json<BondScheduleRequest>, JsonRejection>| async move {
+                    calculation(input, |input| build_bond_schedule(&input))
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-purchase-preview",
+            post(
+                |input: Result<Json<BondPurchaseInput>, JsonRejection>| async move {
+                    calculation(input, preview_bond_purchase)
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-target",
+            post(
+                |input: Result<Json<BondTargetInput>, JsonRejection>| async move {
+                    bounded_bond_scenario(input, solve_bond_target).await
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-coverage",
+            post(
+                |input: Result<Json<BondCoverageInput>, JsonRejection>| async move {
+                    bounded_bond_scenario(input, solve_bond_coverage).await
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-mortgage",
+            post(
+                |input: Result<Json<BondMortgageInput>, JsonRejection>| async move {
+                    bounded_bond_scenario(input, compare_bond_mortgage).await
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-order",
+            post(
+                |input: Result<Json<BondOrderInput>, JsonRejection>| async move {
+                    calculation(input, calculate_bond_order)
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-income",
+            post(
+                |input: Result<Json<BondIncomeInput>, JsonRejection>| async move {
+                    calculation(input, |input| project_bond_income(&input))
+                },
+            ),
+        )
+        .route(
             "/api/v1/tools/margin",
             post(
                 |input: Result<Json<MarginInput>, JsonRejection>| async move {
@@ -140,6 +234,32 @@ pub(crate) fn routes() -> Router {
                 },
             ),
         )
+}
+
+async fn bounded_bond_scenario<Input, Output>(
+    input: Result<Json<Input>, JsonRejection>,
+    calculate: impl FnOnce(Input) -> Result<Output, CalculationError> + Send + 'static,
+) -> Response
+where
+    Input: Send + 'static,
+    Output: Serialize,
+{
+    let Ok(slot) = BOND_SCENARIO_SLOTS.try_acquire() else {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error":"Расчёт занят. Повторите запрос позже."})),
+        )
+            .into_response();
+    };
+    match tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        calculation(input, calculate)
+    })
+    .await
+    {
+        Ok(response) => response,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn calculation<Input, Output: Serialize>(

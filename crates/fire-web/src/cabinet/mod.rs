@@ -204,6 +204,7 @@ pub(super) enum ApiError {
     Conflict,
     NotFound,
     Busy,
+    ScenarioBusy,
     Source,
     Internal,
 }
@@ -247,6 +248,10 @@ impl IntoResponse for ApiError {
             Self::Busy => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "Повторите вход позже.".into(),
+            ),
+            Self::ScenarioBusy => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Расчёт занят. Повторите запрос позже.".into(),
             ),
             Self::Source => (
                 StatusCode::BAD_GATEWAY,
@@ -383,6 +388,8 @@ async fn export(State(cabinet): State<Cabinet>, headers: HeaderMap) -> Result<Re
             'schedule_bindings', (SELECT coalesce(jsonb_agg(to_jsonb(s) - 'profile_id' ORDER BY s.object_id), '[]') FROM financial_schedule_bindings s WHERE profile_id = $1),
             'object_valuations', (SELECT coalesce(jsonb_agg((to_jsonb(v) - 'profile_id') || jsonb_build_object('amount',amount::text) ORDER BY v.object_id,v.valued_on), '[]') FROM financial_object_valuations v WHERE profile_id = $1),
             'property_bills', (SELECT coalesce(jsonb_agg((to_jsonb(b) - 'profile_id' - 'request') || jsonb_build_object('amount',amount::text,'computed_amount',computed_amount::text) ORDER BY b.id), '[]') FROM financial_property_bills b WHERE profile_id = $1)
+        ) || jsonb_build_object(
+            'bond_definitions', (SELECT coalesce(jsonb_agg(to_jsonb(b) - 'profile_id' ORDER BY b.id,b.revision), '[]') FROM private_bond_definitions b WHERE profile_id=$1)
         )",
     ).bind(owner).fetch_one(&mut *tx).await?;
     tx.commit().await?;

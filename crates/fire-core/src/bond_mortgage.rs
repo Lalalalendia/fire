@@ -62,7 +62,12 @@ pub fn compare_bond_mortgage(
     let start = input.loan.as_of.unwrap_or(input.loan.issued_on);
     let c = input.loan.principal.currency;
     crate::money::check_horizon(input.loan.issued_on, start)?;
-    if input.loan.prepayments.iter().any(|event| event.date > start) {
+    if input
+        .loan
+        .prepayments
+        .iter()
+        .any(|event| event.date > start)
+    {
         return Err(invalid("будущий досрочный взнос"));
     }
     if input.issues.len() > 16 || input.holdings.len() > 3_000 {

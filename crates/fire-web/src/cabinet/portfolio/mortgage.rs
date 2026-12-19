@@ -124,9 +124,7 @@ async fn sources(
     let mut loan: DatedLoanTerms =
         serde_json::from_value(settings["terms"].clone()).map_err(|_| ApiError::Internal)?;
     let as_of = requested_date.unwrap_or(loan.issued_on);
-    if as_of < loan.issued_on
-        || (as_of > loan.issued_on && as_of > Utc::now().date_naive())
-    {
+    if as_of < loan.issued_on || (as_of > loan.issued_on && as_of > Utc::now().date_naive()) {
         return Err(bad("Дата сценария вне подтверждаемого периода кредита."));
     }
     if as_of > loan.issued_on && portfolio.0.as_of < as_of {

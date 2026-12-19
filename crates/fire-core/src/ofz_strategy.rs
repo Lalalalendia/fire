@@ -150,12 +150,9 @@ impl Prepared {
             if count > 600 {
                 return Err(invalid("общий календарь кредита до 600 месяцев"));
             }
-            let all_dates = loan.calendar.dates(
-                loan.issued_on,
-                loan.first_payment,
-                loan.payment_day,
-                count,
-            )?;
+            let all_dates =
+                loan.calendar
+                    .dates(loan.issued_on, loan.first_payment, loan.payment_day, count)?;
             if all_dates.iter().any(|d| d.debit != d.accrual_through) {
                 return Err(invalid("раздельные даты начисления и списания"));
             }

@@ -40,10 +40,18 @@ pub(super) async fn verify(
     let schedule =
         dated_loan_schedule(loan.clone()).map_err(|error| ApiError::Bad(error.to_string()))?;
     let mut expected = BTreeMap::<NaiveDate, Decimal>::new();
-    for row in schedule.payments.iter().filter(|row| row.payment.date <= as_of) {
+    for row in schedule
+        .payments
+        .iter()
+        .filter(|row| row.payment.date <= as_of)
+    {
         *expected.entry(row.payment.date).or_default() += row.payment.payment.amount;
     }
-    for row in schedule.prepayments.iter().filter(|row| row.allocation.date <= as_of) {
+    for row in schedule
+        .prepayments
+        .iter()
+        .filter(|row| row.allocation.date <= as_of)
+    {
         let p = &row.allocation;
         *expected.entry(p.date).or_default() += p.amount.amount - p.excess.amount;
     }
@@ -66,7 +74,8 @@ pub(super) async fn verify(
     .await?;
     let mut actual = BTreeMap::<NaiveDate, Decimal>::new();
     for (date, amount, generated, matched_on_date, matched) in rows {
-        if !generated || amount >= Decimal::ZERO || -amount != matched || matched != matched_on_date {
+        if !generated || amount >= Decimal::ZERO || -amount != matched || matched != matched_on_date
+        {
             return Err(bad());
         }
         *actual.entry(date).or_default() -= amount;

@@ -19,9 +19,10 @@ export function mountSavedMortgage(getPortfolio,run){
     const l=el("label",title),n=el(type==="select"?"select":"input");n.id="bond-mortgage-"+key;
     if(type==="select")n.append(...choices.map(([v,t])=>new Option(t,v)));
     else n.type=type;
-    if(type==="checkbox")n.checked=value===true;
-    else n.value=value;
-    l.append(n);fields[key]=n;return l;
+    if(type==="checkbox"){
+      n.checked=value===true;l.className="inline-field";l.replaceChildren(n,el("span",title));
+    }else{n.value=value;l.append(n);}
+    fields[key]=n;return l;
   }
   function clear(){
     snapshot=null;sourceView.replaceChildren();assumptions.replaceChildren();resultView.replaceChildren();
@@ -105,8 +106,8 @@ export function mountSavedMortgage(getPortfolio,run){
   function makeCandidateEditor(section,d,index){
     const box=el("div","","stack"),pick=el("input");
     pick.type="checkbox";pick.id="bond-coverage-pick-"+index;
-    const label=el("label",d.archived?"Выпуск в архиве — только существующие позиции":"Включить выпуск в корзину новых покупок");
-    label.append(pick);pick.disabled=d.archived;
+    const label=el("label","","inline-field");
+    label.append(pick,el("span",d.archived?"Выпуск в архиве — только существующие позиции":"Включить выпуск в корзину новых покупок"));pick.disabled=d.archived;
     const controls=el("div","","stack");controls.hidden=true;
     function control(key,title,value=""){
       const l=el("label",title),n=el("input");n.type="text";n.id="bond-coverage-"+key+"-"+index;n.value=value;l.append(n);controls.append(l);return n;
@@ -199,7 +200,7 @@ export function mountSavedMortgage(getPortfolio,run){
     const name=key=>names.get(key)??key;
     coverageOut.replaceChildren(el("h3","Результат обратного расчёта"),el("p",coverageStatus(r.status)+" · "+r.as_of+" — "+r.through),
       el("p","Платежи ипотеки: "+fmt(r.total_mortgage_payments)+" · целевая сумма купонов: "+fmt(r.target_coupon_total)),
-      el("p","Стоимость дополнительной покупки: "+fmt(r.purchase_cost)+" · остаток отдельного бюджета: "+fmt(r.budget_remaining)),
+      el("p","Стоимость дополнительной покупки: "+fmt(r.purchase_cost)+" · остаток отдельного бюджета: "+(fields.coverage_budget.value.trim()?fmt(r.budget_remaining):"бюджет не ограничен")),
       el("p","Размер корзины: "+r.selected_steps+" шагов; требуется "+(r.required_steps??"недостижимо")+"; доступно "+r.available_steps+"."),
       table(["Показатель","До покупки","После покупки"],[
         ["Чистые купоны",fmt(r.before.net_coupon),fmt(r.after.net_coupon)],

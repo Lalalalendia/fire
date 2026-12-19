@@ -112,12 +112,25 @@ for(const width of [375,1440]){
     }
     await input("bond-mortgage-",{coverage_percent:"100"});
     await click("bond-mortgage-compare_ratios");
+    const geometry=await run(()=>Array.from(document.querySelectorAll("#bond-mortgage input[type=checkbox]"))
+      .filter(n=>n.getClientRects().length&&n.getBoundingClientRect().width>0)
+      .map(n=>({id:n.id,display:getComputedStyle(n.parentElement).display,
+        width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height,
+        caption:n.parentElement.textContent.trim()})));
+    assert.ok(geometry.length>=5);
+    for(const g of geometry){
+      assert.equal(g.display,"flex",g.id);
+      assert.ok(g.width>0&&g.width<=44&&g.height>0&&g.height<=44,g.id+" checkbox dimensions");
+      assert.ok(g.caption.length>0,g.id+" label");
+    }
     await click("bond-coverage-calculate");
     await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Проверенные альтернативы')","Ratio coverage result");
     assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/Новый выпуск для покрытия/);
     assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/Второй выпуск для покрытия/);
     assert.equal(await b.evaluate("document.querySelectorAll('[id^=bond-coverage-variant-]').length"),6);
+    assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/бюджет не ограничен/);
     await b.capture(join(folder,width+"-bond-coverage.png"),"#bond-coverage");
+    await b.capture(join(folder,width+"-bond-coverage-result.png"),"#bond-coverage-result");
     await click("bond-coverage-variant-0");
     await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Результат обратного расчёта') && !document.getElementById('bond-mortgage-compare_ratios').checked && !document.getElementById('bond-coverage-variant-0')","Open full ratio calculation");
     assert.equal(await b.evaluate("Array.from(document.querySelectorAll('[id^=bond-coverage-pick-]')).filter(n=>n.checked).length"),2);
@@ -127,6 +140,7 @@ for(const width of [375,1440]){
     await b.wait("document.getElementById('bond-target-result').textContent.includes('Капитал к дате закрытия')","Target funding result");
     assert.match(await b.evaluate("document.getElementById('bond-target-result').textContent"),/Пройдена/);
     await b.capture(join(folder,width+"-bond-target.png"),"#bond-target");
+    await b.capture(join(folder,width+"-bond-target-result.png"),"#bond-target-result");
     await b.capture(join(folder,width+"-bond-mortgage.png"),"#bond-mortgage");
     assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
     const exported=await api("/export");assert.equal(exported.operations.length,0);

@@ -145,7 +145,10 @@ for(const width of [375,1440]){
         await api("/plans",{...planInput,label:"Другой план"});
         const plans=await api("/plans");
         const plan=plans.find(p=>p.label==="План на продукты"), other=plans.find(p=>p.label==="Другой план");
-        await b.navigate(origin+"/cabinet/ledger","document.querySelector('#plan-"+plan.id+" form')!==null");
+        await b.navigate(origin+"/cabinet/ledger","Boolean(document.querySelector('#plan-"+plan.id+" button'))");
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),0);
+        const openMatch=which=>run(which=>document.querySelector("#plan-"+which+" button[aria-expanded=false]").click(),which);
+        await openMatch(plan.id);
         assert.match(await b.evaluate("document.querySelector('#operation-rows tr td').textContent"),/^\d{2}\.\d{2}\.\d{4}$/);
         const changeFact=(which,id)=>run((which,id)=>{
             const form=document.querySelector("#plan-"+which+" form");
@@ -161,7 +164,10 @@ for(const width of [375,1440]){
         assert.equal(Number(factAfter.unmatched_amount),0);
         assert.deepEqual(factAfter.matched_plan_ids,[plan.id]);
         const stillOffered=(which,id)=>run((which,id)=>[...document.querySelector("#plan-"+which+" select").options].some(o=>o.value===id),which,id);
+        await openMatch(plan.id);
         assert.equal(await stillOffered(plan.id,posted.id),false);
+        await openMatch(other.id);
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),1);
         assert.equal(await stillOffered(other.id,posted.id),false,"An exhausted fact is not available even to another plan");
         assert.equal((await api("/plans")).find(p=>p.id===plan.id).remaining,"24.50");
         assert.deepEqual(b.errors,[]);

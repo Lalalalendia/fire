@@ -117,6 +117,18 @@ pub(crate) fn routes(cabinet: Cabinet) -> Router {
             }),
         )
         .route(
+            "/ledger-plans.js",
+            get(|| async {
+                (
+                    [(
+                        axum::http::header::CONTENT_TYPE,
+                        "text/javascript; charset=utf-8",
+                    )],
+                    include_str!("../../static/ledger-plans.js"),
+                )
+            }),
+        )
+        .route(
             "/session-controls.js",
             get(|| async {
                 (

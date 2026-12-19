@@ -311,7 +311,9 @@ for(const width of [375,1440]){
         await detail(property,"Квартира","Boolean(document.querySelector("+JSON.stringify(billPaymentLink)+"))");
         await tile("bills");await click(billPaymentLink);
         await b.wait("document.activeElement.id==="+JSON.stringify(planSelector.slice(1)),"Receipt opens its own plan in the ledger");
-        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" button")).whiteSpace,planSelector),"nowrap");
+        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),0);
+        await click(planSelector+" button");
+        assert.equal(await run(selector=>getComputedStyle(document.querySelector(selector+" form button")).whiteSpace,planSelector),"nowrap");
         assert.ok(await run((selector,id)=>[...document.querySelector(selector+" select").options].some(option=>option.value===id
                 && option.textContent.startsWith("Частичная оплата электричества")),planSelector,payment.id));
         await submit(planSelector+" form",{operation_id:payment.id,amount:"300.01"});

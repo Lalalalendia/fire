@@ -34,6 +34,11 @@
         <label>Код<input id="recovery-code" readonly></label>
         <button type="button" class="secondary" id="hide-code">Я сохранил код</button>
       </div>
+      <nav id="journal-shortcuts" class="panel parameters panel-heading" aria-label="Быстрые действия журнала">
+        <a class="primary" href="#operation-form">Записать операцию</a>
+        <a class="secondary" href="#plan-heading">Ближайшие платежи</a>
+        <a class="secondary" href="#money-calendar">Календарь денег</a>
+      </nav>
       <div class="workspace">
         <div class="stack">
           <form method="post" id="account-form" class="panel parameters">
@@ -88,15 +93,24 @@
             <h2>Счета</h2>
             <div class="scroll"><table><thead><tr><th>Название</th><th>Тип</th><th>Валюта</th><th>Баланс</th></tr></thead><tbody id="account-rows"></tbody></table></div>
           </section>
-          <section class="panel table-panel">
-            <h2>Операции</h2>
-            <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
+          <section class="panel table-panel" id="journal-plans">
+            <div class="panel-heading" id="plan-heading" tabindex="-1"><h2>План и исполнение</h2></div>
+            <div class="parameters stack">
+              <p id="plan-scope" hidden></p>
+              <div class="panel-heading">
+                <label>Показать платежи<select id="plan-view">
+                  <option value="soon">Просроченные и ближайшие 30 дней</option>
+                  <option value="all">Весь график</option>
+                  <option value="one" hidden>Платёж по ссылке</option>
+                </select></label>
+                <a id="plan-show-all-objects" class="secondary" href="/cabinet/ledger#plan-heading" hidden>Все объекты</a>
+              </div>
+              <p id="plan-result" class="muted-copy" role="status"></p>
+            </div>
+            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Исполнение</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+            <div class="parameters"><button id="plan-more" type="button" class="secondary" hidden>Показать ещё платежи</button></div>
           </section>
-          <section class="panel table-panel">
-            <div class="panel-heading" id="plan-heading"><h2>План и исполнение</h2></div>
-            <div class="scroll"><table><thead><tr><th>Дата и движение</th><th>Осталось</th><th>Связать с операцией</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
-          </section>
-          <section class="panel table-panel">
+          <section class="panel table-panel" id="money-calendar">
             <h2>Календарь денег</h2>
             <p id="agenda-status" class="parameters" role="status"></p>
             <ul id="reminders" class="stack" aria-label="Напоминания о платежах"></ul>
@@ -106,6 +120,10 @@
               <button type="submit" class="secondary span">Обновить прогноз</button>
             </form>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
+          </section>
+          <section class="panel table-panel">
+            <h2>Операции</h2>
+            <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
           </section>
           <section class="panel table-panel">
             <h2>Валюты и оценка капитала</h2>

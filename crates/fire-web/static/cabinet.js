@@ -1,3 +1,4 @@
+import {createLedgerPlans} from "./ledger-plans.js";
 import {ledgerLabel} from "./bond-ui-common.js";
 import {createMovementContext} from "./ledger-movement.js";
 import {createSessionActivity} from "./session-controls.js";
@@ -19,7 +20,6 @@ const exchangeForm = document.querySelector("#exchange-form");
 let pendingExchange;
 const goalForm = document.querySelector("#goal-form");
 let pendingOperation;
-let openedPlan;
 let operationAccounts = [];
 const newCategory = "new-category";
 
@@ -148,6 +148,7 @@ async function operationCategory(fields) {
 const statementImport=createStatementImport({api,row,refresh});
 const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
+const journalPlans=createLedgerPlans({api,row,refresh,report,handleSubmit,normalizedAmount});
 const activity=createSessionActivity(()=>{refresh().catch(error=>report(error.message,true));});
 
 async function refresh() {
@@ -170,13 +171,13 @@ async function refresh() {
     choices(planForm.elements.account_id, cashAccounts);
     choices(exchangeForm.elements.pay_from, cashAccounts);
     choices(exchangeForm.elements.receive_to, cashAccounts);
-    renderPlans(plans, operations);
+    const planRequest=journalPlans.load(operations);
     followUps(plans);
     showReminders(reminders);
     document.querySelector("#goal-rows").replaceChildren(...goals.map(goal=>row([
       goal.label, goal.starts_on+" — "+goal.ends_on, goal.earned+" "+goal.currency, goal.target+" "+goal.currency,
     ])));
-    await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
+    await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))),showValuation(),planRequest]);
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
       o.happened_on.split("-").reverse().join("."), ledgerLabel(o.label)+(o.reversed?" (есть отмена)":""), o.entries.map(e => ledgerLabel(e.label) + " " + e.amount + " " + e.currency).join(" · "),
     ])));
@@ -192,14 +193,6 @@ async function refresh() {
       link.href = "/?saved=" + encodeURIComponent(c.id);
       return row([c.label, c.calculation_version, link]);
     }));
-    const anchor = location.hash.slice(1);
-    if (anchor.startsWith("plan-") && anchor !== openedPlan) {
-      const target = document.getElementById(anchor) ?? document.getElementById("plan-heading");
-      target.tabIndex = -1;
-      target.focus({preventScroll:true});
-      target.scrollIntoView({block:"start"});
-      openedPlan = anchor;
-    }
     movementContext.apply(accounts);
     updateOperationChoices();
     statementImport.applyAccounts(accounts);
@@ -212,6 +205,7 @@ async function refresh() {
     pendingOperation = undefined;
     pendingExchange = undefined;
     operationAccounts = [];
+    journalPlans.clear();
     movementContext.clear();
     updateOperationChoices();
     operation.elements.happened_on.value = date.format(new Date());
@@ -300,71 +294,6 @@ function normalizedAmount(value) {
   const clean = value.trim().replace(/\s/g, "").replace(",", ".");
   if (!/^\d+(\.\d{1,2})?$/.test(clean)) throw new Error("Укажите сумму с точностью до двух знаков.");
   return clean;
-}
-
-function cents(value) {
-  const parts = /^-?(\d+)(?:\.(\d{1,2}))?$/.exec(value);
-  return parts ? BigInt(parts[1] + (parts[2] ?? "").padEnd(2, "0")) : 0n;
-}
-const centsText = value => (value / 100n) + "." + String(value % 100n).padStart(2, "0");
-
-function renderPlans(plans, operations) {
-  document.querySelector("#plan-rows").replaceChildren(...plans.map(plan => {
-    const remaining = cents(plan.remaining);
-    const candidates = operations.flatMap(o => {
-      if (o.reversed) return [];
-      const entry = o.entries.find(e => e.account_id === plan.account_id && e.amount.startsWith("-") === plan.amount.startsWith("-"));
-      if (!entry || entry.matched_plan_ids?.includes(plan.id)) return [];
-      const available = cents(entry.unmatched_amount);
-      return available > 0n ? [{...o, available:available < remaining ? available : remaining}] : [];
-    });
-    let match = "Исполнено";
-    if (remaining > 0n) {
-      match = candidates.length ? makeMatchForm(plan, candidates) : "Нет фактических операций со свободным остатком";
-    }
-    const item = row([plan.due_on + " · " + plan.label + " · " + plan.amount + " " + plan.currency,
-      plan.remaining + " " + plan.currency, match]);
-    item.id = "plan-" + plan.id;
-    return item;
-  }));
-}
-
-function makeMatchForm(plan, candidates) {
-  const edit = document.createElement("form");
-  edit.className = "plan-match";
-  const selector = document.createElement("select");
-  selector.name = "operation_id";
-  selector.setAttribute("aria-label", "Фактическая операция");
-  selector.replaceChildren(...candidates.map(o => new Option(o.label + " · " + o.happened_on, o.id)));
-  const amount = document.createElement("input");
-  amount.name = "amount";
-  amount.setAttribute("aria-label", "Сумма исполнения");
-  amount.inputMode = "decimal";
-  amount.required = true;
-  const limit = () => candidates.find(o => o.id === selector.value)?.available ?? 0n;
-  const defaultAmount = () => { amount.value=centsText(limit()); };
-  selector.addEventListener("change", defaultAmount);
-  defaultAmount();
-  const hint = document.createElement("small");
-  hint.className = "muted-copy";
-  const describeLimit = () => { hint.textContent="Доступно для связи: "+centsText(limit())+" "+plan.currency; };
-  selector.addEventListener("change", describeLimit);
-  describeLimit();
-  const button = document.createElement("button");
-  button.type = "submit";
-  button.className = "secondary";
-  button.textContent = "Связать";
-  edit.append(selector, amount, hint, button);
-  handleSubmit(edit, async fields => {
-    const requested = normalizedAmount(fields.amount);
-    if (cents(requested) === 0n || cents(requested) > limit()) {
-      throw new Error("Укажите сумму от 0,01 до " + centsText(limit()) + " " + plan.currency + ".");
-    }
-    await api("/plans/" + encodeURIComponent(plan.id) + "/match", {...fields, amount:requested});
-    await refresh();
-    report("Операция связана с планом.");
-  });
-  return edit;
 }
 
 async function showCalendar(fields) {

@@ -47,8 +47,8 @@ mod utility;
 pub use bond::{BondFlow, BondInput, BondValuation, calculate_bond};
 pub use bond_coverage::{
     BondCoverageCandidate, BondCoverageComparison, BondCoverageGoal, BondCoverageInput,
-    BondCoveragePrice, BondCoverageResult, compare_bond_coverage, compare_bond_coverage_with_ratios,
-    solve_bond_coverage,
+    BondCoveragePrice, BondCoverageResult, compare_bond_coverage,
+    compare_bond_coverage_with_ratios, solve_bond_coverage,
 };
 pub use bond_definition::{
     BondCoupon, BondCouponInterval, BondDefinition, BondPayment, BondPaymentAmounts,

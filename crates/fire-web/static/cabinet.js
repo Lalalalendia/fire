@@ -19,6 +19,8 @@ let pendingExchange;
 const goalForm = document.querySelector("#goal-form");
 let pendingOperation;
 let openedPlan;
+let operationAccounts = [];
+const newCategory = "new-category";
 
 const names = {cash:"Деньги", asset:"Актив", debt:"Долг", income:"Доходы", expense:"Расходы", equity:"Начальные остатки"};
 const date = new Intl.DateTimeFormat("sv", {dateStyle:"short", timeZone:"UTC"});
@@ -75,6 +77,73 @@ function choices(select, accounts) {
   if (accounts.some(a => a.id === previous)) select.value = previous;
 }
 
+function updateOperationChoices() {
+  const contextual = workspace.classList.contains("movement-context");
+  const mode = operation.elements.kind;
+  mode.disabled = contextual;
+  mode.parentElement.hidden = contextual;
+  const help = document.querySelector("#operation-kind-help");
+  const category = operation.elements.category_label;
+  const categoryMode = !contextual && ["expense", "income"].includes(mode.value);
+  const cashSource = mode.value === "expense";
+  const cash = cashSource ? credit : debit;
+  const counterpart = cashSource ? debit : credit;
+  if (!contextual) {
+    const first = mode.value === "income" ? debit.parentElement : credit.parentElement;
+    const second = mode.value === "income" ? credit.parentElement : debit.parentElement;
+    if (first.nextElementSibling !== second) second.before(first);
+    credit.parentElement.firstChild.textContent = mode.value === "income" ? "Категория дохода" : "Списать со счёта";
+    debit.parentElement.firstChild.textContent = mode.value === "expense" ? "Категория расхода" : "Зачислить на счёт";
+    if (mode.value === "advanced") {
+      choices(credit, operationAccounts);
+      choices(debit, operationAccounts);
+    } else {
+      const cashAccounts = operationAccounts.filter(a => a.kind === "cash");
+      if (categoryMode) {
+        choices(cash, cashAccounts);
+        const selected = cashAccounts.find(a => a.id === cash.value);
+        const previous = counterpart.value;
+        choices(counterpart, selected ? operationAccounts.filter(a => a.kind === mode.value && a.currency === selected.currency) : []);
+        counterpart.options[0].textContent = selected ? "Выбрать категорию" : "Сначала выберите денежный счёт";
+        if (selected) {
+          counterpart.append(new Option("Создать категорию…", newCategory));
+          if (previous === newCategory) counterpart.value = newCategory;
+        }
+      } else {
+        choices(credit, cashAccounts);
+        const selected = cashAccounts.find(a => a.id === credit.value);
+        choices(debit, selected ? cashAccounts.filter(a => a.id !== selected.id && a.currency === selected.currency) : []);
+      }
+    }
+  }
+  const adding = categoryMode && counterpart.value === newCategory;
+  category.parentElement.hidden = !adding;
+  category.disabled = !adding;
+  category.required = adding;
+  help.hidden = !categoryMode;
+  help.textContent = adding ? "При записи операции FIRE сначала добавит эту категорию."
+    : "Выберите денежный счёт и существующую категорию или создайте новую.";
+}
+
+operation.elements.kind.addEventListener("change", updateOperationChoices);
+credit.addEventListener("change", updateOperationChoices);
+debit.addEventListener("change", updateOperationChoices);
+
+async function operationCategory(fields) {
+  const source = fields.kind === "expense" ? "credit" : "debit";
+  const target = source === "credit" ? "debit" : "credit";
+  if (fields[target] !== newCategory) return;
+  const account = operationAccounts.find(a => a.id === fields[source] && a.kind === "cash");
+  const label = fields.category_label?.trim();
+  if (!account || !label || !["expense", "income"].includes(fields.kind)) {
+    throw new Error("Выберите счёт и укажите название категории.");
+  }
+  const known = (await api("/accounts")).find(a =>
+    a.kind === fields.kind && a.currency === account.currency && a.label.toLowerCase() === label.toLowerCase());
+  const category = known ?? await api("/accounts", {kind:fields.kind, label, currency:account.currency});
+  fields[target] = category.id;
+}
+
 const statementImport=createStatementImport({api,row,refresh});
 const statementReview=createStatementReview({api,choices,refresh});
 const movementContext=createMovementContext({form:operation,workspace,access,status,choices,report});
@@ -91,8 +160,11 @@ async function refresh() {
     document.querySelector("#account-rows").replaceChildren(...accounts.map(a => row([
       a.label, names[a.kind], a.currency, a.balance,
     ])));
-    choices(credit, accounts);
-    choices(debit, accounts);
+    operationAccounts = accounts;
+    if (workspace.classList.contains("movement-context")) {
+      choices(credit, accounts);
+      choices(debit, accounts);
+    }
     const cashAccounts = accounts.filter(account => account.kind === "cash");
     choices(planForm.elements.account_id, cashAccounts);
     choices(exchangeForm.elements.pay_from, cashAccounts);
@@ -105,7 +177,7 @@ async function refresh() {
     ])));
     await Promise.all([showCalendar(Object.fromEntries(new FormData(calendarForm))), showValuation()]);
     document.querySelector("#operation-rows").replaceChildren(...operations.map(o => row([
-      o.happened_on, o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
+      o.happened_on.split("-").reverse().join("."), o.label, o.entries.map(e => e.label + " " + e.amount + " " + e.currency).join(" · "),
     ])));
     document.querySelector("#portfolio-rows").replaceChildren(...portfolios.map(portfolio=>{
       const link=document.createElement("a");
@@ -128,6 +200,7 @@ async function refresh() {
       openedPlan = anchor;
     }
     movementContext.apply(accounts);
+    updateOperationChoices();
     statementImport.applyAccounts(accounts);
     statementReview.applyAccounts(accounts);
   } catch (error) {
@@ -137,7 +210,9 @@ async function refresh() {
     access.hidden = false;
     pendingOperation = undefined;
     pendingExchange = undefined;
+    operationAccounts = [];
     movementContext.clear();
+    updateOperationChoices();
     operation.elements.happened_on.value = date.format(new Date());
     statementImport.reset();
     statementReview.reset();
@@ -188,6 +263,12 @@ handleSubmit(operation, async fields => {
     throw new Error("Укажите положительную сумму и два разных счёта.");
   }
   movementContext.validate(fields);
+  if (fields.credit === newCategory || fields.debit === newCategory) {
+    if (!fields.label.trim()) throw new Error("Укажите название операции.");
+    if (fields.happened_on > date.format(new Date())) throw new Error("Для фактической операции укажите прошедшую или сегодняшнюю дату.");
+    if (Number(amount) > 1_000_000_000_000) throw new Error("Сумма операции превышает допустимый предел.");
+    await operationCategory(fields);
+  }
   const input = {
     label:fields.label, happened_on:fields.happened_on,
     entries:[{account_id:fields.credit, amount:"-" + amount},{account_id:fields.debit, amount}],
@@ -196,7 +277,9 @@ handleSubmit(operation, async fields => {
   if (pendingOperation?.key !== key) pendingOperation = {key, id:crypto.randomUUID()};
   await api("/operations", {id:pendingOperation.id, ...input});
   pendingOperation = undefined;
+  const kind = operation.elements.kind.value;
   operation.reset();
+  operation.elements.kind.value = kind;
   operation.elements.happened_on.value = date.format(new Date());
   try {
     await refresh();
@@ -218,13 +301,25 @@ function normalizedAmount(value) {
   return clean;
 }
 
+function cents(value) {
+  const parts = /^-?(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  return parts ? BigInt(parts[1] + (parts[2] ?? "").padEnd(2, "0")) : 0n;
+}
+const centsText = value => (value / 100n) + "." + String(value % 100n).padStart(2, "0");
+
 function renderPlans(plans, operations) {
   document.querySelector("#plan-rows").replaceChildren(...plans.map(plan => {
-    const candidates = operations.filter(o => !o.reversed && o.entries.some(e => e.account_id === plan.account_id
-      && (e.amount.startsWith("-") === plan.amount.startsWith("-"))));
+    const remaining = cents(plan.remaining);
+    const candidates = operations.flatMap(o => {
+      if (o.reversed) return [];
+      const entry = o.entries.find(e => e.account_id === plan.account_id && e.amount.startsWith("-") === plan.amount.startsWith("-"));
+      if (!entry || entry.matched_plan_ids?.includes(plan.id)) return [];
+      const available = cents(entry.unmatched_amount);
+      return available > 0n ? [{...o, available:available < remaining ? available : remaining}] : [];
+    });
     let match = "Исполнено";
-    if (Number(plan.remaining) > 0) {
-      match = candidates.length ? makeMatchForm(plan, candidates) : "Проведите операцию по этому счёту";
+    if (remaining > 0n) {
+      match = candidates.length ? makeMatchForm(plan, candidates) : "Нет фактических операций со свободным остатком";
     }
     const item = row([plan.due_on + " · " + plan.label + " · " + plan.amount + " " + plan.currency,
       plan.remaining + " " + plan.currency, match]);
@@ -244,15 +339,27 @@ function makeMatchForm(plan, candidates) {
   amount.name = "amount";
   amount.setAttribute("aria-label", "Сумма исполнения");
   amount.inputMode = "decimal";
-  amount.value = plan.remaining;
   amount.required = true;
+  const limit = () => candidates.find(o => o.id === selector.value)?.available ?? 0n;
+  const defaultAmount = () => { amount.value=centsText(limit()); };
+  selector.addEventListener("change", defaultAmount);
+  defaultAmount();
+  const hint = document.createElement("small");
+  hint.className = "muted-copy";
+  const describeLimit = () => { hint.textContent="Доступно для связи: "+centsText(limit())+" "+plan.currency; };
+  selector.addEventListener("change", describeLimit);
+  describeLimit();
   const button = document.createElement("button");
   button.type = "submit";
   button.className = "secondary";
   button.textContent = "Связать";
-  edit.append(selector, amount, button);
+  edit.append(selector, amount, hint, button);
   handleSubmit(edit, async fields => {
-    await api("/plans/" + encodeURIComponent(plan.id) + "/match", {...fields, amount:normalizedAmount(fields.amount)});
+    const requested = normalizedAmount(fields.amount);
+    if (cents(requested) === 0n || cents(requested) > limit()) {
+      throw new Error("Укажите сумму от 0,01 до " + centsText(limit()) + " " + plan.currency + ".");
+    }
+    await api("/plans/" + encodeURIComponent(plan.id) + "/match", {...fields, amount:requested});
     await refresh();
     report("Операция связана с планом.");
   });

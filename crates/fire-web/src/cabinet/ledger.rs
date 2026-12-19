@@ -116,8 +116,15 @@ pub(super) async fn operations(
                 AND p.reversal_operation_id IS NOT NULL AND (p.operation_id=o.id OR p.reversal_operation_id=o.id)),
             'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,
-                'amount', e.amount::text, 'account_id', e.account_id) ORDER BY a.label, a.id)
+                'amount', e.amount::text, 'account_id', e.account_id,
+                'unmatched_amount', greatest(0, abs(e.amount) - coalesce(matched.amount, 0))::text,
+                'matched_plan_ids', coalesce(matched.plans, '{}'::uuid[])) ORDER BY a.label, a.id)
             FROM ledger_entries e JOIN ledger_accounts a ON a.profile_id = e.profile_id AND a.id = e.account_id
+            LEFT JOIN LATERAL (
+                SELECT sum(m.amount) AS amount, array_agg(m.plan_id ORDER BY m.plan_id) AS plans
+                FROM plan_matches m JOIN planned_movements p ON p.profile_id=m.profile_id AND p.id=m.plan_id
+                WHERE m.profile_id=e.profile_id AND m.operation_id=e.operation_id AND p.account_id=e.account_id
+            ) matched ON true
             WHERE e.profile_id = o.profile_id AND e.operation_id = o.id
         )) FROM ledger_operations o WHERE profile_id = $1 ORDER BY happened_on DESC, created_at DESC LIMIT 200",
     ).bind(owner).fetch_all(&cabinet.pool).await?;

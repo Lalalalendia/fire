@@ -25,6 +25,10 @@ for(const width of [375,1440]){
         if(await run(selector=>document.querySelector(selector).getAttribute("aria-expanded")!=="true",selector))await click(selector);
         await wait(visible("#situation-section-"+key),"Section "+key);
     };
+    const date=async on=>{
+        await click("#situation-date-tools > summary");
+        await submit("#situation-date",{on});
+    };
     const submit=(selector,values)=>run((selector,values)=>{
         const form=document.querySelector(selector);
         for(const [name,value] of Object.entries(values)){
@@ -60,10 +64,20 @@ for(const width of [375,1440]){
         await api("/objects/"+asset+"/valuations",{valued_on:"2026-01-10",value:{amount:"8000000",currency:"RUB"}});
         await b.navigate(origin+"/cabinet?situation-fixture=1#situations",visible("#situation-edit"));
         await wait(visible("#situation-edit"),"Situation editor");
-        await run(()=>{
-            const start=document.querySelector("#situation-edit [name=starts_on]");
-            start.value="2026-01-01";
-        });
+        assert.ok(await run(()=>!document.querySelector("#situation-link-rows")&&!document.querySelector("#situation-member-rows")&&
+            !document.querySelector("#situation-edit [name=description]").closest("details").open&&
+            /^\d{4}-\d{2}-\d{2}$/.test(document.querySelector("#situation-edit [name=starts_on]").value)));
+        await layout("quick-create");
+        await submit("#situation-edit",{label:"Моя финансовая ситуация",starts_on:"2026-01-01"});
+        await wait(visible("#situation-tiles"),"Created situation");
+        const list=await api("/situations"),id=list.situations[0].id,path="/situations/"+id;
+        assert.equal(list.situations.length,1);
+        assert.equal((await api(path)).members.length,0);
+        assert.equal(await run(()=>document.activeElement?.textContent),"Добавить имущество");
+        await click("#situation-quick-actions button","Добавить имущество");
+        await wait(visible("#situation-new-property"),"Quick action opens property section");
+        await tile("manage");
+        await click("#situation-advanced > summary");
         const add=async(kind,id,from,until)=>{
             await click("#situation-edit button","+ Добавить продукт или человека");
             await run((kind,id,from,until)=>{
@@ -86,10 +100,9 @@ for(const width of [375,1440]){
             to.value="object:"+asset;to.dispatchEvent(new Event("change",{bubbles:true}));
             row.querySelector("[data-link-note]").value="Личное финансирование";
         },person,asset);
+        await click("#situation-edit > details:first-of-type > summary");
         await submit("#situation-edit",{label:"Моя финансовая ситуация",description:"Два участника состава",starts_on:"2026-01-01"});
-        await wait(visible("#situation-tiles"),"Created situation");
-        const list=await api("/situations"),id=list.situations[0].id,path="/situations/"+id;
-        assert.equal(list.situations.length,1);
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Версия 2')","Advanced edit saved");
         const created=await api(path);
         assert.equal(created.members.length,2);
         assert.equal(created.links.length,1);
@@ -112,7 +125,7 @@ for(const width of [375,1440]){
         await layout("liquidity");
         await layout("balance");
         await tile("structure");await layout("created");
-        await submit("#situation-date",{on:"2026-01-10"});
+        await date("2026-01-10");
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-01-10: 2 из 2')","Date inclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-01-10: 1 из 1")));
         await run(person=>{
@@ -136,24 +149,25 @@ for(const width of [375,1440]){
             filter.value="collateral";filter.dispatchEvent(new Event("change",{bubbles:true}));
         });
         assert.ok(await run(()=>document.querySelector("#situation-graph-frame").textContent.includes("Связей по выбранному фильтру нет")));
-        assert.equal((await api(path)).revision,1);
-        await submit("#situation-date",{on:"2026-02-01"});
+        assert.equal((await api(path)).revision,2);
+        await date("2026-02-01");
         await wait("document.querySelector('#situation-members').textContent.includes('Состав на 2026-02-01: 1 из 2')","End exclusive");
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Действуют на 2026-02-01: 0 из 1")));
         assert.equal(await run(()=>document.querySelectorAll("#situation-graph [data-graph-edge]").length),0);
         assert.equal(await run(()=>document.querySelector("#situation-graph-focus").options.length),1);
-        await tile("manage");await submit("#situation-edit",{label:"Ситуация изменена",description:"Вторая версия",starts_on:"2026-01-01",archived:false});
+        await tile("manage");await click("#situation-edit > details:first-of-type > summary");
+        await submit("#situation-edit",{label:"Ситуация изменена",description:"Новая версия",starts_on:"2026-01-01",archived:false});
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Ситуация изменена'","Saved revision");
-        assert.equal((await api(path)).revision,2);
+        assert.equal((await api(path)).revision,3);
         assert.equal((await api(path)).links[0].id,created.links[0].id);
         await click("#cabinet-view-situations button","Показать версии");
-        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 1')","History loaded");
-        await click("#cabinet-view-situations button","Просмотреть версию 1");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 2')","History loaded");
+        await click("#cabinet-view-situations button","Просмотреть версию 2");
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
         await tile("structure");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Личное финансирование")));
-        await submit("#situation-date",{on:"2026-01-10"});
+        await date("2026-01-10");
         await wait("document.querySelector('#situation-graph').textContent.includes('экономических связей: 1')","Historical graph");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         await tile("payments");await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
@@ -169,7 +183,7 @@ for(const width of [375,1440]){
         await b.wait(visible("#object-access")+" && document.querySelector('#cabinet-view-situations').children.length===0","Logout clears private data");
         await submit("#object-access",{mode:"login",login,password});
         await wait(visible("#situation-edit"),"Login restores overview");
-        assert.equal((await api(path)).revision,2);
+        assert.equal((await api(path)).revision,3);
         // Separate cash-only situation, using the same real cabinet.
         const today=new Date().toISOString().slice(0,10);
         const accountObject=randomUUID(),scenarioId=randomUUID(),existingProperty=randomUUID();

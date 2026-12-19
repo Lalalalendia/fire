@@ -55,10 +55,16 @@
               <a id="movement-return">Вернуться к карточке счёта</a>
             </div>
             <fieldset class="stack">
+              <label id="operation-kind-label">Вид операции<select name="kind">
+                <option value="expense">Расход</option><option value="income">Доход</option>
+                <option value="transfer">Перевод между счетами</option><option value="advanced">Два счёта вручную</option>
+              </select></label>
               <label>Название<input name="label" required maxlength="120"></label>
               <label>Дата<input name="happened_on" type="date" required></label>
               <label>Списать со счёта<select name="credit" required></select></label>
               <label>Зачислить на счёт<select name="debit" required></select></label>
+              <label id="operation-category-label" hidden>Название новой категории<input name="category_label" maxlength="120" disabled></label>
+              <p id="operation-kind-help" class="muted-copy"></p>
               <label>Сумма<input name="amount" inputmode="decimal" required></label>
               <button type="submit" class="primary">Записать</button>
             </fieldset>

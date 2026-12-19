@@ -9,6 +9,8 @@ const monthName=value=>new Intl.DateTimeFormat("ru",{month:"long",year:"numeric"
   .format(new Date(value.slice(0,7)+"-01T00:00:00Z"));
 const dayFormat=new Intl.DateTimeFormat("ru",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"});
 const dayName=value=>dayFormat.format(new Date(value+"T00:00:00Z"));
+const plural = new Intl.PluralRules("ru");
+const movementCount = n => n+" "+({one:"движение",few:"движения",many:"движений",other:"движения"})[plural.select(n)];
 let calendarSequence=0;
 function metrics(container,entries) {
   const grid=el("div");grid.className="capital-metrics";
@@ -92,7 +94,7 @@ function dayTable(days) {
     const events=day.events.filter(nonzero);
     for(const [i,event] of events.entries()){
       const row=el("tr");
-      row.append(el("td",day.date+" · "+event.label),el("td",(event.direction==="out"?"−":"+")+money(event.amount)));
+      row.append(el("td",dayName(day.date)+" · "+event.label),el("td",(event.direction==="out"?"−":"+")+money(event.amount)));
       if(!i){
         for(const value of [day.lowest,day.closing]){
           const cell=el("td",money(value));cell.rowSpan=events.length;row.append(cell);
@@ -148,7 +150,7 @@ export function renderCalendar(data,person="Все участники") {
   for(const [key,items] of grouped){
     const details=el("details");details.className="panel parameters stack calendar-month";details.open=rows.children.length===0;
     const summary=el("summary"), title=el("strong",monthName(items[0].from)), count=items.reduce((sum,m)=>sum+m.event_count,0);
-    const caption=el("span",count+" движений · "+items.map(m=>money(m.closing)).join(" / "));
+    const caption=el("span",movementCount(count)+" · "+items.map(m=>money(m.closing)).join(" / "));
     caption.className="muted-copy";
     summary.append(title,caption);
     if(items.some(m=>m.first_shortfall)){
@@ -157,7 +159,7 @@ export function renderCalendar(data,person="Все участники") {
     details.append(summary);
     for(const m of items){
       const section=el("section");section.className="stack calendar-currency";
-      section.append(el("h4",m.currency+" · "+m.from+" — "+m.through));
+      section.append(el("h4",m.currency+" · "+dayName(m.from)+" — "+dayName(m.through)));
       metrics(section,[["В начале",money(m.opening)],["Поступления по плану",money(m.incoming)],
         ["Платежи по плану",money(m.outgoing)],["В конце",money(m.closing)],["Минимум",money(m.minimum)]]);
       risk(section,m.first_shortfall);

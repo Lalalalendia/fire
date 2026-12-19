@@ -1,3 +1,5 @@
+import {displayDate} from "./calculator-ui.js";
+
 const dayCountField = ["day_count","База дней по договору","select","actual_by_calendar_year",false,[
   ["actual_365_fixed","Всегда 365"], ["actual_by_calendar_year","365 или 366 по календарному году"],
 ]];
@@ -67,19 +69,19 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
       render(r) {
         return [
           figures([["Все проценты по графику",format(r.total_interest)],
-            ["Основной долг на "+r.as_of,format(r.outstanding_principal)],
+            ["Основной долг на "+displayDate(r.as_of),format(r.outstanding_principal)],
             ["Начисленные и неуплаченные проценты",format(r.accrued_interest)]]),
           notice("Новая ставка действует с указанной даты. Аннуитет пересчитывается с первого платежа, в проценты которого вошла новая ставка, на оставшийся срок. Основной долг на дату оценки учитывает списания по графику."),
           r.prepayments.length ? notice("Досрочный взнос в день планового списания учитывается после него. Взнос сначала покрывает начисленные проценты, затем основной долг.") : null,
           r.prepayments.length ? table("Досрочные взносы",
             ["Дата","Режим","Взнос","На проценты","На основной долг","Остаток долга","Остаток процентов","Излишек"],
-            r.prepayments.map(p=>[p.date,p.mode==="reduce_term"?"Срок":"Платёж",format(p.amount),
+            r.prepayments.map(p=>[displayDate(p.date),p.mode==="reduce_term"?"Срок":"Платёж",format(p.amount),
               format(p.paid_interest),format(p.paid_principal),format(p.remaining_principal),
               format(p.remaining_interest),format(p.excess)])) : null,
           r.payments.some(p=>p.remaining_interest)?notice("Если платёж не покрывает начисленные проценты, прогноз переносит остаток процентов отдельно от долга, без капитализации. Проверьте условия банка."):null,
           table("График по датам",["Договорная дата","Дата списания","Проценты по дату","Начало периода","Ставка на конец периода",
             "Остаток до взноса","Платёж","На основной долг","На проценты","Остаток долга","Перенесённые проценты"],
-            r.payments.map(p=>[p.scheduled_on,p.date,p.accrual_through,p.accrual_start,p.annual_percent_at_cutoff+" %",format(p.opening_principal),
+            r.payments.map(p=>[displayDate(p.scheduled_on),displayDate(p.date),displayDate(p.accrual_through),displayDate(p.accrual_start),p.annual_percent_at_cutoff+" %",format(p.opening_principal),
               format(p.payment),format(p.principal),format(p.interest),format(p.remaining),format(p.remaining_interest??{amount:"0",currency:p.payment.currency})])),
         ];
       },
@@ -108,7 +110,7 @@ export function loanTools({money, decimal, rows, format, figures, notice, table}
         notice("Ставка меняется с указанной даты. На дату взноса сначала начисляются проценты, затем взнос идёт на проценты и основной долг. Проверьте порядок списания, округление и комиссии в договоре."),
           r.payments.length ? table("Распределение взносов",
             ["Дата","Взнос","На проценты","На основной долг","Остаток долга","Остаток процентов","Излишек"],
-            r.payments.map(p=>[p.date,format(p.amount),format(p.paid_interest),format(p.paid_principal),
+            r.payments.map(p=>[displayDate(p.date),format(p.amount),format(p.paid_interest),format(p.paid_principal),
               format(p.remaining_principal),format(p.remaining_interest),format(p.excess)])) : null,
         ];
       },

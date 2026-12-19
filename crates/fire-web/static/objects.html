@@ -99,11 +99,11 @@
           <div class="view-heading"><h2>Финансовый календарь</h2></div>
           <p class="muted-copy">Когда ожидаются поступления и платежи и может ли не хватить денег. Прогноз не списывает деньги со счетов.</p>
           <div class="panel parameters stack">
-            <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза">
+            <div class="calendar-presets" role="group" aria-label="Быстрый выбор периода прогноза" aria-describedby="calendar-presets-hint">
               <button type="button" class="secondary" data-calendar-months="1" aria-pressed="false">До конца месяца</button>
               <button type="button" class="secondary" data-calendar-months="3" aria-pressed="false">3 месяца</button>
               <button type="button" class="secondary" data-calendar-months="12" aria-pressed="false">12 месяцев</button>
-            </div>
+            </div><p id="calendar-presets-hint" class="muted-copy">Периоды считаются по календарным месяцам, включая текущий.</p>
             <details class="calendar-filters">
               <summary>Настроить прогноз</summary>
               <form method="post" id="object-calendar-form" class="compact-filters">

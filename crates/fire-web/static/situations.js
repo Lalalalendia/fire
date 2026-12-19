@@ -94,7 +94,7 @@ function overview(parent,state){
   if(!state.list.length)parent.append(node("p","Ситуаций пока нет."));
   editor(parent,state,null);
 }
-const relations={collateral:"Обеспечивает залогом",finances:"Финансирует",allocates_to:"Распределён между участниками: доля",
+const relations={collateral:"Имущество в залоге по кредиту",finances:"Деньги направлены на объект",allocates_to:"Доля участника",
   repays:"Направляет средства на погашение",transfer:"Перевод средств",refinances:"Рефинансирует"};
 const key=(kind,id)=>kind+":"+id;
 function linkEditor(parent,members,initial,defaultStart,report){
@@ -179,38 +179,48 @@ function editor(parent,state,snapshot){
   const draftId=snapshot?.id??crypto.randomUUID();
   const el=form(parent,"situation-edit",snapshot?"Редактировать состав":"Новая ситуация",el=>state.run(async()=>{
     const v=fields(el);
-    const members=readMembers().map(({name,...row})=>row);
+    const members=snapshot?readMembers().map(({name,...row})=>row):[];
     if(members.some(row=>!row.id||row.valid_from<v.starts_on||
       (row.valid_until&&row.valid_until<=row.valid_from)))throw Error("Проверьте участников и периоды.");
     if(new Set(members.map(row=>row.kind+":"+row.id)).size!==members.length)
       throw Error("Один объект или человек указан несколько раз.");
     const definition={label:v.label.trim(),description:v.description.trim(),starts_on:v.starts_on,
-      archived:Boolean(el.elements.archived?.checked),members,links:linkFields.read()};
+      archived:Boolean(el.elements.archived?.checked),members,links:snapshot?linkFields.read():[]};
     const id=draftId;
     try{
       if(snapshot)await state.api(path(id),{revision:snapshot.revision,definition});
       else await state.api(base,{id,definition});
       if(!state.active())return;
       await state.load(id,snapshot?.on??v.starts_on);
-      if(state.active())state.report("Ситуация сохранена.");
+      if(state.active()){
+        state.report("Ситуация сохранена.");
+        if(!snapshot)root().querySelector("#situation-quick-actions button")?.focus();
+      }
     }catch(error){
       if(state.active()&&error.status===409)throw Error("Ситуация уже изменена или создана. Обновите список перед сохранением.");
       throw error;
     }
   }));
   field(el,"label","Название",{value:snapshot?.label??""}).maxLength=120;
-  const description=node("label","Описание"),text=node("textarea");
-  text.name="description";text.maxLength=2000;text.rows=3;text.value=snapshot?.description??"";
-  description.append(text);el.append(description);
   const start=field(el,"starts_on","Начало ситуации",{type:"date",value:snapshot?.starts_on??today()});
-  if(snapshot){
-    const label=node("label","Архивировать ситуацию","inline-field"),check=node("input");
-    check.name="archived";check.type="checkbox";check.checked=snapshot.archived;
-    label.prepend(check);el.append(label);
+  const optional=node("details"),description=node("label","Описание"),text=node("textarea");
+  text.name="description";text.maxLength=2000;text.rows=3;text.value=snapshot?.description??"";
+  description.append(text);optional.append(node("summary","Описание (необязательно)"),description);el.append(optional);
+  if(!snapshot){
+    el.append(button("Создать ситуацию",null,"submit"),
+      node("p","Имущество, кредиты и людей можно добавить после создания.","muted-copy"));
+    return;
   }
-  el.append(node("h4","Состав ситуации"),
-    node("p","Добавляйте существующие записи. Люди из справочника не обязаны иметь аккаунт FIRE. Дата исключения — первый день, когда запись уже не входит в ситуацию.","muted-copy"));
-  const rows=node("div",undefined,"stack");rows.id="situation-member-rows";el.append(rows);
+  const label=node("label","Архивировать ситуацию","inline-field"),check=node("input");
+  check.name="archived";check.type="checkbox";check.checked=snapshot.archived;
+  label.prepend(check);el.append(label);
+  const advanced=node("details");advanced.id="situation-advanced";
+  const content=node("div",undefined,"stack");
+  advanced.append(node("summary","Дополнительно: даты участия и связи"),content);el.append(advanced);
+  advanced.addEventListener("invalid",()=>{advanced.open=true;},true);
+  content.append(node("h4","Состав ситуации"),
+    node("p","Людям не нужен аккаунт FIRE. Дата исключения — первый день, когда запись уже не входит в ситуацию.","muted-copy"));
+  const rows=node("div",undefined,"stack");rows.id="situation-member-rows";content.append(rows);
   const readMembers=()=>[...rows.children].map(row=>{
     const target=row.querySelector("[data-member-id]");
     return {kind:row.querySelector("[data-member-kind]").value,id:target.value,
@@ -243,11 +253,10 @@ function editor(parent,state,snapshot){
     row.append(button("Убрать из состава",()=>{row.remove();refreshLinks();}));rows.append(row);refreshLinks();
   };
   for(const member of snapshot?.members??[])add(member);
-  el.append(button("+ Добавить продукт или человека",()=>add()));
-  const linkFields=linkEditor(el,readMembers,snapshot?.links??[],()=>start.value,state.report);
+  content.append(button("+ Добавить продукт или человека",()=>add()));
+  const linkFields=linkEditor(content,readMembers,snapshot.links??[],()=>start.value,state.report);
   refreshLinks=linkFields.refresh;
-  el.append(node("p",snapshot?"Для новых продуктов и людей используйте плитки ситуации. Здесь можно уточнять периоды и связи.":"Достаточно указать название и дату. Людей, имущество и кредиты можно добавить после создания.","muted-copy"),
-    button(snapshot?"Сохранить новую версию":"Создать ситуацию",null,"submit"));
+  el.append(button("Сохранить новую версию",null,"submit"));
 }
 function memberRows(parent,snapshot){
   const active=snapshot.members.filter(member=>member.active_on_date);
@@ -546,7 +555,9 @@ function details(parent,state){
   parent.append(heading,node("p","Версия "+snapshot.revision+(readonly?" · историческая":" · текущая")+
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));
-  const selectDate=form(parent,"situation-date","Состав на выбранную дату",el=>state.run(async()=>{
+  const dates=node("details");dates.id="situation-date-tools";
+  dates.append(node("summary","Состав на другую дату"));parent.append(dates);
+  const selectDate=form(dates,"situation-date","Выбрать дату",el=>state.run(async()=>{
     await state.load(snapshot.id,fields(el).on,snapshot.revision);
   }));
   field(selectDate,"on","Дата",{type:"date",value:snapshot.on});

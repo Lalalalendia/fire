@@ -6,7 +6,6 @@ import {graphPanel} from "./situation-graph.js";
 import {fundingPanel} from "./situation-funding.js";
 import {stressPanel} from "./situation-scenario-editors.js";
 import {situationWorkspace,objectHref,uuid,productName,situationLocation,readSituationLocation} from "./situation-workspace.js";
-
 const kinds={object:"Финансовый продукт / актив",person:"Человек",distributed_loan:"Распределённый кредит"};
 const types={cash:"Деньги",loan:"Кредит",mortgage:"Ипотека",deposit:"Вклад",savings:"Накопительный счёт",
   credit_card:"Кредитная карта",installment:"Рассрочка",portfolio:"Портфель",margin:"Маржинальный долг",
@@ -59,7 +58,11 @@ export async function showSituations(api,report,alive){
     const address=path(id)+(revision===null?"":"/revisions/"+revision)+(on?"?on="+encodeURIComponent(on):"");
     const result=await api(address);
     if(!state.active())return;
-    if(state.snapshot&&state.snapshot.id!==id)state.section=null;
+    if(state.snapshot?.id===id){
+      state.draft=state.readDraft?.()??state.draft;
+      if(state.draft?.revision!==result.current_revision)state.draft=null;
+    }else if(state.snapshot){state.section=null;state.draft=null;}
+    state.readDraft=null;
     state.snapshot=result;render(state);
   };
   state.reload=async()=>{
@@ -177,6 +180,7 @@ function linkRows(parent,snapshot){
 }
 
 function editor(parent,state,snapshot){
+  const draft=state.draft?.revision===snapshot?.revision?state.draft:null;
   const draftId=snapshot?.id??crypto.randomUUID();
   const el=form(parent,"situation-edit",snapshot?"Редактировать состав":"Новая ситуация",el=>state.run(async()=>{
     const v=fields(el);
@@ -192,6 +196,7 @@ function editor(parent,state,snapshot){
       if(snapshot)await state.api(path(id),{revision:snapshot.revision,definition});
       else await state.api(base,{id,definition});
       if(!state.active())return;
+      state.draft=state.readDraft=null;
       await state.load(id,snapshot?.on??v.starts_on);
       if(state.active()){
         state.report("Ситуация сохранена.");
@@ -202,10 +207,10 @@ function editor(parent,state,snapshot){
       throw error;
     }
   }));
-  field(el,"label","Название",{value:snapshot?.label??""}).maxLength=120;
-  const start=field(el,"starts_on","Начало ситуации",{type:"date",value:snapshot?.starts_on??today()});
+  const title=field(el,"label","Название",{value:draft?.label??snapshot?.label??""});title.maxLength=120;
+  const start=field(el,"starts_on","Начало ситуации",{type:"date",value:draft?.starts_on??snapshot?.starts_on??today()});
   const optional=node("details"),description=node("label","Описание"),text=node("textarea");
-  text.name="description";text.maxLength=2000;text.rows=3;text.value=snapshot?.description??"";
+  text.name="description";text.maxLength=2000;text.rows=3;text.value=draft?.description??snapshot?.description??"";optional.open=draft?.optional??false;
   description.append(text);optional.append(node("summary","Описание (необязательно)"),description);el.append(optional);
   if(!snapshot){
     el.append(button("Создать ситуацию",null,"submit"),
@@ -213,9 +218,9 @@ function editor(parent,state,snapshot){
     return;
   }
   const label=node("label","Архивировать ситуацию","inline-field"),check=node("input");
-  check.name="archived";check.type="checkbox";check.checked=snapshot.archived;
+  check.name="archived";check.type="checkbox";check.checked=draft?.archived??snapshot.archived;
   label.prepend(check);el.append(label);
-  const advanced=node("details");advanced.id="situation-advanced";
+  const advanced=node("details");advanced.id="situation-advanced";advanced.open=draft?.advanced??false;
   const content=node("div",undefined,"stack");
   advanced.append(node("summary","Дополнительно: даты участия и связи"),content);el.append(advanced);
   advanced.addEventListener("invalid",()=>{advanced.open=true;},true);
@@ -253,10 +258,13 @@ function editor(parent,state,snapshot){
     until.dataset.memberUntil="";until.removeAttribute("name");
     row.append(button("Убрать из состава",()=>{row.remove();refreshLinks();}));rows.append(row);refreshLinks();
   };
-  for(const member of snapshot?.members??[])add(member);
+  for(const member of draft?.members??snapshot.members)add(member);
   content.append(button("+ Добавить продукт или человека",()=>add()));
-  const linkFields=linkEditor(content,readMembers,snapshot.links??[],()=>start.value,state.report);
+  const linkFields=linkEditor(content,readMembers,draft?.links??snapshot.links??[],()=>start.value,state.report);
   refreshLinks=linkFields.refresh;
+  state.readDraft=()=>({revision:snapshot.revision,label:title.value,starts_on:start.value,
+    description:text.value,archived:check.checked,optional:optional.open,advanced:advanced.open,
+    members:readMembers(),links:linkFields.read()});
   el.append(button("Сохранить новую версию",null,"submit"));
 }
 function memberRows(parent,snapshot){
@@ -556,7 +564,7 @@ function liquidityPanel(parent,state,snapshot){
 function details(parent,state){
   const snapshot=state.snapshot,readonly=snapshot.revision!==snapshot.current_revision;
   const heading=node("div",undefined,"panel-heading");
-  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=null;state.section=null;situationLocation();await state.reload();})));
+  heading.append(node("h2",snapshot.label),button("К списку",()=>state.run(async()=>{state.snapshot=state.draft=state.readDraft=null;state.section=null;situationLocation();await state.reload();})));
   parent.append(heading,node("p","Версия "+snapshot.revision+(readonly?" · историческая":" · текущая")+
     " · начало "+snapshot.starts_on+(snapshot.archived?" · архив":"")));
   if(snapshot.description)parent.append(node("p",snapshot.description));

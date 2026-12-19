@@ -178,7 +178,7 @@ pub(super) async fn report(
          JOIN LATERAL (SELECT revision,contract_person_id FROM financial_ownership_sets
              WHERE profile_id=o.profile_id AND object_id=coalesce(m.portfolio_object_id,o.id) AND effective_on<=$2
              ORDER BY effective_on DESC,revision DESC LIMIT 1) own ON true
-         LEFT JOIN LATERAL (SELECT valued_on,amount,currency FROM financial_object_valuations
+         LEFT JOIN LATERAL (SELECT valued_on,amount,currency FROM eligible_financial_object_valuations
              WHERE profile_id=o.profile_id AND object_id=o.id AND valued_on<=$2
              ORDER BY valued_on DESC LIMIT 1) v ON true
          WHERE o.profile_id=$1 AND NOT coalesce((
@@ -187,6 +187,8 @@ pub(super) async fn report(
              ORDER BY effective_on DESC LIMIT 1
          ),false)
            AND coalesce(o.settings->>'type','') <> 'daily_savings'
+           AND CASE WHEN o.kind IN ('loan','mortgage') AND o.settings->>'loan_origin'='original'
+               THEN coalesce((o.settings->>'balance_on')::date<=$2,true) ELSE true END
            AND o.kind IN ('property','deposit','savings','portfolio','loan','mortgage','credit_card','installment','margin')
          ORDER BY o.id LIMIT 1001",
     ).bind(owner).bind(query.date).fetch_all(&mut *tx).await?;
@@ -264,6 +266,11 @@ pub(super) async fn report(
             input.as_of = input.as_of.min(query.date);
             let result =
                 calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
+            if result.positions.is_empty() {
+                details.push(json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
+                    "allocated":null,"contract_debt":null,"valued_on":input.as_of,"partial":false,"empty_portfolio":true}));
+                continue;
+            }
             let coverage = result.market_coverage();
             let missing: Vec<_> = coverage
                 .iter()

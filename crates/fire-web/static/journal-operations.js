@@ -17,7 +17,7 @@ export function createJournalOperations({api, row, refresh}) {
     const title = document.createElement("div");
     title.className = "stack";
     const text = document.createElement("span");
-    text.textContent = ledgerLabel(o.label) + (o.reversed ? " (есть отмена)" : "");
+    text.textContent = ledgerLabel(o.label) + (o.is_compensation ? " (компенсация)" : o.reversed ? " (отменено)" : "");
     title.append(text);
     if (o.can_reverse) {
       const button = document.createElement("button");

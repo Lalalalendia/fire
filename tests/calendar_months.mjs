@@ -120,7 +120,7 @@ assert.deepEqual(negativeForecast.shortfall.events,[]);
 
 // Real served template and scripts; read-only fixtures from the PostgreSQL test.
 const pages=new Map();
-for(const path of ["/cabinet","/object-calendar.js","/object-cards.js","/styles.css"]){
+for(const path of ["/cabinet","/object-calendar.js","/object-cards.js","/cabinet-date.js","/styles.css"]){
     const res=await fetch(origin+path);assert.equal(res.status,200,path);
     pages.set(path,await res.text());
 }

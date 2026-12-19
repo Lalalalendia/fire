@@ -1,3 +1,4 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {loanTools,parseLoanPrepayment} from "./loan-tools.js";
 import {formatMoney as loanMoney, metricGrid as loanMetrics} from "./object-cards.js";
 import {renderLoanCurve} from "./object-loan-chart.js";
@@ -371,7 +372,7 @@ export function renderResult(container,result,object=null) {
   if(result.type==="loan") {
     const dated=result.calculation_model!=="monthly_rate";
     const terms=object?.settings?.terms??{};
-    const today=new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+    const today=cabinetToday();
     const future=result.payments.filter(p=>p.date>=today);
     const next=future[0];
     const history=dated?result.history:null;

@@ -1,9 +1,10 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {formatMoney, metricGrid} from "./object-cards.js";
 import {clearErrorOnEdit, correctionContext, movementFeedback, sameMagnitude} from "./movement-correction.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-const localDate=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
+const date=value=>value.toISOString().slice(0,10);
 const movementForm=$("object-movement-form"), cashForm=$("object-cash-form"), periodForm=$("object-period-form");
 clearErrorOnEdit(movementForm);
 
@@ -23,9 +24,9 @@ export async function showMovements(object,people,api,report) {
   const movementSubmit=movementForm.querySelector('button[type="submit"]');
   const cancel=$("object-movement-cancel");
   const names=new Map(people.map(person=>[person.id,person.label]));
-  const today=new Date();
-  const first=new Date(today.getFullYear(),today.getMonth(),1);
-  const last=new Date(today.getFullYear(),today.getMonth()+1,0);
+  const today=cabinetToday(),now=new Date(today+"T00:00:00Z");
+  const first=today.slice(0,7)+"-01";
+  const last=date(new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,0)));
   const direction=["expense","loan","mortgage","credit_card","installment","margin"].includes(object.kind)?"out":"in";
   function resetEditor() {
     editing=null;
@@ -42,11 +43,11 @@ export async function showMovements(object,people,api,report) {
     resetEditor();
     movementForm.elements.amount.value="";
     movementForm.elements.label.value="";
-    movementForm.elements.date.value=localDate(today);
+    movementForm.elements.date.value=today;
     movementForm.elements.direction.value=direction;
   };
   movementForm.reset();
-  movementForm.elements.date.value=localDate(today);
+  movementForm.elements.date.value=today;
   movementForm.elements.direction.value=direction;
   movementForm.elements.kind.querySelector('option[value="actual"]').disabled=!actual;
   movementForm.elements.kind.value=actual?"actual":"planned";
@@ -54,8 +55,8 @@ export async function showMovements(object,people,api,report) {
   movementForm.elements.direction.disabled=feeOnly;
   movementForm.elements.account_id.disabled=feeOnly;
   movementForm.elements.occurrences.disabled=feeOnly;
-  periodForm.elements.from.value=localDate(first);
-  periodForm.elements.through.value=localDate(last);
+  periodForm.elements.from.value=first;
+  periodForm.elements.through.value=last;
   $("object-repeat").hidden=feeOnly||movementForm.elements.kind.value!=="planned";
   const active=people.filter(p=>!p.archived);
   $("object-cash-person").hidden=active.length<=1;

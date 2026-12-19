@@ -240,6 +240,11 @@ pub(super) async fn valuation(
     Query(query): Query<ValuationQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
+    if query.date > chrono::Utc::now().date_naive() {
+        return Err(ApiError::Bad(
+            "Дата оценки капитала не может быть в будущем.".into(),
+        ));
+    }
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)

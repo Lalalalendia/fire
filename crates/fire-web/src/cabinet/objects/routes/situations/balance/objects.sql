@@ -27,7 +27,7 @@ LEFT JOIN LATERAL (
     ORDER BY effective_on DESC,revision DESC LIMIT 1
 ) own ON true
 LEFT JOIN LATERAL (
-    SELECT valued_on,amount,currency FROM financial_object_valuations
+    SELECT valued_on,amount,currency FROM eligible_financial_object_valuations
     WHERE profile_id=$1 AND object_id=o.id AND valued_on<=$4
     ORDER BY valued_on DESC LIMIT 1
 ) v ON true

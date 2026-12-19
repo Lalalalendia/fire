@@ -1,8 +1,8 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 // Read-only daily overview. No new balance, valuation or forecast arithmetic.
 import {formatMoney} from "./object-cards.js";
 const panel=()=>document.getElementById("cabinet-view-today");
 const el=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
-const date=value=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(value);
 const dayName=value=>new Intl.DateTimeFormat("ru",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"})
   .format(new Date(value+"T00:00:00Z"));
 const money=formatMoney;
@@ -222,8 +222,8 @@ function renderDailyGraph(container,data){
 }
 export function clearDaily(){panel().replaceChildren();}
 export async function showDaily(api,active,reload,openQuick){
-  const now=new Date(),end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+29);
-  const asOf=date(now),through=date(end);
+  const asOf=cabinetToday();
+  const start=Date.parse(asOf+"T00:00:00Z"),through=new Date(start+29*86400000).toISOString().slice(0,10);
   const [capital,forecast]=await Promise.allSettled([
     api("/summary?"+new URLSearchParams({date:asOf})),
     api("/calendar?"+new URLSearchParams({as_of:asOf,through}))

@@ -170,6 +170,17 @@ for(const width of [375,1440]){
         await date("2026-01-10");
         await wait("document.querySelector('#situation-graph').textContent.includes('экономических связей: 1')","Historical graph");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
+        await tile("property");
+        await click('#situation-section-property a[href*="/cabinet/objects/"]');
+        await b.wait(visible("#product-tiles"),"View linked property from historical situation");
+        const backUrl=await run(()=>document.querySelector("#object-back").href);
+        const backParams=new URL(backUrl).searchParams;
+        for(const [key,value] of [["situation",id],["section","property"],["situation-on","2026-01-10"],["situation-revision","2"]])
+            assert.equal(backParams.get(key),value);
+        await click("#object-back");
+        await wait(visible("#situation-section-property"),"Return to original historical property section");
+        assert.ok(await run(()=>document.querySelector("#cabinet-view-situations").textContent.includes("Версия 2 · историческая")));
+        assert.equal(await run(()=>new URL(location.href).searchParams.get("situation-on")),"2026-01-10");
         await tile("payments");await submit("#situation-timeline-filter",{from:"2026-01-01",through:"2026-02-01",category:"structure"});
         await wait("document.querySelector('#situation-timeline-result').textContent.includes('Исторический состав')","Historical timeline provenance");
         await layout("history");

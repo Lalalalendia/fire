@@ -33,16 +33,18 @@ pub(super) async fn list(
             SELECT o.id,o.label,o.kind AS object_kind,o.archived AS source_archived,
                 o.revision AS source_revision,NULL::uuid AS bank_object_id,
                 m.portfolio_object_id,o.mortgage_purpose,o.settings IS NOT NULL AS configured,
-                NULL::boolean AS is_self
+                NULL::boolean AS is_self,
+                EXISTS(SELECT 1 FROM distributed_loan_contracts d
+                       WHERE d.profile_id=o.profile_id AND d.bank_object_id=o.id) AS distributed_bank_used
             FROM financial_objects o LEFT JOIN financial_margin_links m
               ON m.profile_id=o.profile_id AND m.margin_id=o.id
             WHERE $2='object' AND o.profile_id=$1 AND ($3::uuid IS NULL OR o.id>$3)
             UNION ALL
-            SELECT p.id,p.label,NULL,p.archived,NULL,NULL,NULL,NULL,NULL,p.id=p.profile_id
+            SELECT p.id,p.label,NULL,p.archived,NULL,NULL,NULL,NULL,NULL,p.id=p.profile_id,NULL
             FROM financial_people p
             WHERE $2='person' AND p.profile_id=$1 AND ($3::uuid IS NULL OR p.id>$3)
             UNION ALL
-            SELECT d.id,d.label,NULL,false,d.revision,d.bank_object_id,NULL,NULL,NULL,NULL
+            SELECT d.id,d.label,NULL,false,d.revision,d.bank_object_id,NULL,NULL,NULL,NULL,NULL
             FROM distributed_loans d
             WHERE $2='distributed_loan' AND d.profile_id=$1 AND ($3::uuid IS NULL OR d.id>$3)
          ) c ORDER BY c.id LIMIT 101",

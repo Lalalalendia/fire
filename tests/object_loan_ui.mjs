@@ -155,7 +155,7 @@ try {
       if(body){rows.unshift(body);return body;}
       return rows;
     }
-    if(path===valuationPath+"/2024-02-29/reconciliation")return {
+    if(path===valuationPath+"/2026-02-28/reconciliation")return {
       reported_principal:money("1001.01"),estimated_principal:money("1001.00"),
       difference:money("0.01"),matches:false,unconfirmed_count:1
     };
@@ -166,7 +166,10 @@ try {
   const valuation=document.querySelector("#object-valuation-form");
   check(valuation.elements.currency.disabled,"Contract currency locked");
   check(valuation.elements.amount.parentElement.textContent.includes("Основной долг"),"Principal-only input");
+  check(valuation.elements.valued_on.min==="2026-01-01","Original loan minimum is its issue date");
   valuation.elements.valued_on.value="2024-02-29";
+  check(valuation.elements.valued_on.validity.rangeUnderflow,"Pre-issue statement is invalid in the browser");
+  valuation.elements.valued_on.value="2026-02-28";
   valuation.elements.amount.value="1001,01";
   await valuation.onsubmit(new Event("submit",{cancelable:true}));
   check(calls.filter(c=>c.body).length===1,"One saved statement, no ledger mutation");
@@ -234,7 +237,7 @@ try {
 }
 </script></body></html>`;
 
-const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js", "/object-loan-chart.js", "/calculator-ui.js"]);
+const assets = new Set(["/object-settings.js", "/loan-tools.js", "/object-assets.js", "/object-cards.js", "/object-loan-chart.js", "/calculator-ui.js", "/cabinet-date.js"]);
 const server = createServer(async (request, response) => {
   try {
     if (request.url === "/") {

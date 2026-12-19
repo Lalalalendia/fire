@@ -40,15 +40,12 @@
       <a id="object-back" href="/cabinet" hidden>← Все объекты</a>
     </div>
     <div id="cabinet-load" class="panel parameters stack">
-      <p id="cabinet-load-message" role="status" aria-live="polite">Загружаем кабинет…</p>
-      <button id="cabinet-load-retry" type="button" class="secondary action-button" hidden>Повторить</button>
+      <p id="cabinet-load-message" role="status" aria-live="polite">Загружаем кабинет…</p><button id="cabinet-load-retry" type="button" class="secondary action-button" hidden>Повторить</button></div>
+    <div id="object-recovery-result" class="panel parameters stack" hidden>
+      <strong>Сохраните одноразовый код восстановления</strong>
+      <label>Код<input id="object-recovery-code" readonly></label><button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
     </div>
     <section id="object-workspace" hidden>
-      <div id="object-recovery-result" class="panel parameters stack" hidden>
-        <strong>Сохраните одноразовый код восстановления</strong>
-        <label>Код<input id="object-recovery-code" readonly></label>
-        <button type="button" class="secondary" id="object-hide-code">Я сохранил код</button>
-      </div>
       <section id="object-overview">
         <section id="cabinet-view-today" class="cabinet-view stack" hidden></section>
         <section id="cabinet-view-objects" class="cabinet-view stack">
@@ -85,6 +82,7 @@
             <label id="summary-older-label" class="inline-field" hidden><input name="allow_older" type="checkbox" value="true">Использовать более ранний курс</label>
             <button type="submit" class="secondary">Обновить</button>
           </form>
+          <p id="object-summary-status" role="status"></p>
           <div id="object-capital-totals" class="stack"></div>
           <details class="panel">
             <summary>Состав капитала</summary>
@@ -139,6 +137,7 @@
                 <label>Название<input name="label" maxlength="120" required></label>
                 <button type="submit" class="primary">Записать операцию</button>
                 <button type="button" id="calendar-actual-cancel" class="secondary">Отмена</button>
+                <p class="span muted-copy" id="calendar-actual-draft-note" role="status" hidden></p>
                 <p class="span" data-movement-feedback role="status" aria-live="polite"></p>
               </form>
               <p id="calendar-actual-status" role="status"></p>
@@ -146,6 +145,7 @@
                 <table><thead><tr><th>Дата</th><th>Операция</th><th>Счёт</th><th>Сумма</th><th>Действие</th></tr></thead>
                 <tbody id="calendar-actual-rows"></tbody></table>
               </div>
+              <button type="button" class="secondary" id="calendar-actual-more" hidden>Показать ещё операции</button>
             </div>
           </details>
           <div id="object-calendar-totals" class="stack" aria-live="polite"></div>
@@ -534,7 +534,7 @@
             <label>По<input name="through" type="date" required></label>
             <button type="submit" class="secondary span">Показать период</button>
           </form>
-          <div class="scroll"><table><thead><tr><th>Дата и название</th><th>Сумма</th><th>Статус</th><th>Счёт и человек</th><th></th></tr></thead><tbody id="object-movement-rows"></tbody></table></div>
+          <div class="scroll"><table><thead><tr><th>Дата и название</th><th>Сумма</th><th>Статус</th><th>Счёт и человек</th><th scope="col">Действия</th></tr></thead><tbody id="object-movement-rows"></tbody></table></div>
         </section>
         <section id="ownership-panel" class="panel parameters stack" hidden>
           <h2>Принадлежность и доли</h2>

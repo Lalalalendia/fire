@@ -1,3 +1,4 @@
+import {cabinetDay} from "./cabinet-date.js";
 // Contextual presentation of the existing two-entry journal form.
 const $=id=>document.getElementById(id);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,7 +52,7 @@ export function createMovementContext({form,workspace,access,status,choices,repo
     if(!requested)return;
     const account=accounts.find(a=>a.kind==="cash"&&a.id===accountId);
     if(!account){
-      if(active){form.reset();form.elements.happened_on.value=new Date().toISOString().slice(0,10);}
+      if(active){form.reset();form.elements.happened_on.value=cabinetDay();}
       reset();
       if(!opened)report("Счёт из ссылки недоступен.",true);
       opened=true;

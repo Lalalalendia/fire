@@ -1,10 +1,15 @@
+mod bank_options;
 mod contract_preview;
 
 use axum::Router;
 use axum::extract::{Json, Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
-use fire_core::{DistributedCashTerms, DistributedPaymentRequest, preview_distributed_payment};
+use chrono::Utc;
+use fire_core::{
+    DistributedCashTerms, DistributedLoanTerms, DistributedPaymentRequest,
+    preview_distributed_payment,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::types::Json as DbJson;
@@ -19,10 +24,20 @@ struct PreviewRequest {
 }
 
 pub(super) fn routes() -> Router<Cabinet> {
-    Router::new().merge(contract_preview::routes()).route(
-        "/api/v1/cabinet/distributed-loans/{id}/payment-preview",
-        post(preview),
-    )
+    Router::new()
+        .merge(bank_options::routes())
+        .merge(contract_preview::routes())
+        .route(
+            "/api/v1/cabinet/distributed-loans/{id}/payment-preview",
+            post(preview),
+        )
+}
+
+pub(super) fn check_bank_terms(
+    bank_settings: Option<&Value>,
+    terms: &DistributedLoanTerms,
+) -> Result<(), ApiError> {
+    bank_options::check(bank_settings, terms)
 }
 
 async fn preview(
@@ -47,6 +62,7 @@ async fn preview(
     if revision != request.revision {
         return Err(ApiError::Conflict);
     }
+    super::confirmed_on(request.payment.date, Utc::now().date_naive())?;
     let proposal = preview_distributed_payment(&terms, &request.payment)
         .map_err(|error| ApiError::Bad(error.to_string()))?;
     Ok(Json(

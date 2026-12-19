@@ -73,8 +73,22 @@ for(const width of [375,1440]){
     const bank=randomUUID(),successor=randomUUID();
     await api("/objects",{id:bank,kind:"loan",label:"Тестовый кредит банка"});
     await api("/objects",{id:successor,kind:"loan",label:"Новый договор банка"});
+    const availableBank=randomUUID();
+    await api("/objects",{id:availableBank,kind:"loan",label:"Настроенный кредит в долларах"});
+    await api("/objects/"+availableBank,{revision:1,label:"Настроенный кредит в долларах",archived:false,
+      settings:{type:"dated_loan",loan_origin:"original",balance_on:"2026-01-01",terms:{
+        principal:{amount:"1000",currency:"USD"},annual_percent:"12",issued_on:"2026-01-01",
+        first_payment:"2026-02-01",months:12,kind:"annuity",day_count:"actual_365_fixed",
+        rate_changes:[{effective_on:"2026-03-01",annual_percent:"13"}]}}});
     await b.navigate(origin+"/cabinet?dist-fixture=1#distributed",visible("#dist-create"));
     await waitForm("#dist-create");
+    assert.deepEqual(await run(bank=>{
+      const fields=document.querySelector("#dist-create").elements;
+      fields.bank_object_id.value=bank;fields.bank_object_id.dispatchEvent(new Event("change",{bubbles:true}));
+      const values=[fields.currency.value,fields.currency.disabled,Number(fields.principal.value),fields.principal.readOnly,
+        Number(fields.annual_percent.value),fields.balance_on.value];
+      return values;
+    },availableBank),["USD",true,1000,true,12,"2026-01-01"]);
     await clickText("#dist-create button","+ Добавить участника");
     await run((a,b)=>{
       const rows=[...document.querySelectorAll("#dist-shares .event-editor")];
@@ -94,7 +108,26 @@ for(const width of [375,1440]){
     assert.equal(Number(snapshot.result.owner.loan.bank_principal.amount),2000000);
     assert.equal(snapshot.terms.owner.loan.shares.length,2);
     await checkLayout("01-created");
-
+    const reload=async ready=>{
+      const prior=await run(()=>performance.timeOrigin);
+      await run(()=>{setTimeout(()=>location.reload(),25);return true;});
+      await b.wait("performance.timeOrigin!=="+prior+" && "+ready,"Reload retains explicit distribution state");
+    };
+    assert.equal(await run(()=>new URL(location.href).searchParams.get("distribution")),id);
+    await reload(visible("#dist-balances"));
+    await clickText("#cabinet-view-distributed button","К списку");
+    await waitForm("#dist-create");
+    assert.equal(await run(()=>new URL(location.href).searchParams.has("distribution")),false);
+    await reload(visible("#dist-create"));
+    await clickText("#cabinet-view-distributed button","Открыть кредит");
+    await revision(1);
+    const future=new Date(Date.now()+86400000*2).toISOString().slice(0,10);
+    assert.deepEqual(await run(future=>{
+      const date=document.querySelector("#dist-payment [name=date]"), forecast=document.querySelector("#dist-forecast [name=date]");
+      const original=date.value;date.value=future;forecast.value=future;
+      const limits=[date.validity.rangeOverflow,forecast.validity.rangeOverflow];
+      date.value=original;forecast.value=original;return limits;
+    },future),[true,false]);
     for(const [person,n] of [[a,2],[bPerson,3]]){
       await submit("#dist-receipt",{participant_id:person,kind:"receipt",date:"2026-01-11",amount:"30000"});
       await revision(n);
@@ -247,6 +280,9 @@ for(const width of [375,1440]){
     await clickText("#dist-statement-import button","Показать банковские операции");
     await b.wait("Boolean(document.querySelector('[data-statement-id=ui-payment]')) && "+idle,"Old contract statement remains available");
     await checkLayout("07-refinanced");
+    await clickText("#cabinet-view-distributed button","К списку");
+    await waitForm("#dist-create");
+    assert.deepEqual(await run(()=>[...document.querySelector("#dist-create [name=bank_object_id]").options].map(option=>option.value)),[availableBank]);
     console.log(width+"px distributed cabinet: creation, receipts, bank confirmation, reimbursement, review, forecast, private agreement, history and logout PASS");
   }finally{await b.close();}
 }

@@ -85,7 +85,7 @@ for(const width of [375,1440]){
         assert.doesNotMatch(await b.evaluate("document.querySelector('#plan-rows').textContent"),/ипотека Б|Просроченная ручная/);
         const first=await b.evaluate("document.querySelector('#plan-rows tr').id");
         await run(id=>document.getElementById(id).querySelector("button").click(),first);
-        assert.equal(await b.evaluate("document.querySelectorAll('.plan-match').length"),1);
+        await b.wait("document.querySelectorAll('.plan-match').length===1","Plan candidates loaded");
         assert.equal(await b.evaluate("document.querySelector('.plan-match input[name=amount]').value"),"25.00");
         await b.capture(join(folder,width+"-journal-mortgage-payment.png"),"#journal-plans");
         await run(()=>document.querySelector(".plan-match").requestSubmit());

@@ -82,7 +82,7 @@ export function contractPanel(parent,state){
     const contracts=await state.api(base+"/contracts");
     if(!state.active()||!output.isConnected)return;
     const used=new Set([...contracts.contracts.map(row=>row.bank_object_id),...state.loans.map(row=>row.bank_object_id)]);
-    const options=state.banks.filter(bank=>!used.has(bank.id)).map(bank=>[bank.id,bank.label]);
+    const options=state.bankOptions.filter(bank=>!used.has(bank.id)).map(bank=>[bank.id,bank.label]);
     if(!options.length){
       output.append(node("p","Создайте отдельный банковский объект нового кредита в разделе объектов. Затем обновите кредит и повторите расчёт."));
       return;

@@ -46,6 +46,7 @@ const ASSETS: &[Asset] = &[
     asset!("calculator-ui.js", JS, false),
     asset!("tools.js", JS, false),
     asset!("cabinet.js", JS, true),
+    asset!("cabinet-date.js", JS, true),
     asset!("ledger-plans.js", JS, true),
     asset!("journal-operations.js", JS, true),
     asset!("calendar-activity.js", JS, true),

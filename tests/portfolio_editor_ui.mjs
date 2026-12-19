@@ -9,7 +9,7 @@ const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
 assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
 const folder=process.env.FIRE_UI_ARTIFACTS||"artifacts/fire-ui";
 await mkdir(folder,{recursive:true});
-for(const width of [375,1440]){
+for(const width of [320,375,1440]){
     const b=await browser(width,900);
     const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
     const api=(path,body)=>run(async(path,body)=>{
@@ -94,6 +94,22 @@ for(const width of [375,1440]){
         assert.equal(result.input.trades[2].quantity,"0");
         assert.equal(result.input.trades[2].price.amount,"13.37");
         assert.equal(result.input.marks.at(-1).price.amount,"101.23");
+        // An extra nonempty cell must not be discarded silently in either record type.
+        for(const [field,row,prefix] of [
+            ["trades",day+";Брокер;ABC;buy;1;100;0;RUB;EXTRA","Операции"],
+            ["marks","ABC;"+day+";100;RUB;EXTRA","Котировки"]
+        ]){
+            const original=await run((field,row)=>{
+                const f=document.getElementById("tool-form"),control=f.elements[field],original=control.value;
+                control.value="\n"+row;
+                control.dispatchEvent(new Event("input",{bubbles:true}));f.requestSubmit();
+                return original;
+            },field,row);
+            await b.wait("document.querySelector('#tool-status').textContent.includes("+JSON.stringify(prefix+", строка 2")+")","Reject extra portfolio column");
+            assert.equal(await b.evaluate("document.getElementById('portfolio-save-form').hidden"),true);
+            await run((field,value)=>{const control=document.getElementById("tool-form").elements[field];control.value=value;control.dispatchEvent(new Event("input",{bubbles:true}));},field,original);
+        }
+
         assert.deepEqual(after.operations,before.operations);
         assert.deepEqual(after.entries,before.entries);
         await b.navigate(origin+"/tools?portfolio="+id);
@@ -128,6 +144,43 @@ for(const width of [375,1440]){
         assert.ok(visibleRows.some(line=>line.includes(day)&&!line.includes("без оценки")));
         assert.ok(visibleRows.some(line=>line.includes(older)&&line.includes("часть позиций без оценки")));
         assert.ok(visibleRows.some(line=>line.includes("Нет котировок · EUR")));
+
+        // A delayed existing-portfolio response must not race with editable
+        // sample rows or let a POST create a duplicate meanwhile.
+        const slowId=randomUUID();
+        const long="ДЛИННЫЙИНСТРУМЕНТ".repeat(4)+"123456789";
+        assert.equal(long.length,77);
+        await api("/portfolios",{id:slowId,label:"Медленный портфель",input:{as_of:day,
+            trades:[{...initial.trades[0],instrument:long}],marks:[{...initial.marks[0],instrument:long}]}});
+        await b.initScript(`(()=>{const original=fetch.bind(window);let blockOnce=true;window.releasePortfolio=()=>{};
+            window.fetch=(raw,options)=>{
+              const url=String(raw), method=options?.method??"GET";
+              if(blockOnce&&url==="/api/v1/cabinet/portfolios/${slowId}"&&method==="GET"){
+                blockOnce=false;
+                return new Promise(resolve=>{window.releasePortfolio=()=>resolve(original(raw,options));});
+              }
+              if(url==="/api/v1/cabinet/portfolios"&&method==="POST"&&window.failOnce){
+                window.failOnce=false;return Promise.resolve(new Response("<html>502</html>",{status:502,headers:{"Content-Type":"text/html"}}));
+              }
+              return original(raw,options);
+            };})()`);
+        await b.navigate(origin+"/tools?portfolio="+slowId,"document.querySelector('#portfolio-add-trade')?.matches(':disabled')");
+        assert.ok(await b.evaluate("document.querySelector('#tool-status').textContent.includes('Загружаем')"));
+        assert.ok(await b.evaluate("document.querySelector('#portfolio-save-form').hidden"));
+        await b.trustedClick("#portfolio-add-trade");
+        assert.doesNotMatch(await b.evaluate("document.querySelector('#portfolio-editor-status').textContent"),/добавлена/);
+        await run(()=>window.releasePortfolio());
+        await b.wait("!document.querySelector('#portfolio-add-trade').matches(':disabled')&&!document.querySelector('#portfolio-save-form').hidden","Slow linked editor unlocked");
+        assert.equal(await b.evaluate("document.querySelector('#portfolio-draft-count').textContent"),"Операций: 1 · Котировок: 1");
+        assert.ok(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),"Long instrument must wrap instead of stretching page");
+        await run(()=>{window.failOnce=true;const el=document.querySelector("#portfolio-save-form");el.elements.label.value="Повтор сохранения";el.requestSubmit();});
+        await b.wait("document.querySelector('#tool-status').textContent.includes('Сервер временно недоступен')","Readable failed portfolio save");
+        assert.equal(await b.evaluate("document.querySelector('#portfolio-save-form').elements.label.value"),"Повтор сохранения");
+        assert.equal((await api("/portfolios/"+slowId)).revision,1);
+        await run(()=>document.querySelector("#portfolio-save-form").requestSubmit());
+        await b.wait("document.querySelector('#tool-status').textContent.includes('Портфель сохранён')","Save retry succeeded");
+        assert.equal((await api("/portfolios/"+slowId)).revision,2);
+        assert.equal(await b.evaluate("document.querySelector('#tool-status').hasAttribute('data-error')"),false);
         assert.deepEqual(b.errors,[]);
     }finally{await b.close();}
 }

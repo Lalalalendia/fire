@@ -82,7 +82,7 @@ async fn list(
          LEFT JOIN LATERAL (
             SELECT jsonb_build_object('date',v.valued_on,'value',
                 jsonb_build_object('amount',v.amount::text,'currency',v.currency)) AS snapshot
-            FROM financial_object_valuations v
+            FROM eligible_financial_object_valuations v
             WHERE v.profile_id=o.profile_id AND v.object_id=o.id AND v.valued_on<=$3
               AND NOT o.portfolio_linked
             ORDER BY v.valued_on DESC LIMIT 1
@@ -224,7 +224,7 @@ async fn load(
                     jsonb_build_object('amount',v.amount::text,'currency',v.currency))
                     FROM financial_object_valuations v
                     WHERE v.profile_id=p.profile_id AND v.object_id=p.id
-                      AND v.valued_on<=CURRENT_DATE ORDER BY v.valued_on DESC LIMIT 1))
+                      AND v.valued_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date ORDER BY v.valued_on DESC LIMIT 1))
                 FROM financial_objects p WHERE p.profile_id=o.profile_id AND p.id=o.property_object_id),
             'linked_mortgages', (SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'id',l.id,'label',l.label,'purpose',l.mortgage_purpose,'archived',l.archived)

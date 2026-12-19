@@ -3,14 +3,25 @@ import {node,field,button,form,fields,decimal,cents} from "./distributed-loan-co
 import {formatMoney} from "./object-cards.js";
 
 export const uuid=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value??"");
+function situationParams(snapshot,section){
+  const params=new URLSearchParams({situation:snapshot.id});
+  if(section)params.set("section",section);
+  if(snapshot.on)params.set("situation-on",snapshot.on);
+  if(snapshot.revision!==snapshot.current_revision)params.set("situation-revision",snapshot.revision);
+  return params;
+}
 export function situationLocation(snapshot=null,section=null){
-  const url=new URL(location.href);
-  const items={situation:snapshot?.id,section,"situation-on":snapshot?.on,
-    "situation-revision":snapshot?.revision!==snapshot?.current_revision?snapshot.revision:null};
-  for(const [key,value] of Object.entries(items)){
-    if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+  const url=new URL(location.href), next=snapshot?situationParams(snapshot,section):new URLSearchParams();
+  for(const key of ["situation","section","situation-on","situation-revision"]){
+    if(next.has(key))url.searchParams.set(key,next.get(key));else url.searchParams.delete(key);
   }
   if(url.href!==location.href)history.replaceState(history.state,"",url);
+}
+export function situationBackHref(fallbackSection){
+  const route=readSituationLocation();
+  if(!uuid(route.id))return null;
+  const snapshot={id:route.id,on:route.on,revision:route.revision,current_revision:null};
+  return "/cabinet?"+situationParams(snapshot,route.section??fallbackSection)+"#situations";
 }
 export function readSituationLocation(){
   const query=new URLSearchParams(location.search),id=query.get("situation");
@@ -31,10 +42,12 @@ export function productName(row){
 const label=row=>row.label+(productName(row)?" · "+productName(row):"");
 export function objectHref(snapshot,row,section){
   const hash=bankKinds.has(row.object_kind)?"#product-terms":row.object_kind==="property"?"#product-property":"";
-  return "/cabinet/objects/"+encodeURIComponent(row.id)+"?"+new URLSearchParams({situation:snapshot.id,section})+hash;
+  return "/cabinet/objects/"+encodeURIComponent(row.id)+"?"+situationParams(snapshot,section)+hash;
 }
-function loanHref(snapshot,id){
-  return "/cabinet?"+new URLSearchParams({situation:snapshot.id,distribution:id})+"#distributed";
+function loanHref(snapshot,id,section){
+  const params=situationParams(snapshot,section);
+  params.set("distribution",id);
+  return "/cabinet?"+params+"#distributed";
 }
 const available=(state,kind)=>state.catalog[kind].filter(row=>!row.source_archived);
 const startDate=snapshot=>snapshot.on<snapshot.starts_on?snapshot.starts_on:snapshot.on;
@@ -63,7 +76,7 @@ function memberList(parent,snapshot,kind,section,predicate=()=>true){
       (row.source_archived?"Архив · ":"")+"Включено с "+row.valid_from));
     if(kind!=="person"){
       const a=node("a",kind==="distributed_loan"?"Платежи и взаиморасчёты":"Открыть карточку");
-      a.href=kind==="distributed_loan"?loanHref(snapshot,row.id):objectHref(snapshot,row,section);
+      a.href=kind==="distributed_loan"?loanHref(snapshot,row.id,section):objectHref(snapshot,row,section);
       card.append(a);
     }
     parent.append(card);
@@ -177,8 +190,7 @@ function formattedCents(value,currency){
 function distributionPanel(parent,state,snapshot,readonly){
   memberList(parent,snapshot,"distributed_loan","distribution");
   if(readonly)return;
-  const banks=available(state,"object").filter(row=>bankKinds.has(row.object_kind)&&
-    !state.catalog.distributed_loan.some(loan=>loan.bank_object_id===row.id));
+  const banks=available(state,"object").filter(row=>bankKinds.has(row.object_kind)&&!row.distributed_bank_used);
   if(!banks.length)parent.append(node("p","Сначала создайте банковский кредит в плитке «Кредиты». Уже распределённый кредит можно подключить ниже.","muted-copy"));
   else{
     const el=form(parent,"situation-distribute","Распределить полученные деньги",el=>{

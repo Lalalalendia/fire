@@ -1,8 +1,8 @@
 import {formatMoney, metricGrid} from "./object-cards.js";
+import {cabinetDay as today} from "./cabinet-date.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
 const fmt=formatMoney;
 const assets=["property","deposit","savings","portfolio"], debts=["loan","mortgage","credit_card","installment","margin"];
 function bind(form,action,report,disabled=false) {
@@ -14,7 +14,10 @@ function bind(form,action,report,disabled=false) {
     finally{button.disabled=disabled;}
   };
 }
+let summarySequence=0;
 export function clearAssets() {
+  summarySequence++;
+  $("object-summary-status").textContent="";
   for(const id of ["object-capital-totals","object-capital-rows","object-valuation-history"])$(id).replaceChildren();
   $("object-valuation-form").reset();
   const editor=$("property-valuation-editor");if(editor)editor.open=false;
@@ -59,10 +62,27 @@ export async function showAssetsOverview(people,api,report) {
   const showOlder=()=>{$("summary-older-label").hidden=!form.elements.currency.value;};
   form.elements.currency.onchange=showOlder;
   showOlder();
-  async function load(fields) {
+  const message=$("object-summary-status"), totals=$("object-capital-totals"), rows=$("object-capital-rows");
+  function resetResult(text,error=false){
+    totals.replaceChildren();rows.replaceChildren();
+    message.textContent=text;message.toggleAttribute("data-error",error);
+  }
+  async function load(fields,initial=false) {
+    const seq=++summarySequence;
+    resetResult("Загружаем сводку…");
     if(!fields.person_id)delete fields.person_id;
     if(!fields.currency){delete fields.currency;delete fields.allow_older;}
-    const data=await api("/summary?"+new URLSearchParams(fields));
+    let data;
+    try{data=await api("/summary?"+new URLSearchParams(fields));}
+    catch(error){
+      if(seq!==summarySequence)return;
+      resetResult("Сводка не загружена. "+error.message,true);
+      if(initial)throw error;
+      return;
+    }
+    if(seq!==summarySequence)return;
+    message.textContent="Данные сводки на "+data.date+".";
+    message.removeAttribute("data-error");
     const cards=[];
     if(data.report_currency&&data.totals.length)cards.push(convertedCard(data.report_currency));
     const sameCurrency=data.totals.length===1&&data.report_currency?.currency===data.totals[0].currency;
@@ -87,11 +107,12 @@ export async function showAssetsOverview(people,api,report) {
         "; оценка на более раннюю дату — "+data.stale+
         "; старые неденежные счета вне объектной сводки — "+data.legacy_non_cash_accounts+"."));
     }
-    $("object-capital-totals").replaceChildren(...cards);
-    $("object-capital-rows").replaceChildren(...data.details.map(item=>{
+    totals.replaceChildren(...cards);
+    rows.replaceChildren(...data.details.map(item=>{
       const row=el("tr"), name=el("td"), link=el("a",item.label);
       link.href="/cabinet/objects/"+encodeURIComponent(item.id);name.append(link);row.append(name);
-      const valuation=item.value?fmt(item.value):item.currency?"Нет котировок · "+item.currency:"—";
+      const valuation=item.empty_portfolio?"Нет позиций · стоимость 0":
+        item.value?fmt(item.value):item.currency?"Нет котировок · "+item.currency:"—";
       row.append(el("td",valuation+(item.valued_on?" · "+item.valued_on:"")+
         (item.partial&&item.value?" · часть позиций без оценки":"")),
         el("td",fmt(item.allocated)),el("td",item.contract_debt?fmt(item.contract_debt):"—"));
@@ -99,8 +120,15 @@ export async function showAssetsOverview(people,api,report) {
     }));
     return data;
   }
-  bind(form,load,report);
-  return load(Object.fromEntries(new FormData(form)));
+  form.onchange=()=>{
+    summarySequence++;
+    resetResult("Фильтры изменены. Обновите сводку.");
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    load(Object.fromEntries(new FormData(form)));
+  };
+  return load(Object.fromEntries(new FormData(form)),true);
 }
 export async function showAssetValuation(object,api,report) {
   const panel=$("object-valuation");
@@ -116,7 +144,9 @@ export async function showAssetValuation(object,api,report) {
     ?"Укажите остаток основного долга на конец дня, без начисленных процентов и суммы полного погашения. Сверка не изменяет график или денежные операции."
     :"Необязательно. Укажите актуальную сумму на известную дату. Оценка не создаёт поступления или списания.";
   const form=$("object-valuation-form"), path="/objects/"+object.id+"/valuations";
+  const issuedOn=loan&&object.settings?.loan_origin==="original"?object.settings.balance_on:null;
   form.reset();form.elements.valued_on.value=today();form.elements.valued_on.max=today();
+  form.elements.valued_on.min=issuedOn??"";
   form.elements.currency.value=object.margin_link?.currency??object.settings?.terms?.principal?.currency??object.settings?.currency??object.settings?.terms?.currency??"RUB";
   form.elements.currency.disabled=Boolean(lockedCurrency);
   form.elements.amount.parentElement.firstChild.textContent=loan?"Основной долг по выписке":"Сумма";
@@ -178,7 +208,9 @@ export async function showAssetValuation(object,api,report) {
       const line=el("div");line.className="panel-heading";
       line.append(el("span",row.valued_on),el("strong",fmt(row.value)));
       entry.append(line);
-      if(loan&&object.settings){
+      if(issuedOn&&row.valued_on<issuedOn){
+        entry.append(el("small","Выписка до выдачи кредита. В расчётах не используется."));
+      }else if(loan&&object.settings){
         const button=el("button","Сверить с расчётом");button.type="button";button.className="secondary";
         const output=el("div");output.className="stack";output.hidden=true;output.setAttribute("aria-live","polite");
         line.append(button);entry.append(output);

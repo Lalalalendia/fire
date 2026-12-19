@@ -35,6 +35,7 @@ pub(super) fn routes() -> Router<Cabinet> {
 
 #[derive(Deserialize)]
 pub(super) struct NewGoal {
+    request_id: Option<Uuid>,
     label: String,
     currency: Currency,
     starts_on: NaiveDate,
@@ -57,11 +58,28 @@ pub(super) async fn add_goal(
     {
         return Err(ApiError::Bad("Проверьте даты и целевую сумму.".into()));
     }
+    let mut tx = cabinet.pool.begin().await?;
+    let payload = json!([
+        label,
+        input.currency,
+        input.starts_on,
+        input.ends_on,
+        input.target.normalize()
+    ]);
+    if let Some(response) =
+        super::journal_receipts::replay(&mut tx, owner, "goal", input.request_id, &payload).await?
+    {
+        return Ok(Json(response));
+    }
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO income_goals (profile_id,id,label,currency,starts_on,ends_on,target) VALUES($1,$2,$3,$4,$5,$6,$7)")
         .bind(owner).bind(id).bind(label).bind(json!(input.currency).as_str()).bind(input.starts_on).bind(input.ends_on).bind(input.target)
-        .execute(&cabinet.pool).await?;
-    Ok(Json(json!({"id":id})))
+        .execute(&mut *tx).await?;
+    let result = json!({"id":id});
+    super::journal_receipts::save(&mut tx, owner, "goal", input.request_id, &payload, &result)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(result))
 }
 
 pub(super) async fn goals(

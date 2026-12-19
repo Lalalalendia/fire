@@ -82,6 +82,19 @@ pub(super) async fn save(
             "Для этого объекта нельзя указать оценку капитала.".into(),
         ));
     }
+    if matches!(kind.as_str(), "loan" | "mortgage")
+        && settings.as_ref().is_some_and(|terms| {
+            terms["loan_origin"] == "original"
+                && terms["balance_on"]
+                    .as_str()
+                    .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+                    .is_some_and(|issued_on| input.valued_on < issued_on)
+        })
+    {
+        return Err(ApiError::Bad(
+            "Дата выписки не может быть раньше даты выдачи кредита.".into(),
+        ));
+    }
     let currency = json!(input.value.currency);
     if matches!(kind.as_str(), "loan" | "mortgage")
         && settings

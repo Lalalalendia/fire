@@ -206,3 +206,27 @@ assert.equal(afterZero.accounts.length,beforeZero.accounts.length+1);
 assert.deepEqual(afterZero.entries,beforeZero.entries);
 assert.deepEqual(afterZero.operations,beforeZero.operations);
 console.log("Opening balances: atomic creation, concurrent replay, exact cents, ownership, zero, rejection and no income passed.");
+
+// A draft could already contain a fact before its actual issue date. Preserve
+// the original statement in history/export but never value a not-yet-issued
+// mortgage from it once the contract has been configured.
+{
+    const id=await create("mortgage","Ипотека с выдачи");
+    await valued(id,"123456.78","2020-01-03");
+    const path="/objects/"+id,issued="2020-02-01";
+    await call(path,200,{cookie,body:{revision:1,label:"Ипотека с выдачи",archived:false,
+        settings:{type:"dated_loan",loan_origin:"original",balance_on:issued,terms:{
+            principal:money(500000),annual_percent:"8",issued_on:issued,
+            first_payment:"2020-03-01",months:12,kind:"annuity",day_count:"actual_365_fixed"
+        }}}});
+    const rejected=await valued(id,"123456.77","2020-01-04",422);
+    assert.match(rejected.data.error,/раньше даты выдачи/);
+    const before=(await report("2020-01-05")).details.find(row=>row.id===id);
+    assert.equal(before,undefined,"A not-yet-issued contract is not an unknown asset or debt");
+    assert.equal((await report(issued)).details.find(row=>row.id===id).value.amount,"500000");
+    await valued(id,"499999.99",issued);
+    assert.equal((await report(issued)).details.find(row=>row.id===id).value.amount,"499999.99");
+    assert.ok((await call(path+"/valuations",200,{cookie})).data.some(row=>row.valued_on==="2020-01-03"&&row.value.amount==="123456.78"));
+    assert.ok((await call("/export",200,{cookie})).data.object_valuations.some(row=>row.object_id===id&&row.valued_on==="2020-01-03"));
+    console.log("QA-40: note saved as draft retained in history/export, rejected on new pre-issue write and excluded from capital.");
+}

@@ -27,7 +27,7 @@ SELECT o.id,o.kind,o.label,o.revision,v.amount,v.currency,o.settings,b.account_i
     ),'[]'::jsonb) AS linked_plans
 FROM financial_situation_members m
 JOIN financial_objects o ON o.profile_id=m.profile_id AND o.id=m.object_id
-JOIN financial_object_valuations v ON v.profile_id=o.profile_id AND v.object_id=o.id AND v.valued_on=$4
+JOIN eligible_financial_object_valuations v ON v.profile_id=o.profile_id AND v.object_id=o.id AND v.valued_on=$4
 JOIN LATERAL (
     SELECT revision,contract_person_id FROM financial_ownership_sets
     WHERE profile_id=o.profile_id AND object_id=o.id AND effective_on<=$4

@@ -224,3 +224,38 @@ export function mountPortfolioEditor(form,fields) {
     }
   };
 }
+
+export function showPortfolioLoad(form,status,summary,blocked,loading,retry){
+  form.querySelector("fieldset").disabled=blocked;
+  document.getElementById("bond-workspace").inert=blocked;
+  if(!blocked)return;
+  status.textContent=loading?"Загружаем сохранённый портфель…":"Не удалось загрузить сохранённый портфель.";
+  summary.replaceChildren();
+  if(!loading){
+    status.dataset.error="";
+    const button=el("button","Повторить загрузку портфеля","secondary");
+    button.type="button";button.onclick=retry;summary.append(button);
+  }
+}
+export async function savePortfolio(request){
+  let response;
+  try{
+    response=await fetch("/api/v1/cabinet/portfolios",
+      {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
+  }catch{throw Error("Связь с сервером прервалась. Черновик остался в редакторе; повторите попытку.");}
+  if(response.status===409)throw Error("Портфель уже изменён. Откройте его заново из кабинета.");
+  if(response.status>=500||response.status===408)throw Error("Сервер временно недоступен. Черновик остался в редакторе; повторите попытку.");
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||!Number.isInteger(result?.revision))
+    throw Error(typeof result?.error==="string"?result.error:"Не удалось сохранить портфель. Проверьте подключение и повторите попытку.");
+  return result;
+}
+export function portfolioRows(raw,label,required) {
+  return raw.split("\n").flatMap((record,index)=>{
+    if(!record.trim())return [];
+    const cells=record.split(";").map(cell=>cell.trim()),line=index+1;
+    if(cells.length<required||cells.length>required+1||cells.slice(0,required).some(cell=>!cell))
+      throw Error(label+", строка "+line+": нужно "+required+" обязательных полей; валюта необязательна.");
+    return [{cells,line}];
+  });
+}

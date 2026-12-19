@@ -1,5 +1,7 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
 import {showSituations,clearSituations} from "./situations.js";
+import {situationBackHref} from "./situation-workspace.js";
 import {renderFields, readSettings, renderResult, loanDraft, restoreLoanDraft, validateLoanSection, readLoanSection} from "./object-settings.js";
 import {cardStatus, renderCardPreview, setupObjectRemoval} from "./object-cards.js";
 import {prepareProductEditor, renderProductWorkspace, openProductSection, clearProductWorkspace, productTitle, productCreateRequest} from "./object-workspace.js";
@@ -44,7 +46,7 @@ const kindHelp={
   other:"Другие поступления, расходы или оценка имущества."
 };
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+const today=cabinetToday;
 let people=[], current=null, nextCursor=null, pendingId=null;
 let loadSequence=0, overviewReady=false;
 const viewStates=new Map();
@@ -410,10 +412,8 @@ async function loadDetail(initial=null) {
   const parent=$("object-back");
   parent.href=current.margin_link?"/cabinet/objects/"+encodeURIComponent(current.margin_link.portfolio_object_id):"/cabinet";
   parent.textContent=current.margin_link?"← "+current.margin_link.portfolio_label:"← Все объекты";
-  const context=new URLSearchParams(location.search),situation=context.get("situation");
-  if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(situation??"")){
-    parent.href="/cabinet?"+new URLSearchParams({situation,section:context.get("section")??"structure"})+"#situations";parent.textContent="← К ситуации";
-  }
+  const returnToSituation=situationBackHref("structure");
+  if(returnToSituation){parent.href=returnToSituation;parent.textContent="← К ситуации";}
   if(current.kind==="margin")$("object-type").textContent=current.margin_link
     ?types.margin+" · "+current.margin_link.broker_account+" · "+current.margin_link.currency
     :types.margin+" · прежний непривязанный объект";
@@ -519,8 +519,9 @@ handle(access,async({mode,...fields})=>{
   activity.stop();
   const result=await api("/"+mode,fields);
   access.reset();access.elements.mode.dispatchEvent(new Event("change"));
-  await refresh();
+  // The registration receipt is independent of loading private cabinet data.
   if(result.recovery_code)showCode(result.recovery_code);
+  await refresh();
 });
 $("object-hide-code").addEventListener("click",hideCode);
 $("object-logout").addEventListener("click",async()=>{

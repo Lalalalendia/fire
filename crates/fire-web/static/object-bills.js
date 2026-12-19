@@ -1,8 +1,9 @@
+import {cabinetDay as cabinetToday} from "./cabinet-date.js";
 import {formatMoney, metricGrid} from "./object-cards.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-const today=()=>new Intl.DateTimeFormat("sv",{dateStyle:"short"}).format(new Date());
+const today=cabinetToday;
 const form=$("property-bill-form"), periodForm=$("bill-period-form");
 const money=(amount,currency)=>formatMoney({amount,currency});
 const zero=value=>/^0+(?:\.0+)?$/.test(String(value));

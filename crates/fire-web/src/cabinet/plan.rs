@@ -1,6 +1,7 @@
 mod account_risks;
 mod activity;
 mod forecast_plans;
+mod ledger_view;
 mod months;
 
 pub(super) use forecast_plans::{ForecastPlan, forecast_plans};
@@ -23,6 +24,7 @@ use super::{ApiError, Cabinet, auth, label};
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .route("/api/v1/cabinet/plans", get(list).post(create))
+        .route("/api/v1/cabinet/plans/view", get(ledger_view::list))
         .route("/api/v1/cabinet/plans/{id}/match", post(match_plan))
         .route("/api/v1/cabinet/calendar", get(calendar))
         .route("/api/v1/cabinet/reminders", get(reminders))

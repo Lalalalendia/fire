@@ -241,6 +241,9 @@ export async function showSchedule(object,people,api,report,reload) {
   const names=new Map(people.map(p=>[p.id,p.label]));
   const currency=object.settings.terms.principal.currency;
   const current=object.schedule_binding;
+  const ledger=$("schedule-ledger-link");
+  ledger.hidden=!current;
+  ledger.href="/cabinet/ledger?object="+encodeURIComponent(object.id)+"#plan-heading";
   const select=form.elements.account_id;
   async function loadAccounts(preferred) {
     const accounts=(await api("/accounts")).filter(a=>a.kind==="cash"&&a.currency===currency);

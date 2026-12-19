@@ -10,7 +10,7 @@ import {showDaily, clearDaily} from "./object-daily.js";
 import {showCalendar, showSchedule, clearCalendar} from "./object-calendar.js";
 import {setupCalendarActivity, clearCalendarActivity} from "./calendar-activity.js";
 import {setupSavedStrategies, clearSavedStrategies, showSavedStrategies} from "./object-strategies.js";
-import {showPortfolio, clearPortfolio} from "./object-portfolio.js";
+import {showPortfolio, clearPortfolio, createPortfolioShelf} from "./object-portfolio.js";
 import {showCash, clearCash} from "./object-cash.js";
 import {showSavings, clearSavings} from "./object-savings.js";
 import {createSessionPanel, createSessionActivity} from "./session-controls.js";
@@ -50,6 +50,7 @@ let loadSequence=0, overviewReady=false;
 const viewStates=new Map();
 let portfolioReport=null;
 const linkedCards=new Map();
+const portfolioShelf=createPortfolioShelf(updateObjectEmpty);
 function objectIcon(kind) {
   const ns="http://www.w3.org/2000/svg";
   const icon=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
@@ -127,7 +128,7 @@ function hidePrivate() {
   workspace.hidden=true;toolbar.hidden=true;showLoading();
   $("object-logout").hidden=true;
   $("page-title").textContent="Мои финансы";
-  $("object-list").replaceChildren();
+  $("object-list").replaceChildren();portfolioShelf.clear();
   $("people-list").replaceChildren();
   $("object-fields").replaceChildren();
   $("object-form-status").textContent="";
@@ -237,6 +238,7 @@ function ensureView(name) {
         if(alive()){viewStates.delete("today");showOverviewView();}
       },openQuickOperation);
     }else if(name==="objects"){
+      void portfolioShelf.load(scopedApi,alive);
       await loadList(null,scopedApi);
       // Portfolio valuations are relevant only when a linked portfolio is present.
       // Do not block the object list while that optional enrichment is computed.
@@ -327,7 +329,9 @@ function appendObjects(objects) {
     link.append(header,title,preview);
     $("object-list").append(link);
   }
-  const empty=$("object-list").children.length===0;
+}
+function updateObjectEmpty(){
+  const empty=$("object-list").children.length===0&&!portfolioShelf.hasSaved();
   $("empty-objects").hidden=!empty;
   $("cabinet-help").hidden=empty;
   const button=$("new-object"), target=$(empty?"empty-object-action":"object-list-heading");
@@ -337,7 +341,7 @@ function appendObjects(objects) {
 async function loadList(after=null,request=api) {
   const page=await request("/objects"+(after?"?after="+encodeURIComponent(after):""));
   if(!after){$("object-list").replaceChildren();linkedCards.clear();}
-  appendObjects(page.objects);nextCursor=page.next_cursor;
+  appendObjects(page.objects);updateObjectEmpty();nextCursor=page.next_cursor;
   $("more-objects").hidden=!nextCursor;
 }
 function showOwnership(object) {

@@ -432,12 +432,16 @@ form.addEventListener("submit",async event=>{
     if(sequence===requestSequence)submit.disabled=false;
   }
 });
-const requestedTool=new URLSearchParams(location.search).get("tool");
+const toolQuery=new URLSearchParams(location.search),requestedTool=toolQuery.get("tool");
 if (requestedTool&&Object.hasOwn(tools,requestedTool)) kind.value=requestedTool;
 if (new URLSearchParams(location.search).has("portfolio")) kind.value="portfolio";
 refreshCatalog=mountCalculatorCatalog(form);
 refreshBondWorkspace=mountBondWorkspace(form,()=>portfolioDraft);
 renderFields();
+if(kind.value==="portfolio"&&toolQuery.get("new")==="1"&&!toolQuery.has("portfolio")){
+  fillPortfolio({as_of:new Date().toISOString().slice(0,10),trades:[],marks:[]});
+  refreshBondWorkspace();
+}
 
 fetch("/api/v1/cabinet/accounts",{method:"HEAD"}).then(response=>{
   signedIn=response.ok;
@@ -484,6 +488,9 @@ portfolioSave.addEventListener("submit",async event=>{
     if (response.status===409) throw new Error("Портфель уже изменён. Откройте его заново из кабинета.");
     if (!response.ok) throw new Error(result.error??"Не удалось сохранить портфель.");
     portfolioDraft={...request,revision:result.revision};
+    const url=new URL(location.href);
+    url.searchParams.delete("new");url.searchParams.set("portfolio",portfolioDraft.id);
+    history.replaceState(null,"",url);
     refreshBondWorkspace();
     status.textContent="Портфель сохранён в кабинете.";
   } catch(error) {status.dataset.error="";status.textContent=error.message;}

@@ -225,3 +225,46 @@ export async function showPortfolio(object,api,report,reload) {
   }
   return false;
 }
+
+export function createPortfolioShelf(updateEmpty) {
+  const panel=$("saved-portfolio-shelf"), list=$("saved-portfolio-list"), status=$("saved-portfolio-status"), more=$("saved-portfolio-more");
+  let generation=0, cursor=null;
+  function clear(){
+    generation++;cursor=null;list.replaceChildren();more.hidden=true;more.disabled=false;more.onclick=null;
+    status.textContent="";
+  }
+  async function load(api,alive,append=false){
+    if(!append){clear();status.textContent="Загружаем портфели…";}
+    const current=generation, active=()=>current===generation&&alive();
+    const params=new URLSearchParams();
+    if(append&&cursor){params.set("after_time",cursor.time);params.set("after_id",cursor.id);}
+    more.disabled=true;
+    try{
+      const data=await api("/portfolios/standalone?"+params.toString());
+      if(!active())return;
+      for(const saved of data.portfolios){
+        const card=el("a","");card.className="panel parameters object-card";
+        card.href="/tools?portfolio="+encodeURIComponent(saved.id);
+        const heading=el("div","");heading.className="object-card-header";
+        const type=el("span","Инвестиционный портфель");type.className="object-card-type";
+        const action=el("span","Открыть портфель");action.className="muted-copy";
+        heading.append(type,action);
+        card.append(heading,el("strong",saved.label),el("small","Обновлён "+displayDay(saved.updated_at.slice(0,10))));
+        list.append(card);
+      }
+      cursor=data.next;
+      more.textContent="Показать ещё портфели";more.hidden=!cursor;
+      more.onclick=()=>load(api,alive,true);
+      status.textContent=list.children.length?"":"Здесь появятся портфели, сохранённые в расчётах. Подключённые портфели уже видны в списке объектов.";
+      updateEmpty();
+    }catch(error){
+      if(!active()||error.unauthorized||error.stale)return;
+      status.textContent="Не удалось загрузить сохранённые портфели.";
+      more.textContent="Повторить загрузку";more.hidden=false;
+      more.onclick=()=>load(api,alive,append);
+    }finally{
+      if(active())more.disabled=false;
+    }
+  }
+  return {clear,load,hasSaved:()=>!panel.hidden&&list.children.length>0};
+}

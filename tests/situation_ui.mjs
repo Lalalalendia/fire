@@ -161,13 +161,41 @@ for(const width of [375,1440]){
         assert.equal((await api(path)).revision,3);
         assert.equal((await api(path)).links[0].id,created.links[0].id);
         await tile("manage");
-        await run(()=>{document.querySelector("#situation-edit").elements.label.value="Несохранённое название";});
+        await click("#situation-edit > details:first-of-type > summary");
+        await click("#situation-advanced > summary");
+        await click("#situation-advanced button","+ Добавить продукт или человека");
+        await run(()=>{
+            const editor=document.querySelector("#situation-edit");
+            editor.elements.label.value="Несохранённое название";
+            editor.elements.description.value="Несохранённое описание";
+            editor.elements.archived.checked=true;
+            editor.querySelector("#situation-link-rows [data-link-note]").value="Несохранённая связь";
+        });
         await click("#cabinet-view-situations button","Показать версии");
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Открытая версия')","No action to reload unchanged current version");
         assert.equal(await run(()=>document.querySelector("#situation-edit").elements.label.value),"Несохранённое название");
         await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 2')","History loaded");
         await click("#cabinet-view-situations button","Просмотреть версию 2");
         await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Historical version");
+        assert.equal(await run(()=>document.querySelector("#situation-edit")),null);
+        await click("#cabinet-view-situations button","Показать версии");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 3')","History loaded for version 3");
+        await click("#cabinet-view-situations button","Просмотреть версию 3");
+        await wait(visible("#situation-edit"),"Return to editable current version");
+        assert.deepEqual(await run(()=>{
+            const editor=document.querySelector("#situation-edit");
+            return [editor.elements.label.value,editor.elements.description.value,editor.elements.archived.checked,
+                editor.querySelector("#situation-link-rows [data-link-note]").value,
+                editor.querySelector("#situation-member-rows > :last-child [data-member-id]").value,
+                editor.querySelector("#situation-advanced").open];
+        }),["Несохранённое название","Несохранённое описание",true,"Несохранённая связь","",true]);
+        const notSaved=await api(path);
+        assert.equal(notSaved.revision,3);
+        assert.equal(notSaved.label,"Ситуация изменена");
+        await click("#cabinet-view-situations button","Показать версии");
+        await wait("document.querySelector('#cabinet-view-situations').textContent.includes('Просмотреть версию 2')","History loaded for version 2");
+        await click("#cabinet-view-situations button","Просмотреть версию 2");
+        await wait("document.querySelector('#cabinet-view-situations h2')?.textContent==='Моя финансовая ситуация'","Review history again");
         await tile("structure");
         assert.equal(await run(()=>document.querySelector("#situation-edit")===null),true);
         assert.ok(await run(()=>document.querySelector("#situation-links").textContent.includes("Личное финансирование")));

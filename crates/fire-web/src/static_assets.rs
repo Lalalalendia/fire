@@ -40,6 +40,8 @@ const ASSETS: &[Asset] = &[
     asset!("loan-tools.js", JS, false),
     asset!("portfolio-editor.js", JS, false),
     asset!("bond-workspace.js", JS, false),
+    asset!("bond-ui-common.js", JS, false),
+    asset!("bond-mortgage-ui.js", JS, false),
     asset!("ofz-tools.js", JS, false),
     asset!("calculator-ui.js", JS, false),
     asset!("tools.js", JS, false),

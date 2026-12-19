@@ -52,6 +52,24 @@ pub(crate) fn routes() -> Router {
             }),
         )
         .route(
+            "/bond-ui-common.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-ui-common.js"),
+                )
+            }),
+        )
+        .route(
+            "/bond-mortgage-ui.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    include_str!("../static/bond-mortgage-ui.js"),
+                )
+            }),
+        )
+        .route(
             "/calculator-ui.js",
             get(|| async {
                 (

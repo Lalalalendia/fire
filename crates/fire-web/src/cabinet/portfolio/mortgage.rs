@@ -280,7 +280,15 @@ pub(super) async fn load(
         })
         .transpose()?
         .unwrap_or_default();
-    let source = sources(&cabinet, owner, id, selection.loan, selection.as_of, &candidates).await?;
+    let source = sources(
+        &cabinet,
+        owner,
+        id,
+        selection.loan,
+        selection.as_of,
+        &candidates,
+    )
+    .await?;
     Ok(Json(json!({"token":source.token()?,"source":source})))
 }
 
@@ -417,7 +425,7 @@ fn resolve_assumptions(
         return Err(bad("Не более 16 выпусков."));
     }
     let mut assumptions = BTreeMap::new();
-    for row in request.issues {
+    for row in rows {
         if assumptions.insert(row.instrument.clone(), row).is_some() {
             return Err(bad("Повтор предпосылок выпуска."));
         }

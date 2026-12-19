@@ -109,6 +109,12 @@ for(const width of [375,1440]){
     await b.wait("document.getElementById('bond-coverage-result').textContent.includes('Результат обратного расчёта')","Coverage result");
     assert.match(await b.evaluate("document.getElementById('bond-coverage-result').textContent"),/Новый выпуск для покрытия/);
     await b.capture(join(folder,width+"-bond-coverage.png"),"#bond-coverage");
+    await run(()=>document.getElementById("bond-target").open=true);
+    await input("bond-mortgage-",{target_month:"2",target_budget:"2500"});
+    await click("bond-target-calculate");
+    await b.wait("document.getElementById('bond-target-result').textContent.includes('Капитал к дате закрытия')","Target funding result");
+    assert.match(await b.evaluate("document.getElementById('bond-target-result').textContent"),/Пройдена/);
+    await b.capture(join(folder,width+"-bond-target.png"),"#bond-target");
     await b.capture(join(folder,width+"-bond-mortgage.png"),"#bond-mortgage");
     assert.equal(await b.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1"),true);
     const exported=await api("/export");assert.equal(exported.operations.length,0);

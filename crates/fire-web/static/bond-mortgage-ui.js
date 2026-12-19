@@ -9,6 +9,9 @@ export function mountSavedMortgage(getPortfolio,run){
   const selectedCandidates=new Map();
   let libraryRows=[],libraryNext=null;
   const coverageOut=el("div","","stack");coverageOut.id="bond-coverage-result";
+  const targetOut=el("div","","stack");targetOut.id="bond-target-result";
+  const targetPanel=el("details","","stack");targetPanel.id="bond-target";
+  targetPanel.append(el("summary","Капитал для полного закрытия ипотеки"));
   const candidateList=el("div","","stack");
   const coveragePanel=el("details","","stack");coveragePanel.id="bond-coverage";
   coveragePanel.append(el("summary","Обратный расчёт покрытия ипотеки"));
@@ -22,7 +25,7 @@ export function mountSavedMortgage(getPortfolio,run){
   }
   function clear(){
     snapshot=null;sourceView.replaceChildren();assumptions.replaceChildren();resultView.replaceChildren();
-    coverageOut.replaceChildren();calculate.disabled=true;coverageButton.disabled=true;
+    coverageOut.replaceChildren();targetOut.replaceChildren();calculate.disabled=true;coverageButton.disabled=true;targetButton.disabled=true;
   }
   function path(){
     const p=getPortfolio();if(!p?.id||!p.revision)throw Error("Сначала сохраните портфель.");
@@ -144,7 +147,7 @@ export function mountSavedMortgage(getPortfolio,run){
     fields.bond_only.parentElement.hidden=!source.other_positions;
     fields.bond_only.checked=false;fields.reserve.value="0";
     fields.include_cash.checked=true;
-    calculate.disabled=source.margin_linked;coverageButton.disabled=source.margin_linked;
+    calculate.disabled=source.margin_linked;coverageButton.disabled=source.margin_linked;targetButton.disabled=source.margin_linked;
   }
   async function loadSource(){
     clear();if(!fields.loan.value)throw Error("Выберите кредит.");
@@ -268,6 +271,39 @@ export function mountSavedMortgage(getPortfolio,run){
       basket});
     showCoverage(data);
   }
+  async function calculateTarget(){
+    targetOut.replaceChildren();if(!snapshot)throw Error("Загрузите исходные данные.");
+    const f=fields,m=(raw,label)=>money(decimal(raw,label),"RUB");
+    const held=new Set(snapshot.source.holdings.map(h=>h.instrument));
+    const data=await cabinet(path().replace(/bond-mortgage$/,"bond-target"),{
+      loan:f.loan.value,as_of:snapshot.source.as_of,token:snapshot.token,candidates:snapshot.source.candidate_ids,
+      target_month:integer(f.target_month.value,"номер целевого платежа",600),
+      monthly_budget:m(f.target_budget.value,"полный месячный бюджет"),reserve:m(f.reserve.value,"резерв"),
+      include_cash:f.include_cash.checked,allow_bond_only:f.bond_only.checked,
+      issues:editors.map(e=>({instrument:e.instrument,quotes:held.has(e.instrument)?quotes(e.q.value):[],
+        withholding:held.has(e.instrument)&&e.tax.value==="explicit"?{kind:"explicit",per_payment:withholding(e.taxRows.value)}:{kind:"before_tax"}}))
+    });
+    const r=data.result;
+    targetOut.replaceChildren(el("h3","Капитал к дате закрытия"),el("p","Целевая дата: "+r.target_date+" · "+r.target_month+"-й будущий платёж"),
+      el("p",r.baseline_ready?"При заданных условиях цель достижима без дополнительных денег.":"Заданных денег недостаточно для цели."),
+      table(["Показатель","Значение"],[
+        ["Ипотечные платежи до цели включительно",fmt(r.scheduled_payments)],
+        ["Долг для закрытия после целевого платежа",fmt(r.payoff)],
+        ["Рыночная оценка оставшихся бумаг",fmt(r.market_value)],
+        ["Доступная чистая сумма продажи",fmt(r.executable_sale)],
+        ["Условные свободные деньги на дату",fmt(r.conditional_cash_at_target)],
+        ["Условный дефицит для закрытия",fmt(r.conditional_payoff_gap)],
+        ["Первая дата нехватки денег",r.first_deficit??"—"],
+        ["Недостающий стартовый резерв",fmt(r.opening_reserve_gap)]
+      ]),
+      el("p","Два независимых варианта, а не суммы для сложения."),
+      table(["Вариант","Дополнительные деньги сразу","Доплата в месяц","Всего дополнительных денег","Прямая проверка"],[
+        ["Разовое вложение",fmt(r.initial.additional_initial_cash),fmt(r.initial.additional_monthly_cash),fmt(r.initial.additional_total_cash),r.initial.verified?"Пройдена":"Не пройдена"],
+        ["Регулярные пополнения",r.monthly?fmt(r.monthly.additional_initial_cash):"Недоступно",r.monthly?fmt(r.monthly.additional_monthly_cash):"Не обеспечен стартовый резерв",r.monthly?fmt(r.monthly.additional_total_cash):"—",r.monthly?.verified?"Пройдена":"—"]
+      ]),
+      el("p","При раннем дефиците условный остаток на дату не является действительной траекторией. Только указанные котировки и лимиты дают исполнимую продажу; неизвестная оценка не заменяется нулём."),
+      el("p","До цели не совершаются покупки, продажи и досрочные платежи. Резерв защищён. Расчёт не создаёт фактических операций."));
+  }
   body.append(el("p","Расчёт использует сохранённый портфель и исходный остаток выбранного кредита. Средства считаются доступными для перевода между включёнными счетами. Операции не создаются."),
     field("loan","Кредит / ипотека","select","",[["","Выберите сохранённый кредит"]]),
     button("bond-mortgage-loans","Обновить список кредитов",()=>run(loadLoans)),
@@ -292,12 +328,17 @@ export function mountSavedMortgage(getPortfolio,run){
     field("coverage_budget","Отдельный бюджет покупки, ₽ (пусто — без лимита)","text",""),
     field("coverage_redemption","Разрешить использование возврата номинала для ликвидности","checkbox",false),
     field("compare_singles","Сравнить также отдельные выпуски (до 4)","checkbox",false),coverageButton,coverageOut);
-  calculate.disabled=true;fields.bond_only.parentElement.hidden=true;body.append(calculate,resultView,coveragePanel);panel.append(body);
+  const targetButton=button("bond-target-calculate","Рассчитать капитал к закрытию",()=>run(calculateTarget));
+  targetButton.disabled=true;
+  targetPanel.append(el("p","Цель на дату регулярного платежа после его исполнения. Используются только имеющиеся бумаги; для продажи укажите котировку и лимит в нужном месяце выше. Полный бюджет включает платёж по ипотеке."),
+    field("target_month","Номер будущего платежа для закрытия","text","12"),field("target_budget","Полный внешний месячный бюджет, ₽","text",""),
+    targetButton,targetOut);
+  calculate.disabled=true;fields.bond_only.parentElement.hidden=true;body.append(calculate,resultView,coveragePanel,targetPanel);panel.append(body);
   fields.loan.addEventListener("change",()=>{setStart();clear();});
   fields.start.addEventListener("input",clear);
   body.addEventListener("input",event=>{
-    if(resultView.contains(event.target)||coverageOut.contains(event.target))return;
-    resultView.replaceChildren();coverageOut.replaceChildren();
+    if(resultView.contains(event.target)||coverageOut.contains(event.target)||targetOut.contains(event.target))return;
+    resultView.replaceChildren();coverageOut.replaceChildren();targetOut.replaceChildren();
   });
   panel.addEventListener("toggle",()=>{if(panel.open&&!loaded)run(loadLoans);});
   return {panel,refresh(kind){

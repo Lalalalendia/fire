@@ -21,6 +21,9 @@ use fire_core::{MonthlyStrategyInput, compare_monthly_strategies};
 use fire_core::{OfzStrategyInput, compare_ofz_strategies};
 use serde::Serialize;
 use serde_json::json;
+use tokio::sync::Semaphore;
+
+pub(crate) static BOND_REVERSE_SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) fn routes() -> Router {
     Router::new()
@@ -155,7 +158,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/bond-target",
             post(
                 |input: Result<Json<BondTargetInput>, JsonRejection>| async move {
-                    calculation(input, solve_bond_target)
+                    bounded_reverse(input, solve_bond_target).await
                 },
             ),
         )
@@ -163,7 +166,7 @@ pub(crate) fn routes() -> Router {
             "/api/v1/tools/bond-coverage",
             post(
                 |input: Result<Json<BondCoverageInput>, JsonRejection>| async move {
-                    calculation(input, solve_bond_coverage)
+                    bounded_reverse(input, solve_bond_coverage).await
                 },
             ),
         )
@@ -231,6 +234,32 @@ pub(crate) fn routes() -> Router {
                 },
             ),
         )
+}
+
+async fn bounded_reverse<Input, Output>(
+    input: Result<Json<Input>, JsonRejection>,
+    calculate: impl FnOnce(Input) -> Result<Output, CalculationError> + Send + 'static,
+) -> Response
+where
+    Input: Send + 'static,
+    Output: Serialize,
+{
+    let Ok(slot) = BOND_REVERSE_SLOTS.try_acquire() else {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error":"Расчёт занят. Повторите запрос позже."})),
+        )
+            .into_response();
+    };
+    match tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        calculation(input, calculate)
+    })
+    .await
+    {
+        Ok(response) => response,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn calculation<Input, Output: Serialize>(

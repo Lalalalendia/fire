@@ -1,8 +1,10 @@
 //! Read-only, revision-bound scenario inputs from private saved objects.
 mod coverage;
 mod history;
+mod target;
 
 pub(super) use coverage::cover;
+pub(super) use target::target;
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Json, Path, Query, State};

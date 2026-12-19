@@ -8,13 +8,12 @@ use fire_core::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::{Assumption, bad, resolve_assumptions, selected_cash, sources};
 use crate::cabinet::{ApiError, Cabinet, auth};
 
-static COVERAGE_SLOTS: Semaphore = Semaphore::const_new(2);
+use crate::tools::BOND_REVERSE_SLOTS;
 
 #[derive(Deserialize)]
 pub(in crate::cabinet::portfolio) struct Cover {
@@ -48,7 +47,7 @@ pub(in crate::cabinet::portfolio) async fn cover(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
-    let slot = COVERAGE_SLOTS
+    let slot = BOND_REVERSE_SLOTS
         .try_acquire()
         .map_err(|_| bad("Расчёт занят. Повторите запрос позже."))?;
     let source = sources(

@@ -19,19 +19,7 @@ use super::{ApiError, Cabinet, auth, label};
 pub(super) fn routes() -> Router<Cabinet> {
     Router::new()
         .merge(bonds::routes())
-        .route("/api/v1/cabinet/bond-mortgage-loans", get(mortgage::loans))
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/bond-mortgage",
-            get(mortgage::load).post(mortgage::compare),
-        )
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/bond-coverage",
-            axum::routing::post(mortgage::cover),
-        )
-        .route(
-            "/api/v1/cabinet/portfolios/{id}/bond-target",
-            axum::routing::post(mortgage::target),
-        )
+        .merge(mortgage::routes())
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(

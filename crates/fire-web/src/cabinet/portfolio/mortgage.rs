@@ -3,12 +3,12 @@ mod coverage;
 mod history;
 mod target;
 
-pub(super) use coverage::cover;
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) use target::target;
 
+use axum::Router;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use chrono::{NaiveDate, Utc};
 use fire_core::{
     BondDefinition, BondIncomeHolding, BondMortgageInput, BondMortgageIssue,
@@ -22,6 +22,23 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::super::{ApiError, Cabinet, auth};
+
+pub(super) fn routes() -> Router<Cabinet> {
+    Router::new()
+        .route("/api/v1/cabinet/bond-mortgage-loans", get(loans))
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/bond-mortgage",
+            get(load).post(compare),
+        )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/bond-coverage",
+            post(coverage::cover),
+        )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/bond-target",
+            post(target::target),
+        )
+}
 
 #[derive(Deserialize)]
 pub(super) struct Selection {

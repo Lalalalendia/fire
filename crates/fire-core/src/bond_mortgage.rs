@@ -7,11 +7,11 @@ use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
 
 use crate::ofz_inventory::OpeningHolding;
-use crate::ofz_strategy::compare_with_opening;
+use crate::ofz_strategy::{compare_with_opening, project_invest_with_opening};
 use crate::{
     BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, Currency,
     DatedLoanTerms, Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput,
-    OfzStrategyResult, build_bond_schedule,
+    OfzStrategyPath, OfzStrategyResult, build_bond_schedule,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -60,6 +60,20 @@ fn invalid(field: &'static str) -> CalculationError {
 pub fn compare_bond_mortgage(
     input: BondMortgageInput,
 ) -> Result<OfzStrategyResult, CalculationError> {
+    let (strategy, opening) = prepare_mortgage(&input)?;
+    compare_with_opening(&strategy, Some(&input.loan), input.opening_cash, &opening)
+}
+
+pub(crate) fn project_mortgage_invest(
+    input: &BondMortgageInput,
+) -> Result<OfzStrategyPath, CalculationError> {
+    let (strategy, opening) = prepare_mortgage(input)?;
+    project_invest_with_opening(&strategy, &input.loan, input.opening_cash, &opening)
+}
+
+fn prepare_mortgage(
+    input: &BondMortgageInput,
+) -> Result<(OfzStrategyInput, Vec<OpeningHolding>), CalculationError> {
     let start = input.loan.as_of.unwrap_or(input.loan.issued_on);
     let c = input.loan.principal.currency;
     crate::money::check_horizon(input.loan.issued_on, start)?;
@@ -77,7 +91,7 @@ pub fn compare_bond_mortgage(
     let issues = resolve_issues(&input.issues, start, c)?;
     let seen: BTreeSet<_> = issues.iter().map(|issue| issue.id.as_str()).collect();
     let mut holdings = BTreeMap::<String, u64>::new();
-    for row in input.holdings {
+    for row in &input.holdings {
         if row.currency != c || !row.quantity.fract().is_zero() {
             return Err(invalid("валюта и целое количество начальной позиции"));
         }
@@ -91,7 +105,7 @@ pub fn compare_bond_mortgage(
         if !seen.contains(row.instrument.as_str()) {
             return Err(invalid("начальная позиция без выпуска"));
         }
-        let total = holdings.entry(row.instrument).or_default();
+        let total = holdings.entry(row.instrument.clone()).or_default();
         *total = total
             .checked_add(units)
             .ok_or(CalculationError::TooManyEvents)?;
@@ -112,9 +126,9 @@ pub fn compare_bond_mortgage(
         allow_forced_sale: input.allow_forced_sale,
         mixed_coupons_to_loan: input.mixed_coupons_to_loan,
         issues,
-        budget_changes: input.budget_changes,
+        budget_changes: input.budget_changes.clone(),
     };
-    compare_with_opening(&strategy, Some(&input.loan), input.opening_cash, &opening)
+    Ok((strategy, opening))
 }
 
 pub(crate) fn resolve_issues(

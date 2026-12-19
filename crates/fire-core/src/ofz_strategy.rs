@@ -261,6 +261,16 @@ pub(crate) fn compare_with_opening(
     })
 }
 
+pub(crate) fn project_invest_with_opening(
+    input: &OfzStrategyInput,
+    loan: &DatedLoanTerms,
+    opening_cash: Money,
+    opening: &[OpeningHolding],
+) -> Result<OfzStrategyPath, CalculationError> {
+    let p = Prepared::new(input, Some(loan), opening_cash, opening)?;
+    simulate(input, &p, Some(loan), OfzStrategyKind::Invest)
+}
+
 fn credit_receipts(
     cash: &mut Decimal,
     receipts: &[OfzReceipt],

@@ -13,6 +13,7 @@ use fire_core::{BondCoverageInput, solve_bond_coverage};
 use fire_core::{BondIncomeInput, project_bond_income};
 use fire_core::{BondMortgageInput, compare_bond_mortgage};
 use fire_core::{BondOrderInput, calculate_bond_order};
+use fire_core::{BondTargetInput, solve_bond_target};
 use fire_core::{
     BondPurchaseInput, BondScheduleRequest, build_bond_schedule, preview_bond_purchase,
 };
@@ -147,6 +148,14 @@ pub(crate) fn routes() -> Router {
             post(
                 |input: Result<Json<BondPurchaseInput>, JsonRejection>| async move {
                     calculation(input, preview_bond_purchase)
+                },
+            ),
+        )
+        .route(
+            "/api/v1/tools/bond-target",
+            post(
+                |input: Result<Json<BondTargetInput>, JsonRejection>| async move {
+                    calculation(input, solve_bond_target)
                 },
             ),
         )

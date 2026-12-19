@@ -6,6 +6,7 @@ mod bond_definition;
 mod bond_income;
 mod bond_mortgage;
 mod bond_order;
+mod bond_target;
 mod cashflow;
 mod combined_financing;
 mod comparison;
@@ -62,6 +63,7 @@ pub use bond_mortgage::{
     BondMortgageInput, BondMortgageIssue, BondMortgageWithholding, compare_bond_mortgage,
 };
 pub use bond_order::{BondOrder, BondOrderInput, BondOrderSize, calculate_bond_order};
+pub use bond_target::{BondTargetInput, BondTargetResult, solve_bond_target};
 pub use cashflow::{CashEvent, Flow, Forecast, ForecastDay, forecast};
 pub use combined_financing::{
     FundingAllocation, FundingAllocationDay, FundingAllocationPayment, FundingAllocationResult,

@@ -33,8 +33,8 @@ pub struct BondMortgageIssue {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BondMortgageInput {
-    /// Remaining principal at issued_on, treated as the scenario start.
-    /// No historical or separate scheduled prepayments in this first adapter.
+    /// Contract at issued_on; as_of selects the scenario start. Prepayments
+    /// at or before as_of are assumed settled; future prepayments are rejected.
     pub loan: DatedLoanTerms,
     pub horizon_months: u32,
     pub extra_budget: Money,
@@ -59,10 +59,11 @@ fn invalid(field: &'static str) -> CalculationError {
 pub fn compare_bond_mortgage(
     input: BondMortgageInput,
 ) -> Result<OfzStrategyResult, CalculationError> {
-    let start = input.loan.issued_on;
+    let start = input.loan.as_of.unwrap_or(input.loan.issued_on);
     let c = input.loan.principal.currency;
-    if input.loan.as_of.is_some_and(|date| date != start) || !input.loan.prepayments.is_empty() {
-        return Err(invalid("остаток кредита на дату начала сценария"));
+    crate::money::check_horizon(input.loan.issued_on, start)?;
+    if input.loan.prepayments.iter().any(|event| event.date > start) {
+        return Err(invalid("будущий досрочный взнос"));
     }
     if input.issues.len() > 16 || input.holdings.len() > 3_000 {
         return Err(CalculationError::TooManyEvents);

@@ -2,15 +2,18 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 
+use crate::dated_loan::validate_prepayments;
 use crate::dated_loan_state::{RegularPlan, ScheduleState, Snapshot};
 use crate::loan_calendar::PaymentDates;
 use crate::loan_rates::LoanRateHistory;
+use crate::money::check_horizon;
 use crate::{CalculationError, DatedLoanTerms, Money, PrepaymentMode, ScheduledLoanPrepayment};
 
 pub(crate) struct DatedMortgage<'a> {
     state: ScheduleState,
     snapshot: Snapshot,
     dates: &'a [PaymentDates],
+    offset: usize,
     plan: Option<RegularPlan>,
     currency: crate::Currency,
 }
@@ -25,7 +28,7 @@ impl<'a> DatedMortgage<'a> {
             terms.rate_changes.clone(),
             terms.issued_on,
         )?;
-        let state = ScheduleState::new(
+        let mut state = ScheduleState::new(
             terms.principal,
             terms.kind,
             terms.day_count,
@@ -33,16 +36,39 @@ impl<'a> DatedMortgage<'a> {
             terms.issued_on,
             dates,
         );
+        let as_of = terms.as_of.unwrap_or(terms.issued_on);
+        check_horizon(terms.issued_on, as_of)?;
+        let offset = dates.partition_point(|date| date.debit <= as_of);
+        let mut snapshot = Snapshot::new(terms.principal.amount, terms.issued_on, as_of);
+        let mut events = terms.prepayments.clone();
+        validate_prepayments(&mut events, terms.issued_on, dates, terms.principal)?;
+        if events.iter().any(|event| event.date > as_of) {
+            return Err(CalculationError::InvalidDate("будущий досрочный взнос"));
+        }
+        let mut events = events.into_iter().peekable();
+        for (index, date) in dates.iter().take(offset).enumerate() {
+            while let Some(event) = events.next_if(|event| event.date < date.accrual_through) {
+                state.prepay(event, index, dates, &mut snapshot)?;
+            }
+            if index < state.maturity {
+                state.regular_payment(&dates[index..state.maturity], &mut snapshot)?;
+            }
+        }
+        for event in events {
+            state.prepay(event, offset, dates, &mut snapshot)?;
+        }
         Ok(Self {
             state,
-            snapshot: Snapshot::new(terms.principal.amount, terms.issued_on, terms.issued_on),
+            snapshot,
             dates,
+            offset,
             plan: None,
             currency: terms.principal.currency,
         })
     }
 
     pub fn prepare(&mut self, index: usize) -> Result<(Decimal, Decimal), CalculationError> {
+        let index = self.offset + index;
         self.plan = if index < self.state.maturity {
             self.state
                 .prepare_regular(&self.dates[index..self.state.maturity])?
@@ -79,12 +105,16 @@ impl<'a> DatedMortgage<'a> {
                     amount: Money::new(amount, self.currency),
                     mode: PrepaymentMode::ReduceTerm,
                 },
-                index + 1,
+                self.offset + index + 1,
                 self.dates,
                 &mut self.snapshot,
             )?;
         }
         Ok(())
+    }
+
+    pub fn opening_interest(&self) -> Money {
+        self.state.snapshot_interest(&self.snapshot)
     }
 
     pub fn balance(&self) -> (Decimal, Decimal) {

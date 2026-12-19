@@ -135,7 +135,7 @@ pub fn dated_loan_schedule(terms: DatedLoanTerms) -> Result<DatedLoanSchedule, C
     })
 }
 
-fn validate_prepayments(
+pub(crate) fn validate_prepayments(
     events: &mut [ScheduledLoanPrepayment],
     issued_on: NaiveDate,
     dates: &[PaymentDates],

@@ -64,3 +64,24 @@ assert.equal(cents(quoted.paths[1].rows[0].liquidation_available),295000);
 const taxes=await post("bond-mortgage",{...base,issues:[{...issue,withholding:{kind:"explicit",per_payment:{"2027-02-01":m(5),"2027-03-01":m(5),"2027-04-01":m(5)}}}]});
 assert.equal(cents(taxes.paths[1].rows[0].cash),113500);
 assert.equal(cents(taxes.paths[1].rows[3].cash),440500);
+
+// Continue a dated contract between installments without recasting its original payment.
+const history={...variable,as_of:"2028-04-15",
+  prepayments:[{date:"2028-03-15",amount:m(5000),mode:"reduce_payment"}]};
+const schedule=await post("loan-schedule",history);
+const future=schedule.payments.filter(p=>p.date>history.as_of);
+const resumed=await post("bond-mortgage",{...base,loan:history,horizon_months:future.length,opening_cash:m(0),holdings:[],issues:[],
+  budget_changes:future.map((p,i)=>({month:i+1,budget:p.payment}))});
+assert.equal(cents(resumed.opening_principal),cents(schedule.outstanding_principal));
+assert.equal(cents(resumed.opening_accrued_interest),cents(schedule.accrued_interest));
+for(const p of resumed.paths){
+  assert.equal(p.rows.length,future.length);
+  for(const [i,row] of p.rows.entries()){
+    assert.equal(row.date,future[i].date);
+    assert.equal(cents(row.due),cents(future[i].payment));
+    assert.equal(cents(row.interest),cents(future[i].interest));
+    assert.equal(cents(row.debt),cents(future[i].remaining));
+  }
+}
+await post("bond-mortgage",{...base,loan:{...history,prepayments:[{date:"2028-05-01",amount:m(500),mode:"reduce_term"}]},holdings:[],issues:[]},422);
+console.log("BOND-04 historical loan replay: exact continuation after recorded prepayment, rate change and mid-period start.");

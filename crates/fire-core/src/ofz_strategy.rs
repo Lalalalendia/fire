@@ -88,6 +88,10 @@ pub struct OfzStrategyResult {
     pub calculation_version: &'static str,
     pub scheduled_payment: Money,
     pub normal_budget: Money,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_principal: Option<Money>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_accrued_interest: Option<Money>,
     pub paths: Vec<OfzStrategyPath>,
 }
 
@@ -103,6 +107,7 @@ struct Prepared {
     issues: Vec<Issue>,
     loan_dates: Option<Vec<PaymentDates>>,
     opening_cash: Decimal,
+    opening_loan: Option<(Decimal, Money)>,
     opening: Vec<OpeningHolding>,
 }
 
@@ -130,25 +135,40 @@ impl Prepared {
         let reserve = input.reserve.checked(c, "резерв")?;
         check_rate(input.annual_percent, 200, "ставка кредита")?;
         let rate = input.annual_percent / Decimal::from(1200);
-        let (payment, dates, loan_dates) = if let Some(loan) = loan {
+        let (payment, dates, loan_dates, opening_loan) = if let Some(loan) = loan {
+            let contract = loan.calendar.dates(
+                loan.issued_on,
+                loan.first_payment,
+                loan.payment_day,
+                loan.months,
+            )?;
+            let offset = contract.partition_point(|date| date.debit <= input.start);
+            if offset == contract.len() {
+                return Err(invalid("сценарий после окончания договорного срока"));
+            }
+            let count = loan.months.max(offset as u32 + input.horizon_months);
+            if count > 600 {
+                return Err(invalid("общий календарь кредита до 600 месяцев"));
+            }
             let all_dates = loan.calendar.dates(
                 loan.issued_on,
                 loan.first_payment,
                 loan.payment_day,
-                loan.months.max(input.horizon_months),
+                count,
             )?;
             if all_dates.iter().any(|d| d.debit != d.accrual_through) {
                 return Err(invalid("раздельные даты начисления и списания"));
             }
-            let contract = all_dates[..loan.months as usize].to_vec();
-            let dates: Vec<_> = all_dates
+            let dates = all_dates
                 .iter()
+                .skip(offset)
                 .take(input.horizon_months as usize)
                 .map(|date| date.debit)
                 .collect();
             let mut state = DatedMortgage::new(loan, &contract)?;
+            let opening_loan = Some((state.balance().0, state.opening_interest()));
             let payment = state.prepare(0)?.0;
-            (payment, dates, Some(contract))
+            (payment, dates, Some(contract), opening_loan)
         } else {
             let payment = annuity(
                 principal,
@@ -162,7 +182,7 @@ impl Prepared {
                         .ok_or_else(|| invalid("дата платежа"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            (payment, dates, None)
+            (payment, dates, None, None)
         };
         let budget = payment + extra;
         check_amount(budget, "месячный бюджет")?;
@@ -193,6 +213,7 @@ impl Prepared {
             issues,
             loan_dates,
             opening_cash,
+            opening_loan,
             opening: opening.to_vec(),
         })
     }
@@ -237,6 +258,8 @@ pub(crate) fn compare_with_opening(
         },
         scheduled_payment: p.money(p.payment),
         normal_budget: p.money(p.budget),
+        opening_principal: p.opening_loan.map(|(principal, _)| p.money(principal)),
+        opening_accrued_interest: p.opening_loan.map(|(_, interest)| interest),
         paths,
     })
 }
@@ -279,12 +302,13 @@ fn simulate(
         (Some(terms), Some(dates)) => Some(DatedMortgage::new(terms, dates)?),
         _ => None,
     };
-    let mut debt = p.principal;
-    let mut carried_interest = zero;
+    let (mut debt, mut carried_interest) = dated
+        .as_ref()
+        .map_or((p.principal, zero), DatedMortgage::balance);
     let mut cash = p.opening_cash;
     let mut reserve = p.reserve;
     let mut previous = input.start;
-    let mut closed_month = debt.is_zero().then_some(0);
+    let mut closed_month = (debt + carried_interest).is_zero().then_some(0);
     let mut first_shortfall = None;
     let mut rows = Vec::with_capacity(p.dates.len());
     for (index, &date) in p.dates.iter().enumerate() {

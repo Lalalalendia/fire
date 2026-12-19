@@ -3,6 +3,21 @@ import {node,field,button,form,fields,decimal,cents} from "./distributed-loan-co
 import {formatMoney} from "./object-cards.js";
 
 export const uuid=value=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value??"");
+export function situationLocation(snapshot=null,section=null){
+  const url=new URL(location.href);
+  const items={situation:snapshot?.id,section,"situation-on":snapshot?.on,
+    "situation-revision":snapshot?.revision!==snapshot?.current_revision?snapshot.revision:null};
+  for(const [key,value] of Object.entries(items)){
+    if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+  }
+  if(url.href!==location.href)history.replaceState(history.state,"",url);
+}
+export function readSituationLocation(){
+  const query=new URLSearchParams(location.search),id=query.get("situation");
+  const section=query.get("section"),on=query.get("situation-on"),revision=Number(query.get("situation-revision"));
+  return {id,section,on:/^\d{4}-\d{2}-\d{2}$/.test(on??"")?on:null,
+    revision:Number.isSafeInteger(revision)&&revision>0?revision:null};
+}
 const names={loan:"Кредит",mortgage:"Ипотека",secured_loan:"Кредит под залог недвижимости",property:"Недвижимость",
   cash:"Денежный счёт",deposit:"Вклад",savings:"Накопительный счёт",credit_card:"Кредитная карта",
   installment:"Рассрочка",portfolio:"Портфель",margin:"Маржинальный долг",income:"Доход",expense:"Расход",other:"Прочее"};
@@ -258,6 +273,7 @@ export function situationWorkspace(parent,state,snapshot){
   function select(key,scroll=false){
     if(key&&scroll&&document.activeElement?.tagName==="BUTTON")opener=document.activeElement;
     state.section=Object.hasOwn(sections,key)?key:null;
+    situationLocation(snapshot,state.section);
     for(const k of Object.keys(sections)){
       sections[k].hidden=k!==state.section;buttons[k].setAttribute("aria-expanded",String(k===state.section));
     }

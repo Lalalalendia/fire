@@ -166,18 +166,9 @@ impl<'a> AccountProjection<'a> {
                 });
             }
         }
-        let plans = std::iter::once(self.input.other_plans.as_slice())
-            .chain(
-                self.scope
-                    .extra_accounts
-                    .iter()
-                    .map(|account| account.other_plans.as_slice()),
-            )
-            .collect::<Vec<_>>();
         let interest = savings::apply(
             &self.scope.savings,
             self.input.as_of,
-            &plans,
             &mut events,
             &mut pooled,
         );

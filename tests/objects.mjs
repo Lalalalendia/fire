@@ -210,6 +210,16 @@ console.log("Objects: empty cabinet, independent loans/deposits, draft types, da
     assert.equal(Number(after.totals.find(t=>t.currency==="RUB").assets),7000000);
     assert.deepEqual((await call("/properties",200,{cookie:owner})).data.rows.map(x=>x.id),[home]);
     assert.deepEqual((await call("/properties",200,{cookie:outsider})).data.rows.map(x=>x.id),[foreign]);
+    await call("/objects/"+home,200,{cookie:owner,body:{revision:(await get(home)).revision,
+        label:"Квартира",archived:true,settings:null}});
+    await link(mort,{revision:(await get(mort)).revision,purpose:"collateral",property_id:home});
+    assert.equal((await get(mort)).mortgage_purpose,"collateral");
+    assert.equal((await get(mort)).linked_property.archived,true);
+    const newMort=await add("mortgage","Несвязанный кредит","purchase");
+    await link(newMort,{revision:1,purpose:"purchase",property_id:home},422);
+    assert.equal((await get(newMort)).linked_property,null);
+    await call("/objects/"+home,200,{cookie:owner,body:{revision:(await get(home)).revision,
+        label:"Квартира",archived:false,settings:null}});
     const exported=(await call("/export",200,{cookie:owner})).data;
     assert.equal(exported.operations.length,0);assert.equal(exported.entries.length,0);
     assert.equal(exported.objects.find(o=>o.id===mort).property_object_id,home);

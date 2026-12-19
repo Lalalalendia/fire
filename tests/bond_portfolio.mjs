@@ -103,4 +103,16 @@ assert.equal(exported.bond_definitions.length,4);
 assert.equal(exported.bond_definitions.filter(r=>r.id===id).length,3);
 assert.ok(exported.bond_definitions.every(r=>!("profile_id" in r)));
 assert.deepEqual((await call("/export",200,{cookie:other})).data.bond_definitions,[]);
+const prematureRedemption={...trades[0],date:"2028-12-31",kind:"redemption",quantity:"41",price:money(1000)};
+const impossible={...input,trades:[...trades,prematureRedemption]};
+await call("/portfolios",422,{cookie,body:{id:portfolioId,revision:1,label:"Портфель",input:impossible}});
+const possible={...input,trades:[...trades,{...prematureRedemption,quantity:"40"}]};
+const scheduled=await call("/portfolios",200,{cookie,body:{id:portfolioId,revision:1,label:"Портфель",input:possible}});
+assert.equal(scheduled.data.revision,2);
+assert.equal(Number((await call("/portfolios/"+portfolioId,200,{cookie})).data.result.positions.find(p=>p.instrument===saved.instrument&&p.account==="Первый счёт").quantity),40);
+const wrong=amount=>({amount:String(amount),currency:"USD"});
+await call("/portfolios",422,{cookie,body:{id:portfolioId,revision:2,label:"Портфель",
+    input:{...possible,marks:[{date:input.as_of,instrument:saved.instrument,price:wrong(900)}]}}});
+await call("/portfolios",422,{cookie,body:{id:portfolioId,revision:2,label:"Портфель",
+    input:{...possible,trades:[...possible.trades,{...buy(saved.instrument,"Первый счёт",1),price:wrong(900),fee:wrong(0)}]}}});
 console.log("BOND-02 cabinet PASS private immutable terms, revisions, incomplete data, shared positions, archive, export and fact isolation");

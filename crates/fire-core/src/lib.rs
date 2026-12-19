@@ -168,7 +168,7 @@ pub use ofz_strategy::{
 };
 pub use portfolio::{
     Mark, PortfolioInput, PortfolioValue, PositionValue, Trade, TradeAccounting, TradeKind,
-    calculate_portfolio, portfolio_trade_accounting,
+    calculate_portfolio, calculate_portfolio_draft, portfolio_trade_accounting,
 };
 pub use portfolio_scenario::{
     PortfolioScenarioCash, PortfolioScenarioComparison, PortfolioScenarioDelta,

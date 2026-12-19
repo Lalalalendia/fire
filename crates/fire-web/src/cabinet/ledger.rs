@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::extract::{Json, State};
+use axum::Router;
+use axum::extract::{Json, Query, State};
 use axum::http::HeaderMap;
+use axum::routing::post;
 use chrono::{NaiveDate, Utc};
 use fire_core::Currency;
 use rust_decimal::Decimal;
@@ -11,6 +13,15 @@ use sqlx::{PgConnection, Postgres, Transaction, types::Json as DbJson};
 use uuid::Uuid;
 
 use super::{ApiError, Cabinet, auth, label};
+
+mod reversal;
+
+pub(super) fn reversal_routes() -> Router<Cabinet> {
+    Router::new().route(
+        "/api/v1/cabinet/operations/{id}/reverse",
+        post(reversal::reverse),
+    )
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -105,15 +116,29 @@ pub(super) async fn insert_account(
     )
 }
 
+#[derive(Deserialize)]
+pub(super) struct JournalPage {
+    before: Option<Uuid>,
+}
+
 pub(super) async fn operations(
     State(cabinet): State<Cabinet>,
     headers: HeaderMap,
+    Query(page): Query<JournalPage>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
     let rows = sqlx::query_scalar::<_, Value>(
-        "SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object(
+        "WITH journal_page AS (
+            SELECT x.* FROM ledger_operations x WHERE x.profile_id=$1 AND
+            ($2::uuid IS NULL OR (x.happened_on,x.created_at,x.id) < (
+                SELECT c.happened_on,c.created_at,c.id FROM ledger_operations c
+                WHERE c.profile_id=$1 AND c.id=$2
+            ))
+            ORDER BY x.happened_on DESC,x.created_at DESC,x.id DESC LIMIT 200
+        ) SELECT (to_jsonb(o) - 'profile_id' - 'request') || jsonb_build_object(
             'reversed', import_operation_reversed(o.profile_id,o.id) OR EXISTS(SELECT 1 FROM portfolio_trade_postings p WHERE p.profile_id=o.profile_id
                 AND p.reversal_operation_id IS NOT NULL AND (p.operation_id=o.id OR p.reversal_operation_id=o.id)),
+            'can_reverse', journal_operation_can_reverse(o.profile_id,o.id),
             'entries', (
             SELECT jsonb_agg(jsonb_build_object('label', a.label, 'currency', e.currency,
                 'amount', e.amount::text, 'account_id', e.account_id,
@@ -126,8 +151,8 @@ pub(super) async fn operations(
                 WHERE m.profile_id=e.profile_id AND m.operation_id=e.operation_id AND p.account_id=e.account_id
             ) matched ON true
             WHERE e.profile_id = o.profile_id AND e.operation_id = o.id
-        )) FROM ledger_operations o WHERE profile_id = $1 ORDER BY happened_on DESC, created_at DESC LIMIT 200",
-    ).bind(owner).fetch_all(&cabinet.pool).await?;
+        )) FROM journal_page o ORDER BY o.happened_on DESC,o.created_at DESC,o.id DESC",
+    ).bind(owner).bind(page.before).fetch_all(&cabinet.pool).await?;
     Ok(Json(json!(rows)))
 }
 

@@ -119,11 +119,28 @@
               <label>Прогноз до<input name="through" type="date" required></label>
               <button type="submit" class="secondary span">Обновить прогноз</button>
             </form>
+            <p id="calendar-status" class="parameters" role="status" data-error></p>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Валюта</th><th>Минимум дня</th><th>Остаток к концу дня</th></tr></thead><tbody id="calendar-rows"></tbody></table></div>
           </section>
           <section class="panel table-panel">
             <h2>Операции</h2>
             <div class="scroll"><table><thead><tr><th>Дата</th><th>Название</th><th>Проводки</th></tr></thead><tbody id="operation-rows"></tbody></table></div>
+            <div class="parameters">
+              <button id="operation-more" type="button" class="secondary" hidden>Показать более ранние операции</button>
+              <p id="operation-list-status" role="status"></p>
+            </div>
+            <dialog id="operation-reverse" aria-labelledby="operation-reverse-title">
+              <div class="stack">
+                <h3 id="operation-reverse-title">Отменить операцию?</h3>
+                <strong id="operation-reverse-label"></strong>
+                <p>Баланс будет пересчитан с даты исходной операции. Исходная запись и её отмена останутся в истории.</p>
+                <p id="operation-reverse-status" role="status" data-error></p>
+                <div class="actions">
+                  <button id="operation-reverse-cancel" type="button" class="secondary" autofocus>Не отменять</button>
+                  <button id="operation-reverse-submit" type="button">Подтвердить отмену</button>
+                </div>
+              </div>
+            </dialog>
           </section>
           <section class="panel table-panel">
             <h2>Валюты и оценка капитала</h2>

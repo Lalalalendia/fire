@@ -5,7 +5,7 @@ import {randomUUID} from "node:crypto";
 import {browser} from "./browser_driver.mjs";
 const origin=process.env.FIRE_TEST_ORIGIN||"http://127.0.0.1:8080";
 assert.ok(["127.0.0.1","localhost","[::1]"].includes(new URL(origin).hostname));
-for(const width of [375,1440]){
+for(const width of [320,375,1440]){
     const b=await browser(width,900);
     const run=(fn,...args)=>b.evaluate("("+fn.toString()+")("+args.map(value=>JSON.stringify(value)).join(",")+")");
     const visible=id=>"Boolean(document.getElementById("+JSON.stringify(id)+")?.getClientRects().length)";
@@ -58,6 +58,11 @@ for(const width of [375,1440]){
         await release("people");
         await started("objects");
         await loading();
+        const splitLabels=await run(()=>[...document.querySelectorAll("#cabinet-views a")].flatMap(a=>{
+            const text=document.createRange();text.selectNodeContents(a);
+            return text.getClientRects().length!==1||a.scrollWidth>a.clientWidth+1?[a.textContent]:[];
+        }));
+        assert.deepEqual(splitLabels,[],"Cabinet tab names stay on one line");
         assert.deepEqual(await calls(),["people","objects"],"No summary or calendar for empty objects");
         await view("settings");
         await ready("settings");

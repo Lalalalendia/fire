@@ -1,4 +1,4 @@
-import {instrumentLabel,instrumentNames} from "./bond-ui-common.js";
+import {instrumentDetails,instrumentLabel,instrumentNames,instrumentOption} from "./bond-ui-common.js";
 
 // A structured way to append to the existing portfolio draft.
 // The text fields remain the single input source for calculation and saving.
@@ -31,6 +31,10 @@ function decimal(input,digits,positive,message){
      (value.split(".")[1]??"").replace(/0+$/,"").length>digits||
      (positive&&!/[1-9]/.test(value)))throw Error(message);
   return value;
+}
+export function checkPortfolioIssueCurrency(key,currency) {
+  const expected=instrumentDetails.get(key)?.currency;
+  if(expected&&expected!==currency)throw Error("Валюта выбранного выпуска — "+expected+". Укажите ту же валюту.");
 }
 export function selectPortfolioIssue(input,key){
   const name=instrumentLabel(key);
@@ -68,18 +72,19 @@ export function mountPortfolioEditor(form,fields) {
   const instrumentList=el("datalist");instrumentList.id="portfolio-instrument-list";
   instrument.input.setAttribute("list",instrumentList.id);section.append(instrumentList);
   const issueChoice=field(section,"Или выберите облигацию из справочника","bond-choice","select");
-  function connectChoice(choice,input){
+  function connectChoice(choice,input,ccy){
+    const selectCurrency=()=>{const value=instrumentDetails.get(input.dataset.bondKey)?.currency;if(value)ccy.value=value;};
     choice.input.addEventListener("change",()=>{
-      if(choice.input.value)selectPortfolioIssue(input,choice.input.value);
+      if(choice.input.value){selectPortfolioIssue(input,choice.input.value);selectCurrency();}
       else if(input.dataset.bondKey){input.value="";delete input.dataset.bondKey;}
     });
     input.addEventListener("input",()=>{
       if(input.dataset.bondName!==input.value){delete input.dataset.bondKey;choice.input.value="";}
     });
   }
-  connectChoice(issueChoice,instrument.input);
   const date=field(section,"Дата операции","trade-date","date");
   const currency=field(section,"Валюта","trade-currency","select",currencies.map(code=>[code,code]));
+  connectChoice(issueChoice,instrument.input,currency.input);
   const quantity=field(section,"Количество бумаг","quantity");
   quantity.input.inputMode="decimal";
   const price=field(section,"Цена за одну бумагу","price");
@@ -97,9 +102,9 @@ export function mountPortfolioEditor(form,fields) {
   const markInstrument=field(quoteFields,"Бумага / тикер","mark-instrument");
   markInstrument.input.maxLength=80;markInstrument.input.setAttribute("list",instrumentList.id);
   const markChoice=field(quoteFields,"Или выберите облигацию из справочника","mark-bond-choice","select");
-  connectChoice(markChoice,markInstrument.input);
   const markDate=field(quoteFields,"Дата котировки","mark-date","date");
   const markCurrency=field(quoteFields,"Валюта","mark-currency","select",currencies.map(code=>[code,code]));
+  connectChoice(markChoice,markInstrument.input,markCurrency.input);
   const markPrice=field(quoteFields,"Цена за одну бумагу","mark-price");
   markPrice.input.inputMode="decimal";
   const addMark=el("button","Добавить котировку в черновик","secondary");
@@ -137,8 +142,8 @@ export function mountPortfolioEditor(form,fields) {
     if(!markDate.input.value)markDate.input.value=form.elements.as_of.value;
   });
   form.elements.currency.addEventListener("change",()=>{
-    currency.input.value=form.elements.currency.value;
-    markCurrency.input.value=form.elements.currency.value;
+    currency.input.value=instrumentDetails.get(instrument.input.dataset.bondKey)?.currency??form.elements.currency.value;
+    markCurrency.input.value=instrumentDetails.get(markInstrument.input.dataset.bondKey)?.currency??form.elements.currency.value;
   });
   function refresh(){
     const tradesRows=lines(trades.value).map(line=>line.split(";").map(cell=>cell.trim()));
@@ -150,7 +155,7 @@ export function mountPortfolioEditor(form,fields) {
     instrumentList.replaceChildren(...instruments.filter(value=>!value.startsWith("bond:")).map(value=>new Option(value,value)));
     for(const [choice,input] of [[issueChoice,instrument.input],[markChoice,markInstrument.input]]){
       const picks=[...instrumentNames].sort((a,b)=>a[1].localeCompare(b[1],"ru"));
-      choice.input.replaceChildren(new Option("Не выбрано",""),...picks.map(([key,name])=>new Option(name,key)));
+      choice.input.replaceChildren(new Option("Не выбрано",""),...picks.map(([key,name])=>new Option(instrumentOption(key,name),key)));
       choice.label.hidden=!picks.length;
       choice.input.value=input.dataset.bondKey??"";
     }
@@ -181,6 +186,7 @@ export function mountPortfolioEditor(form,fields) {
       opening?"0":decimal(fee.input,2,false,"Укажите комиссию с точностью до копейки или 0."),currency.input.value];
     if(["redemption","amortization"].includes(kind)&&!values[2].startsWith("bond:"))throw Error(issueRequired);
     if(kind==="amortization"&&Number(values[4])>=1)throw Error("Доля должна быть меньше 1; для полного погашения выберите отдельную операцию.");
+    checkPortfolioIssueCurrency(values[2],currency.input.value);
     appendLine(trades,values);
     if(date.input.value>form.elements.as_of.value)message.textContent="Добавлено. Операция позже даты оценки и пока не войдёт в расчёт.";
     else message.textContent="Операция добавлена в черновик. Деньги не записаны.";
@@ -189,8 +195,9 @@ export function mountPortfolioEditor(form,fields) {
   });
   addMark.onclick=()=>report(markMessage,()=>{
     if(!markDate.input.value)throw Error("Укажите дату котировки.");
-    appendLine(marks,[paperKey(markInstrument.input,"Укажите бумагу или тикер (без точки с запятой)."),
-      markDate.input.value,decimal(markPrice.input,2,false,"Укажите неотрицательную цену с точностью до копейки."),markCurrency.input.value]);
+    const key=paperKey(markInstrument.input,"Укажите бумагу или тикер (без точки с запятой).");
+    checkPortfolioIssueCurrency(key,markCurrency.input.value);
+    appendLine(marks,[key,markDate.input.value,decimal(markPrice.input,2,false,"Укажите неотрицательную цену с точностью до копейки."),markCurrency.input.value]);
     markMessage.textContent=markDate.input.value>form.elements.as_of.value
       ?"Добавлено. Котировка позже даты оценки и пока не войдёт в расчёт.":"Котировка добавлена в черновик.";
     markPrice.input.value="";markPrice.input.focus();
@@ -204,5 +211,16 @@ export function mountPortfolioEditor(form,fields) {
   trades.addEventListener("input",refresh);marks.addEventListener("input",refresh);
   form.elements.currency.addEventListener("change",refresh);
   resetContext();refresh();
-  return ()=>{resetContext();refresh();};
+  const controls=[type,account,instrument,date,currency,quantity,price,fee,markInstrument,markDate,markCurrency,markPrice];
+  return {
+    reset(){resetContext();refresh();},
+    snapshot(){return {values:controls.map(({input})=>[input.value,input.dataset.bondKey,input.dataset.bondName]),quote:quote.open,advanced:advanced.open};},
+    restore(state){
+      for(const [i,{input}] of controls.entries()){
+        const [value,key,name]=state.values[i];input.value=value;
+        if(key){input.dataset.bondKey=key;input.dataset.bondName=name;}
+      }
+      quote.open=state.quote;advanced.open=state.advanced;mode();refresh();
+    }
+  };
 }

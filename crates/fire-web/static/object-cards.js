@@ -8,9 +8,10 @@ export function formatMoney(money) {
 }
 export function metricGrid(container,entries) {
   const grid=el("div");grid.className="loan-metrics";
-  for(const [label,value,detail] of entries){
+  for(const [label,value,detail,valueId] of entries){
     const item=el("div");item.className="loan-metric";
-    item.append(el("small",label),el("strong",value));
+    const amount=el("strong",value);if(valueId)amount.id=valueId;
+    item.append(el("small",label),amount);
     if(detail)item.append(el("small",detail));
     grid.append(item);
   }

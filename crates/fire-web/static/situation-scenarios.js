@@ -11,7 +11,16 @@ function comparison(output,data){
   const baseline=data.scenario.distributed_baseline??data.projection,alternative=data.scenario.alternative;
   output.replaceChildren(node("h4","Сравнение сценариев"),node("p",data.complete?
     "Нет выявленных пробелов в выбранном контуре.":"Исходный прогноз неполный: проверьте ограничения в разделе ликвидности."));
-  output.append(node("p","Изменений: "+data.scenario.changes.length+" · исходные остатки одинаковы · фактические записи не изменены."));
+  const displayDate=date=>date.split("-").reverse().join(".");
+  const period=node("p","Период расчёта: "+displayDate(data.as_of)+" — "+displayDate(data.through));
+  period.dataset.scenarioPeriod="";
+  const counts=[["Ручные денежные изменения",data.scenario.changes.length],
+    ["Новые продукты",data.scenario.products?.length],["Изменённые продукты",data.scenario.existing_effects?.length],
+    ["Распределённые кредиты",data.scenario.distributed_effects?.length],
+    ["Группы финансирования",data.scenario.funding_effect?1:0],["Стресс-тесты",data.scenario.stress_cases?.length]];
+  output.append(period,node("p",counts.filter(([,count],index)=>index===0||count)
+    .map(([label,count])=>label+": "+count).join(" · ")+
+    " · исходные остатки одинаковы · фактические записи не изменены."));
   const fmt=formatMoney,when=date=>date??"Нет";
   for(const row of baseline.currencies){
     const currency=row.expected.opening.currency;

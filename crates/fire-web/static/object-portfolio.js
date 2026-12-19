@@ -182,7 +182,8 @@ export async function showPortfolio(object,api,report,reload) {
     overview.replaceChildren(el("p","Расчёт портфеля на "+displayDay(portfolio.input.as_of)));
     const metrics=[];
     for(const money of Object.values(portfolio.result.valued_market_by_currency??{}))
-      metrics.push([portfolio.result.missing_marks?"Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
+      metrics.push([portfolio.result.positions.some(p=>p.currency===money.currency&&Number(p.quantity)!==0&&!p.mark_date)?
+        "Известная стоимость бумаг":"Стоимость бумаг по котировкам",formatMoney(money),money.currency+" · без вычета маржи"]);
     for(const money of Object.values(portfolio.result.realized_by_currency??{}))
       metrics.push(["Реализованный результат",formatMoney(money),money.currency]);
     if(metrics.length)metricGrid(overview,metrics);

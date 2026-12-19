@@ -181,7 +181,11 @@ pub(super) async fn report(
          LEFT JOIN LATERAL (SELECT valued_on,amount,currency FROM financial_object_valuations
              WHERE profile_id=o.profile_id AND object_id=o.id AND valued_on<=$2
              ORDER BY valued_on DESC LIMIT 1) v ON true
-         WHERE o.profile_id=$1 AND NOT o.archived
+         WHERE o.profile_id=$1 AND NOT coalesce((
+             SELECT archived FROM financial_object_archive_days
+             WHERE profile_id=o.profile_id AND object_id=o.id AND effective_on<=$2
+             ORDER BY effective_on DESC LIMIT 1
+         ),false)
            AND coalesce(o.settings->>'type','') <> 'daily_savings'
            AND o.kind IN ('property','deposit','savings','portfolio','loan','mortgage','credit_card','installment','margin')
          ORDER BY o.id LIMIT 1001",
@@ -254,47 +258,63 @@ pub(super) async fn report(
         if !in_share && !contract {
             continue;
         }
-        let (values, partial) = if let Some(input) = &row.portfolio_input {
+        let (values, unvalued, partial) = if let Some(input) = &row.portfolio_input {
             let mut input: PortfolioInput =
                 serde_json::from_value(input.clone()).map_err(|_| ApiError::Internal)?;
             input.as_of = input.as_of.min(query.date);
             let result =
                 calculate_portfolio(&input).map_err(|error| ApiError::Bad(error.to_string()))?;
-            let date = result
-                .positions
+            let coverage = result.market_coverage();
+            let missing: Vec<_> = coverage
                 .iter()
-                .filter(|p| !p.quantity.is_zero())
-                .filter_map(|p| p.mark_date)
-                .min()
-                .unwrap_or(input.as_of)
-                .min(input.as_of);
-            (
-                result
-                    .valued_market_by_currency
-                    .into_values()
-                    .map(|value| (date, value))
-                    .collect::<Vec<_>>(),
-                result.missing_marks > 0,
-            )
+                .filter(|(_, (date, count))| *count > 0 && date.is_none())
+                .map(|(currency, _)| *currency)
+                .collect();
+            let values = result
+                .valued_market_by_currency
+                .into_values()
+                .filter_map(|value| {
+                    let (date, count) = coverage.get(&value.currency).copied().unwrap_or_default();
+                    if count > 0 && date.is_none() {
+                        return None;
+                    }
+                    Some((date.unwrap_or(input.as_of), value, count > 0))
+                })
+                .collect::<Vec<_>>();
+            (values, missing, result.missing_marks > 0)
         } else {
-            (value_at(&row, query.date)?.into_iter().collect(), false)
+            (
+                value_at(&row, query.date)?
+                    .into_iter()
+                    .map(|(date, value)| (date, value, false))
+                    .collect(),
+                Vec::new(),
+                false,
+            )
         };
         if partial && !values.is_empty() {
             missing += 1;
         }
+        for currency in &unvalued {
+            details.push(json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
+                "allocated":null,"contract_debt":null,"valued_on":null,"partial":true,"currency":currency}));
+        }
         if values.is_empty() {
             missing += 1;
+            if !unvalued.is_empty() {
+                continue;
+            }
             details.push(
                 json!({"id":row.id,"kind":row.kind,"label":row.label,"value":null,
                 "allocated":null,"contract_debt":null,"valued_on":null,"partial":partial}),
             );
             continue;
         }
-        if values.iter().any(|(date, _)| *date < query.date) {
+        if values.iter().any(|(date, _, _)| *date < query.date) {
             stale += 1;
         }
         let weights: Vec<_> = shares.iter().map(|share| share.share_bps).collect();
-        for (date, value) in values {
+        for (date, value, partial) in values {
             let parts = allocate_money(value, &weights)
                 .map_err(|error| ApiError::Bad(error.to_string()))?;
             let amount: Decimal = shares

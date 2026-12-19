@@ -1,6 +1,6 @@
 import {showDistributedLoans,clearDistributedLoans} from "./distributed-loans.js";
 import {showSituations,clearSituations} from "./situations.js";
-import {renderFields, readSettings, renderResult} from "./object-settings.js";
+import {renderFields, readSettings, renderResult, loanDraft, restoreLoanDraft, validateLoanSection, readLoanSection} from "./object-settings.js";
 import {cardStatus, renderCardPreview, setupObjectRemoval} from "./object-cards.js";
 import {prepareProductEditor, renderProductWorkspace, openProductSection, clearProductWorkspace, productTitle, productCreateRequest} from "./object-workspace.js";
 import {showMovements} from "./object-movements.js";
@@ -552,10 +552,13 @@ handle($("add-person"),async fields=>{
   await api("/people",fields);$("add-person").reset();await refresh();report("Человек добавлен.");
 });
 handle(objectForm,async fields=>{
-  const manage=objectForm.dataset.productMode==="manage";
-  await api("/objects/"+current.id,{revision:current.revision,label:fields.label,
-    archived:false,settings:manage?current.settings:readSettings(current,fields)});
-  await loadDetail();report("Объект сохранён.");
+  const mode=objectForm.dataset.productMode,manage=mode==="manage";
+  const split=["loan","mortgage"].includes(current.kind)&&["terms","prepayments"].includes(mode);
+  if(split&&!validateLoanSection(objectForm,mode))return;
+  const draft=split?loanDraft(objectForm,mode):null, prepayments=mode==="prepayments";
+  const settings=split?readLoanSection(current,fields,mode):manage?current.settings:readSettings(current,fields);
+  await api("/objects/"+current.id,{revision:current.revision,label:prepayments?current.label:fields.label,archived:false,settings});
+  await loadDetail();if(draft)restoreLoanDraft(objectForm,draft);report("Объект сохранён.");
   const heading=$("object-result").querySelector("h2");
   if(!manage&&heading&&["loan","deposit"].includes(current.result?.type)){
     openProductSection("result",true);

@@ -144,14 +144,6 @@ for(const width of [375,1440]){
         });
         assert.deepEqual(await api("/export"),beforeHelp);
         await audit("04-mortgage-draft");
-        await tile("prepayments");
-        await run((on)=>{
-            document.querySelector("#loan-prepayments button").click();
-            const row=document.querySelector("#loan-prepayments .event-editor");
-            const [date,amount,mode,state]=row.querySelectorAll("input,select");
-            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
-            state.dispatchEvent(new Event("change",{bubbles:true}));
-        },date(-1,20));
         await tile("terms");
         await submit("#object-form",{principal:"3000000",annual_percent:"12",months:"20",
             balance_on:date(-2),first_payment:date(-2)});
@@ -160,6 +152,15 @@ for(const width of [375,1440]){
         assert.equal(await b.evaluate("document.querySelector('#object-form').elements.principal.value"),"3000000");
         await submit("#object-form",{first_payment:date(-1)});
         await status("Объект сохранён");
+        await tile("prepayments");
+        await run((on)=>{
+            document.querySelector("#loan-prepayments button").click();
+            const row=document.querySelector("#loan-prepayments .event-editor");
+            const [date,amount,mode,state]=row.querySelectorAll("input,select");
+            date.value=on;amount.value="10000";mode.value="срок";state.value="recorded";
+            state.dispatchEvent(new Event("change",{bubbles:true}));
+        },date(-1,20));
+        await submit("#object-form",{});await status("Объект сохранён");
         await audit("05-mortgage-overview");
         const saved=await api("/objects/"+loan);
         assert.equal(saved.settings.loan_origin,"original");

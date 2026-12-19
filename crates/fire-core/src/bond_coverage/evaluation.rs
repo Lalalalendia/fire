@@ -75,7 +75,10 @@ pub(super) fn minimum_steps(
     a: &Assumptions,
 ) -> (Option<u64>, Option<NaiveDate>) {
     let zero = Decimal::ZERO;
-    let coupon_goal = matches!(a.goal, BondCoverageGoal::CouponTotal | BondCoverageGoal::Both);
+    let coupon_goal = matches!(
+        a.goal,
+        BondCoverageGoal::CouponTotal | BondCoverageGoal::Both
+    );
     let time_goal = matches!(a.goal, BondCoverageGoal::Timely | BondCoverageGoal::Both);
     let mut required = 0;
     let needed = |gap: Decimal, incoming: Decimal| {
@@ -137,7 +140,11 @@ pub(super) fn evaluate(
             (day.due, Flow::Out, "Целевая доля платежа"),
             (coupon, Flow::In, "Чистый купон"),
             (
-                if a.include_redemption { redemption } else { Decimal::ZERO },
+                if a.include_redemption {
+                    redemption
+                } else {
+                    Decimal::ZERO
+                },
                 Flow::In,
                 "Возврат номинала",
             ),

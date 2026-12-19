@@ -10,8 +10,8 @@ use crate::ofz_inventory::OpeningHolding;
 use crate::ofz_strategy::compare_with_opening;
 use crate::{
     BondDefinition, BondIncomeHolding, BondScheduleRequest, CalculationError, Currency,
-    DatedLoanTerms, Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput, OfzStrategyResult,
-    build_bond_schedule,
+    DatedLoanTerms, Money, OfzBudgetChange, OfzFlow, OfzIssue, OfzQuote, OfzStrategyInput,
+    OfzStrategyResult, build_bond_schedule,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

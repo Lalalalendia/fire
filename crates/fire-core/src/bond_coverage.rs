@@ -1,6 +1,9 @@
 //! Fixed-basket inverse cash-flow calculation. No invented instruments,
 //! market prices, reinvestment, or future trades.
+mod comparison;
 mod evaluation;
+
+pub use comparison::{BondCoverageComparison, compare_bond_coverage};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -167,7 +170,11 @@ fn orders<'a>(
 ) -> Result<(Vec<Order<'a>>, u32), CalculationError> {
     let mut seen = BTreeSet::new();
     let mut orders = Vec::new();
-    let mut cap = if input.basket.is_empty() { 0 } else { 1_000_000 };
+    let mut cap = if input.basket.is_empty() {
+        0
+    } else {
+        1_000_000
+    };
     for candidate in &input.basket {
         let issue = issues
             .iter()
@@ -201,7 +208,9 @@ fn orders<'a>(
     Ok((orders, cap))
 }
 
-pub fn solve_bond_coverage(input: BondCoverageInput) -> Result<BondCoverageResult, CalculationError> {
+pub fn solve_bond_coverage(
+    input: BondCoverageInput,
+) -> Result<BondCoverageResult, CalculationError> {
     let c = input.loan.principal.currency;
     let start = input.loan.as_of.unwrap_or(input.loan.issued_on);
     check_horizon(input.loan.issued_on, start)?;
@@ -235,7 +244,10 @@ pub fn solve_bond_coverage(input: BondCoverageInput) -> Result<BondCoverageResul
     if payments.is_empty() {
         return Err(invalid("нет будущих платежей кредита"));
     }
-    if payments.iter().any(|row| row.accrual_through != row.payment.date) {
+    if payments
+        .iter()
+        .any(|row| row.accrual_through != row.payment.date)
+    {
         return Err(invalid("раздельные даты начисления и списания"));
     }
     let dates: Vec<_> = payments.iter().map(|row| row.payment.date).collect();

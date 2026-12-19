@@ -1,5 +1,8 @@
 //! Read-only, revision-bound scenario inputs from private saved objects.
+mod coverage;
 mod history;
+
+pub(super) use coverage::cover;
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Json, Path, Query, State};
@@ -22,12 +25,14 @@ use super::super::{ApiError, Cabinet, auth};
 pub(super) struct Selection {
     loan: Uuid,
     as_of: Option<NaiveDate>,
+    candidates: Option<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
 struct DefinitionRow {
     id: Uuid,
     revision: i64,
+    archived: bool,
     definition: sqlx::types::Json<BondDefinition>,
 }
 
@@ -53,6 +58,7 @@ struct Sources {
     verified_payment_dates: usize,
     holdings: Vec<BondIncomeHolding>,
     definitions: Vec<DefinitionRow>,
+    candidate_ids: Vec<Uuid>,
     cash_accounts: Vec<CashRow>,
     unbound_accounts: Vec<(String, Currency)>,
     other_positions: usize,
@@ -94,7 +100,15 @@ async fn sources(
     id: Uuid,
     loan_id: Uuid,
     requested_date: Option<NaiveDate>,
+    candidates: &[Uuid],
 ) -> Result<Sources, ApiError> {
+    if candidates.len() > 16 {
+        return Err(bad("Не более 16 дополнительных выпусков."));
+    }
+    let candidate_ids: BTreeSet<_> = candidates.iter().copied().collect();
+    if candidate_ids.len() != candidates.len() {
+        return Err(bad("Повтор дополнительного выпуска."));
+    }
     let mut tx = cabinet.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
@@ -159,10 +173,11 @@ async fn sources(
             quantity: position.quantity,
         });
     }
-    let ids: BTreeSet<_> = holdings
+    let mut ids: BTreeSet<_> = holdings
         .iter()
         .filter_map(|row| Uuid::parse_str(row.instrument.strip_prefix("bond:")?).ok())
         .collect();
+    ids.extend(candidate_ids.iter().copied());
     if ids.len() > 16 {
         return Err(bad(
             "Для сравнения выберите портфель не более чем из 16 выпусков.",
@@ -170,13 +185,22 @@ async fn sources(
     }
     let ids: Vec<_> = ids.into_iter().collect();
     let definitions: Vec<DefinitionRow> = sqlx::query_as(
-        "SELECT DISTINCT ON (id) id,revision,definition FROM private_bond_definitions
+        "SELECT DISTINCT ON (id) id,revision,archived,definition FROM private_bond_definitions
          WHERE profile_id=$1 AND id=ANY($2) ORDER BY id,revision DESC",
     )
     .bind(owner)
     .bind(&ids)
     .fetch_all(&mut *tx)
     .await?;
+    if definitions.len() != ids.len() {
+        return Err(ApiError::NotFound);
+    }
+    if definitions
+        .iter()
+        .any(|row| row.archived && candidate_ids.contains(&row.id))
+    {
+        return Err(bad("Архивный выпуск нельзя выбрать для новой покупки."));
+    }
     let cash: Vec<sqlx::types::Json<CashRow>> = sqlx::query_scalar(
         "SELECT jsonb_build_object(
             'broker_account',b.broker_account,'cash_account_id',b.cash_account_id,
@@ -229,6 +253,7 @@ async fn sources(
         verified_payment_dates,
         holdings,
         definitions,
+        candidate_ids: candidate_ids.into_iter().collect(),
         cash_accounts,
         unbound_accounts,
         other_positions,
@@ -243,7 +268,19 @@ pub(super) async fn load(
     Query(selection): Query<Selection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = auth::profile(&cabinet, &headers).await?;
-    let source = sources(&cabinet, owner, id, selection.loan, selection.as_of).await?;
+    let candidates = selection
+        .candidates
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            value
+                .split(',')
+                .map(|id| Uuid::parse_str(id).map_err(|_| bad("Код выпуска.")))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let source = sources(&cabinet, owner, id, selection.loan, selection.as_of, &candidates).await?;
     Ok(Json(json!({"token":source.token()?,"source":source})))
 }
 
@@ -259,6 +296,8 @@ pub(super) struct Compare {
     loan: Uuid,
     as_of: Option<NaiveDate>,
     token: String,
+    #[serde(default)]
+    candidates: Vec<Uuid>,
     horizon_months: u32,
     extra_budget: Money,
     reserve: Money,
@@ -283,23 +322,70 @@ pub(super) async fn compare(
 ) -> Result<Json<Value>, ApiError> {
     cabinet.check_origin(&headers)?;
     let owner = auth::profile(&cabinet, &headers).await?;
-    let source = sources(&cabinet, owner, id, request.loan, request.as_of).await?;
+    let source = sources(
+        &cabinet,
+        owner,
+        id,
+        request.loan,
+        request.as_of,
+        &request.candidates,
+    )
+    .await?;
     let token = source.token()?;
     if token != request.token {
         return Err(ApiError::Conflict);
     }
+    let total_cash = selected_cash(&source, request.include_cash, request.allow_bond_only)?;
+    let c = source.loan.principal.currency;
+    if request.reserve.currency != c
+        || request.reserve.amount.is_sign_negative()
+        || request.reserve.amount > total_cash
+    {
+        return Err(bad(
+            "Резерв должен быть частью выбранного денежного остатка.",
+        ));
+    }
+    let issues = resolve_assumptions(&source, request.issues)?;
+    let input = BondMortgageInput {
+        loan: source.loan.clone(),
+        horizon_months: request.horizon_months,
+        extra_budget: request.extra_budget,
+        opening_cash: Money::new(total_cash - request.reserve.amount, c),
+        reserve: request.reserve,
+        mixed_share_bps: request.mixed_share_bps,
+        allow_forced_sale: request.allow_forced_sale,
+        mixed_coupons_to_loan: request.mixed_coupons_to_loan,
+        budget_changes: request.budget_changes,
+        holdings: source.holdings.clone(),
+        issues,
+    };
+    let result = tokio::task::spawn_blocking(move || compare_bond_mortgage(input))
+        .await
+        .map_err(|_| ApiError::Internal)?
+        .map_err(|error| ApiError::Bad(error.to_string()))?;
+    Ok(Json(json!({
+        "token":token,"source":source,"included_cash":Money::new(total_cash,c),
+        "reserve":request.reserve,"result":result,
+    })))
+}
+
+fn selected_cash(
+    source: &Sources,
+    include_cash: bool,
+    allow_bond_only: bool,
+) -> Result<Decimal, ApiError> {
     if source.margin_linked {
         return Err(bad(
             "Сначала отделите портфель с маржинальным долгом от сценария.",
         ));
     }
-    if source.other_positions != 0 && !request.allow_bond_only {
+    if source.other_positions != 0 && !allow_bond_only {
         return Err(bad(
             "Подтвердите исключение из сценария других ценных бумаг.",
         ));
     }
     let c = source.loan.principal.currency;
-    let total_cash = if request.include_cash {
+    let total_cash = if include_cash {
         if !source.unbound_accounts.is_empty() {
             return Err(bad(
                 "Остатки брокерских счетов неизвестны: привяжите деньги или явно исключите их.",
@@ -320,15 +406,14 @@ pub(super) async fn compare(
     } else {
         Decimal::ZERO
     };
-    if request.reserve.currency != c
-        || request.reserve.amount.is_sign_negative()
-        || request.reserve.amount > total_cash
-    {
-        return Err(bad(
-            "Резерв должен быть частью выбранного денежного остатка.",
-        ));
-    }
-    if request.issues.len() > 16 {
+    Ok(total_cash)
+}
+
+fn resolve_assumptions(
+    source: &Sources,
+    rows: Vec<Assumption>,
+) -> Result<Vec<BondMortgageIssue>, ApiError> {
+    if rows.len() > 16 {
         return Err(bad("Не более 16 выпусков."));
     }
     let mut assumptions = BTreeMap::new();
@@ -353,25 +438,5 @@ pub(super) async fn compare(
     if !assumptions.is_empty() {
         return Err(bad("Выпуск не входит в сохранённый снимок."));
     }
-    let input = BondMortgageInput {
-        loan: source.loan.clone(),
-        horizon_months: request.horizon_months,
-        extra_budget: request.extra_budget,
-        opening_cash: Money::new(total_cash - request.reserve.amount, c),
-        reserve: request.reserve,
-        mixed_share_bps: request.mixed_share_bps,
-        allow_forced_sale: request.allow_forced_sale,
-        mixed_coupons_to_loan: request.mixed_coupons_to_loan,
-        budget_changes: request.budget_changes,
-        holdings: source.holdings.clone(),
-        issues,
-    };
-    let result = tokio::task::spawn_blocking(move || compare_bond_mortgage(input))
-        .await
-        .map_err(|_| ApiError::Internal)?
-        .map_err(|error| ApiError::Bad(error.to_string()))?;
-    Ok(Json(json!({
-        "token":token,"source":source,"included_cash":Money::new(total_cash,c),
-        "reserve":request.reserve,"result":result,
-    })))
+    Ok(issues)
 }

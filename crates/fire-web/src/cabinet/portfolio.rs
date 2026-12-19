@@ -24,6 +24,10 @@ pub(super) fn routes() -> Router<Cabinet> {
             "/api/v1/cabinet/portfolios/{id}/bond-mortgage",
             get(mortgage::load).post(mortgage::compare),
         )
+        .route(
+            "/api/v1/cabinet/portfolios/{id}/bond-coverage",
+            axum::routing::post(mortgage::cover),
+        )
         .route("/api/v1/cabinet/portfolios", get(list).post(save))
         .route("/api/v1/cabinet/portfolios/{id}", get(load))
         .route(

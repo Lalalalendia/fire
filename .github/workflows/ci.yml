@@ -196,9 +196,12 @@ jobs:
           docker stats --no-stream --format 'BOND-06 resources: {{.CPUPerc}} {{.MemUsage}}' fire-ci
           python3 -B tests/loan_prepayment_oracle.py
 
+  formal:
+    uses: ./.github/workflows/formal.yml
+
   ci-required:
     if: ${{ always() }}
-    needs: [verify, cabinet, container]
+    needs: [verify, cabinet, container, formal]
     runs-on: ubuntu-latest
     steps:
       - name: Require all CI jobs
@@ -206,10 +209,11 @@ jobs:
           VERIFY: ${{ needs.verify.result }}
           CABINET: ${{ needs.cabinet.result }}
           CONTAINER: ${{ needs.container.result }}
+          FORMAL: ${{ needs.formal.result }}
         run: |
-          for result in "$VERIFY" "$CABINET" "$CONTAINER"; do
+          for result in "$VERIFY" "$CABINET" "$CONTAINER" "$FORMAL"; do
             if [[ "$result" != success ]]; then
-              printf 'CI failed. verify=%s cabinet=%s container=%s\n' "$VERIFY" "$CABINET" "$CONTAINER"
+              printf 'CI failed. verify=%s cabinet=%s container=%s formal=%s\n' "$VERIFY" "$CABINET" "$CONTAINER" "$FORMAL"
               exit 1
             fi
           done
